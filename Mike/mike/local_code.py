@@ -502,82 +502,66 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     )
     messages = [{"role": "system", "content": system}, *history[-10:],
                 {"role": "user", "content": str(prompt)}]
-    tools = _tool_definitions(writable, project, web_enabled=web_enabled)
-    model = model or config.OLLAMA_MODELS.get("deep", config.OLLAMA_MODEL)
-    level = next((key for key, value in config.OLLAMA_MODELS.items() if value == model), "deep")
+    tools = _tool_definitions(writable, project, web_enabled=False)
     edited, answer = set(), ""
     command_declined = False
     start = time.monotonic()
-    for turn in range(8):
-        response = local_llm.chat(
-            messages, tools=tools,
-            options={"temperature": 0.2, "top_p": 0.9,
-                     "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.CODE_OLLAMA_CONTEXT),
-                     "num_predict": 1600 if level == "deep" else 1000},
-            model=model, think=(level == "deep"),
-            on_text=lambda piece: emit({"t": "text_delta", "text": piece}), cancel=cancel,
-        )
-        message = response.get("message") or {}
-        calls = message.get("tool_calls") or []
-        if not calls:
-            answer = str(message.get("content") or "").strip()
-            break
-        messages.append(message)
-        for i, call in enumerate(calls):
+
+    def handle_local_tool(name, args):
+        nonlocal command_declined
+        tid = "local-" + str(time.monotonic_ns())
+        title = _tool_title(name, args)
+        detail = json.dumps(args, ensure_ascii=False, indent=2)[:3000]
+        emit({"t": "tool", "id": tid, "name": name, "title": title, "detail": detail})
+        result, ok = "", True
+        try:
             if command_declined:
-                break
-            fn = call.get("function") or {}
-            name = str(fn.get("name") or "")
-            args = fn.get("arguments") or {}
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except json.JSONDecodeError:
-                    args = {}
-            if not isinstance(args, dict):
-                args = {}
-            tid = str(call.get("id") or f"local-{turn}-{i}")
-            title = _tool_title(name, args)
-            detail = json.dumps(args, ensure_ascii=False, indent=2)[:3000]
-            emit({"t": "tool", "id": tid, "name": name, "title": title, "detail": detail})
-            result, ok = "", True
-            try:
-                if name == "run_command":
-                    if not writable:
-                        command_declined = True
-                        raise ProjectPathError("В режиме «только план» команды запрещены.")
+                raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
+            if name == "run_command":
+                if not writable:
+                    command_declined = True
+                    raise ProjectPathError("В режиме «только план» команды запрещены.")
+                if not approve:
+                    command_declined = True
+                    raise ProjectPathError("Нет окна Mike для подтверждения команды.")
+                approval_tool, approval_input = _approval_input(project, name, args)
+                decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
+                if not decision.get("allow"):
+                    command_declined = True
+                    raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
+            if name in ("write_file", "edit_file", "remember_project"):
+                if not writable:
+                    raise ProjectPathError("В режиме «только план» правки запрещены.")
+                if mode != "acceptEdits":
                     if not approve:
-                        command_declined = True
-                        raise ProjectPathError("Нет окна Mike для подтверждения команды.")
-                    approval_tool, approval_input = _approval_input(project, name, args)
-                    decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
+                        raise ProjectPathError("Нет подключённого окна для одобрения правки.")
+                    tool_name, inp = _approval_input(project, name, args)
+                    decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
                     if not decision.get("allow"):
-                        command_declined = True
-                        raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
-                if name in ("write_file", "edit_file", "remember_project"):
-                    if not writable:
-                        raise ProjectPathError("В режиме «только план» правки запрещены.")
-                    if mode != "acceptEdits":
-                        if not approve:
-                            raise ProjectPathError("Нет подключённого окна для одобрения правки.")
-                        tool_name, inp = _approval_input(project, name, args)
-                        decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
-                        if not decision.get("allow"):
-                            raise ProjectPathError(decision.get("message") or "Пользователь отклонил правку.")
-                result = _execute(project, name, args, cancel=cancel)
-                if name in ("write_file", "edit_file"):
-                    edited.add(safe_project_path(project, args.get("path", "")))
-            except Exception as exc:
-                ok, result = False, str(exc)
-            emit({"t": "tool_result", "id": tid, "ok": ok, "output": str(result)[:8000]})
-            messages.append({"role": "tool", "tool_name": name, "content": str(result)[:8000]})
-        if command_declined:
-            answer = "Остановился: команда не получила подтверждение и не запускалась."
-            break
-        if cancel and cancel():
-            raise local_llm.LocalCancelled()
+                        raise ProjectPathError(decision.get("message") or "Пользователь отклонил правку.")
+            result = _execute(project, name, args, cancel=cancel)
+            if name in ("write_file", "edit_file"):
+                edited.add(safe_project_path(project, args.get("path", "")))
+        except Exception as exc:
+            ok, result = False, str(exc)
+        emit({"t": "tool_result", "id": tid, "ok": ok, "output": str(result)[:8000]})
+        return str(result)[:8000]
+
+    import mcp_connectors
+    connector_config = config.MCP_SERVERS if getattr(config, "CODE_USER_MCP", False) else {"servers": []}
+    response = mcp_connectors.chat(
+        messages, mcp_config=connector_config, prompt=prompt, approve=approve,
+        options={"temperature": 0.2, "top_p": 0.9,
+                 "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.CODE_OLLAMA_CONTEXT),
+                 "num_predict": 1600 if level == "deep" else 1000},
+        model=model, think=(level == "deep"), on_text=lambda piece: emit({"t": "text_delta", "text": piece}),
+        cancel=cancel, timeout=config.OLLAMA_TIMEOUT,
+        extra_tools=tools, extra_handler=handle_local_tool,
+    )
+    if command_declined:
+        answer = "Остановился: команда или правка не получила подтверждение и не выполнялась."
     else:
-        answer = "Остановился после восьми шагов работы с файлами. Уточните задачу или попросите продолжить."
+        answer = str((response.get("message") or {}).get("content") or "").strip()
     if not answer:
         answer = "Задача выполнена."
     emit({"t": "text", "text": answer, "streamed": True})
