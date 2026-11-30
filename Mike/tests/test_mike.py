@@ -2305,6 +2305,17 @@ class TestTelegramAndTasks(unittest.TestCase):
         bot._handle(msg(222, "который час"))
         self.assertEqual(asked, ["который час"])       # выполнено только сообщение владельца
 
+    def test_bot_call_redacts_token_from_request_exception(self):
+        import telegram_bot as tb
+        bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
+        bot.token = "secret-bot-token"
+        error_text = "request failed: https://api.telegram.org/botsecret-bot-token/sendMessage"
+        with mock.patch.object(tb.requests, "post", side_effect=tb.requests.RequestException(error_text)):
+            with self.assertRaises(RuntimeError) as caught:
+                bot.call("sendMessage", chat_id=1, text="x")
+        self.assertNotIn(bot.token, str(caught.exception))
+        self.assertIn("[REDACTED]", str(caught.exception))
+
     def test_sounds(self):
         import wave
         import sounds
