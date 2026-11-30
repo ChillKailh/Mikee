@@ -2926,16 +2926,21 @@ class TestDesktopWindowSafety(unittest.TestCase):
 
     def test_close_window_rechecks_hwnd_process_before_posting(self):
         import desktop
-        with mock.patch.object(desktop.user32, "IsWindow", return_value=True), \
-                mock.patch.object(desktop, "_pid", return_value=99), \
-                mock.patch.object(desktop.user32, "PostMessageW") as post:
+        class FakeUser32:
+            def __init__(self):
+                self.posted = []
+            def IsWindow(self, _hwnd):
+                return True
+            def PostMessageW(self, *args):
+                self.posted.append(args)
+                return 1
+        api = FakeUser32()
+        with mock.patch.object(desktop, "user32", api), mock.patch.object(desktop, "_pid", return_value=99):
             self.assertFalse(desktop.close_window(123, expected_pid=100))
-            post.assert_not_called()
-        with mock.patch.object(desktop.user32, "IsWindow", return_value=True), \
-                mock.patch.object(desktop, "_pid", return_value=100), \
-                mock.patch.object(desktop.user32, "PostMessageW", return_value=1) as post:
+        self.assertEqual(api.posted, [])
+        with mock.patch.object(desktop, "user32", api), mock.patch.object(desktop, "_pid", return_value=100):
             self.assertTrue(desktop.close_window(123, expected_pid=100))
-            post.assert_called_once()
+        self.assertEqual(len(api.posted), 1)
 
     def test_close_windows_rejects_malformed_snapshot(self):
         import desktop
