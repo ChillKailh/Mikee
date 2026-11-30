@@ -60,6 +60,14 @@ def _root(project):
     return root
 
 
+def _is_link_or_junction(path):
+    """Блокировать symlink и Windows junction, включая junction, созданные вручную."""
+    if _is_link_or_junction(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
 def is_sensitive_path(path, project=None):
     parts = [p.lower() for p in re.split(r"[\\\\/]", str(path or "")) if p]
     if not parts:
@@ -94,7 +102,7 @@ def safe_project_path(project, path, *, allow_missing=False):
     current = root
     for part in parts:
         current = os.path.join(current, part)
-        if os.path.islink(current):
+        if _is_link_or_junction(current):
             raise ProjectPathError("Символьные ссылки внутри проекта недоступны.")
     candidate = os.path.realpath(os.path.join(root, *parts))
     try:
@@ -205,7 +213,7 @@ def _walk(project, directory=""):
             if directory.rstrip("/") not in ("", ".") else _root(project))
     for current, dirs, files in os.walk(base, topdown=True, followlinks=False):
         dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and
-                   not os.path.islink(os.path.join(current, d))]
+                   not _is_link_or_junction(os.path.join(current, d))]
         for name in files:
             path = os.path.join(current, name)
             rel = os.path.relpath(path, _root(project))
