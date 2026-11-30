@@ -2185,7 +2185,7 @@ class TestSettings(unittest.TestCase):
             config.WAKE_ENABLED = old
 
     def test_apply_skips_invalid_persisted_choice(self):
-        old_file, old_engine = settings.SETTINGS_FILE, config.TTS_ENGINE
+        old_file, old_engine, old_wake = settings.SETTINGS_FILE, config.TTS_ENGINE, config.WAKE_ENABLED
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
         try:
             with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -2194,7 +2194,7 @@ class TestSettings(unittest.TestCase):
             self.assertEqual(config.TTS_ENGINE, old_engine)
             self.assertFalse(config.WAKE_ENABLED)
         finally:
-            settings.SETTINGS_FILE, config.TTS_ENGINE = old_file, old_engine
+            settings.SETTINGS_FILE, config.TTS_ENGINE, config.WAKE_ENABLED = old_file, old_engine, old_wake
 
     def test_apply_skips_unavailable_microphone(self):
         old_file, old_mic = settings.SETTINGS_FILE, config.MIC_DEVICE
