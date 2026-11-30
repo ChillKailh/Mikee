@@ -1389,6 +1389,45 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertIn("NORMAL = 1", cleaned)
         self.assertNotIn("inline", cleaned)
 
+    def test_file_edits_preserve_secrets_by_refusing_sensitive_files(self):
+        path = os.path.join(self.project, "settings_example.py")
+        original = 'NORMAL = "ok"\\nAPI_KEY = "keep-this-secret"\\n'
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(original)
+        for action, args in (
+            ("write_file", {"path": "settings_example.py", "content": "NORMAL = 'new'\\n"}),
+            ("edit_file", {"path": "settings_example.py", "old_text": 'NORMAL = "ok"', "new_text": 'NORMAL = "new' }),
+        ):
+            with self.subTest(action=action), self.assertRaises(local_code.ProjectPathError):
+                local_code._approval_input(self.project, action, args)
+            with self.subTest(action=action), self.assertRaises(local_code.ProjectPathError):
+                local_code._execute(self.project, action, args)
+            with open(path, encoding="utf-8") as file:
+                self.assertEqual(file.read(), original)
+
+    def test_file_edits_reject_binary_and_unknown_encoding(self):
+        for name, content in (("binary.dat", b"\\x00binary"), ("legacy.txt", b"\\xff\\xfe")):
+            path = os.path.join(self.project, name)
+            with open(path, "wb") as file:
+                file.write(content)
+            with self.subTest(name=name), self.assertRaises(local_code.ProjectPathError):
+                local_code._approval_input(self.project, "write_file", {"path": name, "content": "replacement"})
+            with open(path, "rb") as file:
+                self.assertEqual(file.read(), content)
+
+    def test_edit_file_preserves_normal_utf8_content(self):
+        path = os.path.join(self.project, "plain.py")
+        with open(path, "w", encoding="utf-8", newline="") as file:
+            file.write("VALUE = 1\\nNEXT = 2\\n")
+        result = local_code._execute(
+            self.project, "edit_file",
+            {"path": "plain.py", "old_text": "VALUE = 1", "new_text": "VALUE = 3"},
+        )
+        self.assertIn("Изменён файл", result)
+        with open(path, encoding="utf-8") as file:
+            self.assertEqual(file.read(), "VALUE = 3\\nNEXT = 2\\n")
+
+
     def test_project_read_and_search_redact_inline_secrets(self):
         with open(os.path.join(self.project, "settings_example.py"), "w", encoding="utf-8") as f:
             f.write(
