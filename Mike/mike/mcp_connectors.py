@@ -332,6 +332,9 @@ class _Hub:
                 return response
             messages.append(message)
             for call in calls:
+                if cancel and cancel():
+                    from local_llm import LocalCancelled
+                    raise LocalCancelled()
                 fn = call.get("function") or {}
                 function_name = str(fn.get("name") or "")
                 raw_args = fn.get("arguments") or {}
@@ -386,6 +389,9 @@ class _Hub:
                                             output = decision.get('message') or 'Пользователь отклонил действие.'
                                             approval_denied = True
                                 if not output:
+                                    if cancel and cancel():
+                                        from local_llm import LocalCancelled
+                                        raise LocalCancelled()
                                     try:
                                         result = await asyncio.wait_for(session.call_tool(
                                             tool_name, arguments=args, read_timeout_seconds=45), timeout=50)
