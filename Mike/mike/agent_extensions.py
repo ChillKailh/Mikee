@@ -79,14 +79,24 @@ def _scan(root, scope):
     return found
 
 
+def _project_skill_dir(project):
+    """Не загружать project skills через символьную ссылку в цепочке каталогов."""
+    if not project:
+        return ""
+    project_root = os.path.abspath(project)
+    brain_dir = os.path.join(project_root, ".mike-ai")
+    skill_dir = os.path.join(brain_dir, "skills")
+    if any(os.path.islink(path) for path in (project_root, brain_dir, skill_dir)):
+        return ""
+    return skill_dir
+
 def list_skills(project=None):
-    project_root = os.path.join(os.path.abspath(project), ".mike-ai", "skills") if project else ""
+    project_root = _project_skill_dir(project)
     items = _scan(global_skill_dir(), "global") + _scan(project_root, "project")
     by_id = {}
     for item in items:
         by_id[item["id"].lower()] = item
     return list(by_id.values())
-
 
 def skill_summary(project=None, limit=2200):
     lines = [f"- {s['id']}: {s['description']}" for s in list_skills(project)]
