@@ -67,10 +67,23 @@ def load() -> list:
         try:
             with open(_index_path(), encoding="utf-8") as f:
                 data = json.load(f)
-            return data if isinstance(data, list) else []
+            if not isinstance(data, list):
+                return []
+            valid = []
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                if not all(isinstance(item.get(key), str) and item.get(key).strip()
+                           for key in ("id", "slug", "topic")):
+                    continue
+                item.setdefault("keywords", [])
+                if not isinstance(item["keywords"], list):
+                    item["keywords"] = []
+                item["keywords"] = [str(x)[:100] for x in item["keywords"] if str(x).strip()][:15]
+                valid.append(item)
+            return valid
         except (OSError, json.JSONDecodeError):
             return []
-
 
 def save(items: list):
     with _lock:
