@@ -150,12 +150,19 @@ def apply():
                     print(f"настройки MCP повреждены; коннекторы отключены: {type(exc).__name__}")
                     value = {"servers": []}
             if SCHEMA[key][1] == "secret" and value:
-                if not str(value).startswith(secret_store.PREFIX):
-                    data[key], migrate = secret_store.protect(value), True     # старый открытый ключ — шифруем
-                value = secret_store.unprotect(data[key])
+                try:
+                    if not str(value).startswith(secret_store.PREFIX):
+                        data[key], migrate = secret_store.protect(value), True  # legacy key -> DPAPI
+                    value = secret_store.unprotect(data[key])
+                except Exception as exc:
+                    print(f"секрет {key}: шифрование/расшифровка недоступны; настройка пропущена ({type(exc).__name__})")
+                    continue
             setattr(config, key, value)
     if migrate:
-        _atomic_save(data)
+        try:
+            _atomic_save(data)
+        except OSError as exc:
+            print(f"секреты: миграция настроек не записана ({type(exc).__name__}); старые значения сохранены")
 
 
 def current() -> dict:
