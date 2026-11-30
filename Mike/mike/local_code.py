@@ -313,7 +313,8 @@ def _kill_process_tree(process, *, windows=None):
         try:
             # На POSIX команда запускается в отдельной сессии, поэтому killpg
             # не затрагивает сам Mike и завершает обычных дочерних процессов.
-            os.killpg(int(process.pid), signal.SIGKILL)
+            kill_signal = getattr(signal, "SIGKILL", signal.SIGTERM)
+            os.killpg(int(process.pid), kill_signal)
             return
         except (OSError, ValueError, TypeError):
             pass
