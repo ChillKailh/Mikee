@@ -2610,6 +2610,70 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
                 diary.STAMPS_FILE = old_stamps
                 ui.HISTORY_FILE, ui.GEOMETRY_FILE = old_history, old_geometry
 
+    def test_skills_validator_rejects_non_string_step_types(self):
+        import skills
+        spec = {
+            "name": "Bad step",
+            "reply": "",
+            "triggers": ["проверка"],
+            "steps": [{"type": ["open"], "target": "notepad"}],
+        }
+        ok, reason = skills.validate(spec)
+        self.assertFalse(ok)
+        self.assertIn("неизвестный тип", reason)
+
+    def test_skill_store_ignores_nested_malformed_steps(self):
+        import skills
+        with tempfile.TemporaryDirectory() as root:
+            old_dir, old_key, old_skills = skills.SKILLS_DIR, skills._cache["key"], skills._cache["skills"]
+            try:
+                skills.SKILLS_DIR = root
+                skills._cache["key"] = None
+                path = os.path.join(root, "bad.json")
+                with open(path, "w", encoding="utf-8") as file:
+                    json.dump({"name": "Bad step", "reply": "", "triggers": ["bad"],
+                               "steps": [{"type": {"oops": 1}}]}, file)
+                self.assertEqual(skills.load_all(), [])
+            finally:
+                skills.SKILLS_DIR = old_dir
+                skills._cache["key"], skills._cache["skills"] = old_key, old_skills
+
+    def test_desktop_layout_and_snippet_stores_filter_malformed_nested_items(self):
+        import desktop
+        with tempfile.TemporaryDirectory() as root:
+            old_layouts, old_snippets = desktop.LAYOUTS_FILE, desktop.SNIPPETS_FILE
+            try:
+                desktop.LAYOUTS_FILE = os.path.join(root, "layouts.json")
+                desktop.SNIPPETS_FILE = os.path.join(root, "snippets.json")
+                with open(desktop.LAYOUTS_FILE, "w", encoding="utf-8") as file:
+                    json.dump({"work": [None, {"exe": "app.exe", "title": "App", "show": 1, "rect": [1, 2]},
+                                        {"exe": "app.exe", "title": "App", "show": 1,
+                                         "rect": [0, 0, 800, 600]}]}, file)
+                self.assertEqual(desktop.layouts(), {
+                    "work": [{"exe": "app.exe", "title": "App", "show": 1, "rect": [0, 0, 800, 600]}]
+                })
+                with open(desktop.SNIPPETS_FILE, "w", encoding="utf-8") as file:
+                    json.dump({";mail": "user@example.test", 7: "bad", ";bad": 1}, file)
+                self.assertEqual(desktop.snippets(), {";mail": "user@example.test"})
+            finally:
+                desktop.LAYOUTS_FILE, desktop.SNIPPETS_FILE = old_layouts, old_snippets
+
+    def test_condition_checks_ignore_malformed_forecast_payloads(self):
+        import conditions
+        now = __import__("datetime").datetime(2027, 1, 2, 8, 0)
+        item = {"what": "взять зонт", "cond": {"type": "rain", "label": "дождь"},
+                "day": now.date().isoformat(), "repeat": False, "checked": [], "fired": []}
+        old_file = conditions.FILE
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                conditions.FILE = os.path.join(root, "conditions.json")
+                with open(conditions.FILE, "w", encoding="utf-8") as file:
+                    json.dump([item], file)
+                for bad in (None, [], {"time": ["2027-01-02"], "precipitation_probability_max": None}):
+                    self.assertEqual(conditions.run_checks(now, lambda bad=bad: bad), [])
+        finally:
+            conditions.FILE = old_file
+
     def test_usage_fetch_handles_non_object_and_malformed_model_catalogs(self):
         import usage
 
