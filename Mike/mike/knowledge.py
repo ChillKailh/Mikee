@@ -284,11 +284,19 @@ class KB:
                 chunks = [c for c in loader() if c.strip()]
                 vecs = self.embed(chunks) if chunks else []
             except Exception as e:
+                # Не фиксируем хеш: при следующей синхронизации источник будет повторен.
                 print(f"база знаний: не прочитал {title}: {type(e).__name__}")
-                chunks, vecs = [], []
+                continue
+            # Замена документа атомарна: при ошибке старый индекс и хеш сохраняются.
             with self.lock:
-                self._put_doc(source, ref, hsh, title, ts, chunks, vecs)
-                self.db.commit()
+                try:
+                    self.db.execute("BEGIN")
+                    self._put_doc(source, ref, hsh, title, ts, chunks, vecs)
+                    self.db.commit()
+                except Exception as e:
+                    self.db.rollback()
+                    print(f"база знаний: не сохранил {title}: {type(e).__name__}")
+                    continue
             changed += 1
         if complete:
             with self.lock:
