@@ -87,6 +87,21 @@ def _load_py(path: str):
 
 
 
+def _safe_plugin_path(path):
+    """Проверить путь плагина повторно непосредственно перед запуском."""
+    root = os.path.realpath(PLUGINS_DIR)
+    candidate = os.path.abspath(path)
+    if _has_link_component(candidate) or not os.path.isfile(candidate):
+        raise ValueError("путь плагина недоступен или содержит ссылку")
+    real = os.path.realpath(candidate)
+    try:
+        if os.path.commonpath([root, real]) != root:
+            raise ValueError("плагин находится вне каталога")
+    except ValueError as exc:
+        raise ValueError("плагин находится вне каталога") from exc
+    return real
+
+
 def reload() -> tuple:
     """Загрузить папку заново. Возвращает (загруженные, с ошибкой)."""
     global _plugins, _errors
@@ -144,7 +159,8 @@ def run(name: str, text: str = "") -> str:
         return f"Нет плагина «{name}»."
     try:
         if p["ps1"]:
-            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", p["ps1"]],
+            script_path = _safe_plugin_path(p["ps1"])
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script_path],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = (r.stdout or "").strip().splitlines()
@@ -153,7 +169,8 @@ def run(name: str, text: str = "") -> str:
             return out[0][:300] if out else "Готово."
         # Python-плагин запускается в отдельном процессе: таймаут завершает worker,
         # а не оставляет зависший поток внутри Mike.
-        payload = json.dumps({"path": p["path"], "root": os.path.realpath(PLUGINS_DIR), "text": text}, ensure_ascii=False)
+        plugin_path = _safe_plugin_path(p["path"])
+        payload = json.dumps({"path": plugin_path, "root": os.path.realpath(PLUGINS_DIR), "text": text}, ensure_ascii=False)
         try:
             proc = subprocess.run(
                 [sys.executable, os.path.join(HERE, "plugin_runner.py")],
@@ -179,4 +196,4 @@ def run(name: str, text: str = "") -> str:
         return "" if reply is None else str(reply)[:4000]
     except Exception as e:
         print(f"плагин {name}: {type(e).__name__}: {e}")
-        return f"Плагин «{name}» не сработал: {e}"
+        return f"Плагин «{name}» не сработал."
