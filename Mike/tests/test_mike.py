@@ -357,6 +357,11 @@ class TestMCPConfig(unittest.TestCase):
         self.assertIsNone(mcp_connectors._mcp_tool_definition(
             "demo", "read", {"type": "array", "items": {"type": "string"}}))
 
+        self.assertEqual(
+            mcp_connectors._sanitize_tool_schema({"enum": ["small", "large"]}),
+            {"type": "string", "enum": ["small", "large"]},
+        )
+
     def test_mcp_result_text_streams_large_structured_content_with_limit(self):
         result = mock.Mock(content=[], structuredContent={
             "payload": "x" * 100000,
