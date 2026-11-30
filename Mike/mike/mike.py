@@ -2643,6 +2643,23 @@ _APP_SERVICES_THREADS = []
 _LONG_TASKS = background_tasks.TaskRegistry()
 
 
+def _start_background_task(target, name, *args):
+    """Запустить короткую UI-операцию под контролем общего жизненного цикла."""
+    def run():
+        try:
+            target(*args)
+        except Exception as exc:
+            print(f"[{name}] ошибка фоновой операции: {type(exc).__name__}: {exc}")
+    try:
+        started = _LONG_TASKS.start(run, name=name)
+    except Exception as exc:
+        print(f"[{name}] не удалось запустить: {type(exc).__name__}: {exc}")
+        return False
+    if not started:
+        print(f"[{name}] Mike завершает работу; операция не запущена.")
+    return started
+
+
 def _start_app_services():
     """Запустить голосовой цикл, watchdog микрофона и сигнал открытия окна."""
     global _APP_SERVICES_STOP, _APP_SERVICES_THREADS
@@ -4158,8 +4175,7 @@ def ui_action(kind: str, arg):
         features.forget(str(arg))
         return True
     if kind == "say" and arg:  # «попробовать» команду из справочника
-        threading.Thread(target=ui_send_text, args=(str(arg),), daemon=True).start()
-        return True
+        return _start_background_task(ui_send_text, "say-command", str(arg))
     # главный экран
     if kind.startswith("home_") or kind in ("todoist_close", "media", "note_add"):
         return home_action(kind, arg)
@@ -4171,8 +4187,7 @@ def ui_action(kind: str, arg):
                 handnotes.set_folder(path)
                 notes_hw.scan_soon()
                 ui.toast(f"Папка конспектов: {os.path.basename(path)} — проверяю")
-        threading.Thread(target=pick, daemon=True).start()
-        return True
+        return _start_background_task(pick, "handnotes-folder-picker")
     if kind == "hn_set_folder" and arg and os.path.isdir(str(arg)):
         handnotes.set_folder(str(arg))
         notes_hw.scan_soon()
@@ -4197,8 +4212,7 @@ def ui_action(kind: str, arg):
     if kind == "layout_save" and arg:
         return desktop.save_layout(str(arg).strip()[:40])
     if kind == "layout_apply" and arg:
-        threading.Thread(target=desktop.apply_layout, args=(str(arg),), daemon=True).start()
-        return True
+        return _start_background_task(desktop.apply_layout, "layout-apply", str(arg))
     if kind == "layout_delete" and arg:
         return desktop.delete_layout(str(arg))
     if kind == "diary_open":
@@ -4212,8 +4226,9 @@ def ui_action(kind: str, arg):
             kb.sync_soon()
         return True
     if kind == "review":
-        threading.Thread(target=lambda: ui.toast(weekly_review() or "Готово"), daemon=True).start()
-        return True
+        def run_review():
+            ui.toast(weekly_review() or "Готово")
+        return _start_background_task(run_review, "weekly-review")
     if kind == "agent_start" and arg:
         return start_agent(str(arg))
     if kind == "agent_stop":
@@ -4241,8 +4256,7 @@ def ui_action(kind: str, arg):
                 knowledge.set_folders(knowledge.folders() + [path])
                 kb.sync_soon(full=True)
                 ui.toast(f"Папка «{os.path.basename(path)}» добавлена — индексирую в фоне")
-        threading.Thread(target=pick, daemon=True).start()
-        return True
+        return _start_background_task(pick, "knowledge-folder-picker")
     return False
 
 
@@ -4445,7 +4459,7 @@ def mike_main():
                 ui.toast("Привяжите Telegram — код в окне Mike")
             print(f"Telegram: @{tg.username or '?'} — " + (f"владелец {tg.owner_name}" if tg.owner else
                                                            tg.error or "ждёт привязки кодом"))
-        threading.Thread(target=pair_hint, daemon=True).start()
+        _start_background_task(pair_hint, "telegram-pair-hint")
 
 
 def _key(k) -> str:
