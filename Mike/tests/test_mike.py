@@ -3374,6 +3374,11 @@ class TestKnowledge(unittest.TestCase):
             self.assertFalse(any("linked-dir" in p for p in paths))
         self.assertFalse(any("junction-dir" in p for p in paths))
 
+    def test_kb_rejects_invalid_embedding_dimensions(self):
+        for dim in (True, 0, -1, 4097, "64"):
+            with self.subTest(dim=dim), self.assertRaises(ValueError):
+                self.k.KB(":memory:", embed=self.fake_embed, dim=dim)
+
     def test_kb_supports_in_memory_database(self):
         kb = self.k.KB(":memory:", embed=self.fake_embed, dim=64)
         try:
