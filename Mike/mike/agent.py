@@ -190,7 +190,7 @@ class Agent:
         if step.get("action") in ("type", "key") and (self.terminal_open or self._terminal_is_foreground()):
             return True
         if step.get("action") == "click" and re.search(
-                r"\\b(?:sign\\s?in|log\\s?in|login)\\b|войти(?:\\s+в\\s+аккаунт)?|авториз\\w*",
+                r"\b(?:sign\s?in|log\s?in|login)\b|войти(?:\s+в\s+аккаунт)?|авториз\w*",
                 str(step.get("target", "")), re.I):
             return True
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or step.get("keys", "").lower() in ("alt+f4", "delete", "shift+delete")
@@ -264,7 +264,7 @@ class Agent:
             if not self.open_app:
                 return "действие open недоступно"
             name = str(step.get("name") or step.get("text") or step.get("target") or "")
-            self.terminal_open = bool(re.search(r"\\b(terminal|powershell|pwsh|cmd(?:\\.exe)?|bash|shell|терминал|консоль)\\b", name, re.I))
+            self.terminal_open = bool(re.search(r"\b(terminal|powershell|pwsh|cmd(?:\.exe)?|bash|shell|терминал|консоль)\b", name, re.I))
             return self.open_app(name)
         if act in ("click", "double_click", "right_click", "scroll"):
             default_x = image_width / 2 if image_width else 640
