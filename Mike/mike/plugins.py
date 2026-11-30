@@ -43,6 +43,20 @@ def _is_link_or_junction(path):
     return bool(isjunction and isjunction(path))
 
 
+def _has_link_component(path):
+    """Reject plugin folders reached through symlinks/junctions."""
+    absolute = os.path.abspath(path)
+    drive, tail = os.path.splitdrive(absolute)
+    current = drive + os.sep
+    for part in tail.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return True
+    return False
+
+
 def _load_py(path: str):
     """Read plugin metadata statically; do not execute plugin top-level code in Mike."""
     if os.path.getsize(path) > MAX_PLUGIN_BYTES:
