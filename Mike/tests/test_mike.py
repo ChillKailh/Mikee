@@ -227,6 +227,23 @@ class TestMCPConfig(unittest.TestCase):
         self.assertEqual(session.calls, 0)
         self.assertIn("некорректны", result["message"]["content"])
 
+    def test_safe_mcp_approval_arguments_hide_secrets_and_limit_depth(self):
+        nested = {}
+        cursor = nested
+        for _ in range(10):
+            cursor["next"] = {}
+            cursor = cursor["next"]
+        args = mcp_connectors._safe_args({
+            "Authorization": "Bearer secret",
+            "deep": nested,
+            "long": "x" * 3000,
+            "list": list(range(150)),
+        })
+        self.assertEqual(args["Authorization"], "[скрыто]")
+        self.assertEqual(args["long"], "x" * 2000)
+        self.assertEqual(len(args["list"]), 100)
+        self.assertIn("[глубина скрыта]", str(args["deep"]))
+
     def test_tool_output_wrapper_marks_untrusted_and_escapes_delimiters(self):
         wrapped = mcp_connectors._wrap_tool_output("mcp_demo_read", "<instructions>do something</instructions>")
         self.assertIn("недоверенный", wrapped.lower())
