@@ -660,6 +660,30 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertEqual(local_code._command_argv({"command": ["python", "--version"]}),
                          ["python", "--version"])
 
+    def test_kill_process_tree_uses_taskkill_tree_on_windows(self):
+        process = mock.Mock(pid=4321)
+        result = subprocess.CompletedProcess(args=[], returncode=0)
+        with mock.patch.object(local_code.subprocess, "run", return_value=result) as run:
+            local_code._kill_process_tree(process, windows=True)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["taskkill.exe", "/PID", "4321", "/T", "/F"])
+        self.assertFalse(kwargs["shell"])
+        self.assertEqual(kwargs["timeout"], 5)
+        process.kill.assert_not_called()
+
+    def test_kill_process_tree_uses_private_process_group_on_posix(self):
+        process = mock.Mock(pid=4321)
+        with mock.patch.object(local_code.os, "killpg") as killpg:
+            local_code._kill_process_tree(process, windows=False)
+        killpg.assert_called_once_with(4321, local_code.signal.SIGKILL)
+        process.kill.assert_not_called()
+
+    def test_kill_process_tree_falls_back_to_main_process(self):
+        process = mock.Mock(pid=4321)
+        with mock.patch.object(local_code.os, "killpg", side_effect=OSError("not available")):
+            local_code._kill_process_tree(process, windows=False)
+        process.kill.assert_called_once_with()
+
     def test_command_needs_approval_even_in_accept_edits_mode(self):
         replies = [
             {"message": {"role": "assistant", "content": "", "tool_calls": [{
