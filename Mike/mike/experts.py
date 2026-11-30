@@ -214,10 +214,21 @@ def read_sources(exp: dict) -> list:
 
 def write_knowledge(exp: dict, points: list):
     os.makedirs(folder(exp), exist_ok=True)
+    clean, seen = [], set()
+    for raw in points if isinstance(points, list) else []:
+        text = " ".join(str(raw or "").split()).strip()
+        if text.startswith("- "):
+            text = text[2:].strip()
+        text = text[:1500]
+        if not text or _norm(text) in seen:
+            continue
+        seen.add(_norm(text))
+        clean.append(text)
+    clean = clean[-MAX_POINTS:]
     head = (f"# Эксперт: {exp['topic']}\n\n_Обновлено: {dt.datetime.now():%d.%m.%Y} · проверок: {exp.get('checks', 0)} · "
             f"проверка {period_name(exp['period_days'])}. Пункты можно править руками._\n\n")
     with open(knowledge_path(exp), "w", encoding="utf-8") as f:
-        f.write(head + "".join(f"- {p}\n" for p in points))
+        f.write(head + "".join(f"- {p}\n" for p in clean))
 
 
 def _point(text: str, source: str = "", date: str = "") -> str:
