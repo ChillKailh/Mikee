@@ -1467,6 +1467,35 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             recorder.stop(timeout=2)
 
 
+class TestHomeRefreshLifecycle(unittest.TestCase):
+    def test_stop_waits_for_refresh_and_blocks_late_cache_write(self):
+        import threading
+        import home
+
+        entered, release = threading.Event(), threading.Event()
+        home._cache.pop("weather", None)
+        home.resume_refreshes()
+        generation = home._generation
+
+        def refresh():
+            entered.set()
+            release.wait(2)
+            return {"temp": 10}
+
+        worker = threading.Thread(target=home._refresh, args=("weather", refresh, generation))
+        with home._lock:
+            home._busy.add("weather")
+            home._refresh_threads["weather"] = worker
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        self.assertFalse(home.stop_refreshes(timeout=0.01))
+        release.set()
+        self.assertTrue(home.stop_refreshes(timeout=1))
+        self.assertNotIn("weather", home._cache)
+        home.resume_refreshes()
+        self.assertFalse(home._stopping)
+
+
 class TestTTSWarmCache(unittest.TestCase):
     def test_warm_cache_checks_stop_between_phrases(self):
         import threading
