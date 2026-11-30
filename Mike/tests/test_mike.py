@@ -2432,6 +2432,70 @@ class TestCodeAgentConcurrency(unittest.TestCase):
         self.assertTrue(self.session.release_reservation(token))
         self.assertFalse(self.session.busy)
 
+    def test_shutdown_can_cancel_and_join_registered_worker(self):
+        import threading
+
+        token = self.session.reserve_run()
+        cancel_event = self.session.cancel_event
+        started = threading.Event()
+
+        def background_work():
+            started.set()
+            cancel_event.wait(2)
+            self.session.release_reservation(token)
+            self.session.clear_worker(token)
+
+        worker = threading.Thread(target=background_work, daemon=True)
+        self.assertTrue(self.session.start_worker(token, worker))
+        self.assertTrue(started.wait(2))
+        self.assertEqual(self.session.stop(), token)
+        self.assertTrue(self.session.wait_for_worker(token, timeout=1))
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(cancel_event.is_set())
+        self.assertFalse(self.session.busy)
+
+    def test_worker_cannot_start_after_its_run_was_cancelled(self):
+        import threading
+
+        token = self.session.reserve_run()
+        self.assertEqual(self.session.stop(), token)
+        worker = threading.Thread(target=lambda: self.fail("поток не должен запускаться"))
+        self.assertFalse(self.session.start_worker(token, worker))
+        self.assertIsNone(worker.ident)
+        self.assertTrue(self.session.cancel_reservation(token))
+
+    def test_info_uses_one_project_snapshot_during_project_change(self):
+        import threading
+        import code_agent
+
+        other = tempfile.TemporaryDirectory()
+        entered_rules = threading.Event()
+        continue_rules = threading.Event()
+        checked_projects = []
+        snapshots = []
+
+        def slow_rules(project):
+            checked_projects.append(project)
+            entered_rules.set()
+            continue_rules.wait(2)
+            return []
+
+        try:
+            with mock.patch.object(code_agent.local_code, "project_rules", side_effect=slow_rules):
+                worker = threading.Thread(target=lambda: snapshots.append(self.session.info()))
+                worker.start()
+                self.assertTrue(entered_rules.wait(2))
+                self.assertTrue(self.session.set_project(other.name))
+                continue_rules.set()
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+
+            self.assertEqual(snapshots[0]["project"], self.project)
+            self.assertEqual(checked_projects, [self.project])
+        finally:
+            continue_rules.set()
+            other.cleanup()
+
 
 class TestLocalCommandValidation(unittest.TestCase):
     def setUp(self):
