@@ -1650,6 +1650,30 @@ class TestSkillCommands(unittest.TestCase):
     def setUp(self):
         skills.SKILLS_DIR = tempfile.mkdtemp()
 
+    def test_skill_validation_limits_and_types(self):
+        valid = {"name": "x", "triggers": ["x"], "steps": [{"type": "wait", "seconds": 2}]}
+        self.assertTrue(skills.validate(valid)[0])
+        invalid_specs = [
+            dict(valid, triggers=["x" * 101]),
+            dict(valid, steps=[{"type": "wait", "seconds": 99}]),
+            dict(valid, steps=[{"type": "volume", "level": 101}]),
+            dict(valid, steps=[{"type": "keys", "keys": "ctrl+tab", "times": 21}]),
+            dict(valid, steps=[{"type": "url", "url": "javascript:alert(1)"}]),
+            dict(valid, steps=[{"type": "powershell", "script": "x" * 10001}]),
+            dict(valid, steps=[{"type": "say", "text": "x" * 2001}]),
+            dict(valid, steps=[{"type": "wait", "seconds": True}]),
+        ]
+        for spec in invalid_specs:
+            with self.subTest(spec=spec), self.assertFalse(skills.validate(spec)[0]):
+                pass
+
+    def test_skill_schedule_validation_accepts_valid_time(self):
+        spec = {"name": "x", "triggers": ["x"], "steps": [{"type": "wait", "seconds": 1}],
+                "schedule": {"days": [0, 4], "time": "09:30"}}
+        self.assertTrue(skills.validate(spec)[0])
+        spec["schedule"]["time"] = "25:90"
+        self.assertFalse(skills.validate(spec)[0])
+
     def test_command_steps(self):
         done = []
         spec = {"name": "двойной", "triggers": ["двойной"],
