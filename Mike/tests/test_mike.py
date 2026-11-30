@@ -643,6 +643,13 @@ class TestMCPConfig(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mcp_connectors.validate_config({"servers": [raw]})
 
+    def test_mcp_rejects_control_chars_and_oversized_http_urls(self):
+        base = {"name": "demo", "transport": "http"}
+        for url in ("https://example.com/\npath", "https://example.com/" + ("a" * 2049)):
+            with self.subTest(url=url[:50]):
+                with self.assertRaises(ValueError):
+                    mcp_connectors.validate_config({"servers": [dict(base, url=url)]})
+
     def test_mcp_rejects_control_chars_in_http_headers_and_malformed_urls(self):
         base = {"name": "demo", "transport": "http", "url": "https://example.com/mcp"}
         raw = dict(base, headers={"X-Test": "value\r\nInjected: yes"})
