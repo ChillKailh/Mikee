@@ -9,14 +9,14 @@ Write-Host "=== Установка Mike (локальный Ollama) ===" -Foregr
 # 1. Python
 $py = Get-Command python -ErrorAction SilentlyContinue
 if (-not $py) {
-    Write-Host "Нужен Python 3.11+ с python.org и включённым Add Python to PATH." -ForegroundColor Red
+    Write-Host "Нужен Python 3.13 с python.org и включённым Add Python to PATH." -ForegroundColor Red
     exit 1
 }
 $pythonVersion = python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
 if ($LASTEXITCODE -ne 0) { throw "Не удалось определить версию Python." }
 $versionParts = $pythonVersion.Split('.')
-if ([int]$versionParts[0] -lt 3 -or ([int]$versionParts[0] -eq 3 -and [int]$versionParts[1] -lt 13)) {
-    Write-Host "Для проверенного набора зависимостей Mike требуется Python 3.13 или новее." -ForegroundColor Red
+if ([int]$versionParts[0] -ne 3 -or [int]$versionParts[1] -ne 13) {
+    Write-Host "Для этого набора зависимостей Mike требуется проверенная версия Python 3.13.x." -ForegroundColor Red
     exit 1
 }
 Write-Host "Python: $(python --version)"
