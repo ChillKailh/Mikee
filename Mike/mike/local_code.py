@@ -315,10 +315,10 @@ def search_files(project, query, directory="", max_results=30):
             text = _text_file(path)
             if text is None:
                 continue
-            safe_text = _redact_sensitive_lines(text)
-            for n, line in enumerate(safe_text.splitlines(), 1):
+            safe_lines = _redact_sensitive_lines(text).splitlines()
+            for n, (line, safe_line) in enumerate(zip(text.splitlines(), safe_lines), 1):
                 if query in line.lower():
-                    results.append(f"{rel}:{n}: {line[:240]}")
+                    results.append(f"{rel}:{n}: {safe_line[:240]}")
                     if len(results) >= min(max(int(max_results), 1), 30):
                         return "\n".join(results)
     except ProjectPathError as exc:
