@@ -2443,7 +2443,6 @@ class TestCodeAgentConcurrency(unittest.TestCase):
             started.set()
             cancel_event.wait(2)
             self.session.release_reservation(token)
-            self.session.clear_worker(token)
 
         worker = threading.Thread(target=background_work, daemon=True)
         self.assertTrue(self.session.start_worker(token, worker))
