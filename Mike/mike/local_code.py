@@ -81,6 +81,11 @@ def safe_project_path(project, path, *, allow_missing=False):
         raise ProjectPathError("Этот путь недоступен.")
     if is_sensitive_path("/".join(parts), root):
         raise ProjectPathError("Файлы с секретами закрыты для модели.")
+    current = root
+    for part in parts:
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise ProjectPathError("Символьные ссылки внутри проекта недоступны.")
     candidate = os.path.realpath(os.path.join(root, *parts))
     try:
         if os.path.commonpath((root, candidate)) != root:
