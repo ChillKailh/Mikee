@@ -42,4 +42,4 @@ def pending_is_fresh(pending, *, now=None) -> bool:
     return 0 <= age <= PENDING_CONFIRM_TTL_SEC
 
 busy = threading.Lock()              # Mike выполняет команду — новая ждёт
-_cancel_flag = threading.Event()     # «Прервать» / F10: запросы к Claude, которых вы ждёте, прекращаются
+_cancel_flag = threading.Event()     # «Прервать» / F10: запросы к локальной модели, которых вы ждёте, прекращаются
