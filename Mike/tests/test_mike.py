@@ -609,10 +609,10 @@ class TestMCPConfig(unittest.TestCase):
 
     def test_mcp_rejects_tabs_and_del_in_command_and_env(self):
         base = {"name": "demo", "transport": "stdio", "command": "node"}
-        for field, value in (("command", "node\\tbad"),
-                             ("command", "node\\x7fbad"),
-                             ("env", {"API_TOKEN": "secret\\tvalue"}),
-                             ("env", {"API_TOKEN": "secret\\x7fvalue"})):
+        for field, value in (("command", "node\tbad"),
+                             ("command", "node\x7fbad"),
+                             ("env", {"API_TOKEN": "secret\tvalue"}),
+                             ("env", {"API_TOKEN": "secret\x7fvalue"})):
             with self.subTest(field=field, value=value):
                 raw = dict(base)
                 raw[field] = value
