@@ -217,7 +217,7 @@ class Embedder:
 # ---------- база ----------
 class KB:
     def __init__(self, path: str = DB_FILE, embed=None, dim: int = DIM):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         import sqlite_vec
         self.embed = embed or Embedder()
         self.dim = dim
@@ -367,7 +367,7 @@ def _load_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return default
 
 
