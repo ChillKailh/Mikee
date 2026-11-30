@@ -133,6 +133,12 @@ def project_context(project):
     sections = []
     for name in ("RULES.md", "CONTEXT.md", "MEMORY.md"):
         content = _read_brain_file(project, name).strip()
+        if name in ("RULES.md", "MEMORY.md") and content:
+            # При чтении также очищать старые записи: они могли быть сохранены до фильтра.
+            content = "\\n".join(
+                line for line in content.splitlines()
+                if not SENSITIVE_TEXT.search(line)
+            ).strip()
         if content:
             sections.append(f"### {name}\n{content}")
     try:
@@ -439,6 +445,8 @@ def _approval_input(project, name, args):
         fact = " ".join(str(args.get("fact", "")).split()).strip(" .")
         if not fact:
             raise ProjectPathError("Нужен факт для памяти проекта.")
+        if len(fact) > 500 or SENSITIVE_TEXT.search(fact):
+            raise ProjectPathError("Факт слишком длинный или содержит секретные/контактные данные.")
         brain = ensure_project_brain(project)
         path = os.path.join(brain, "MEMORY.md")
         old = _read_brain_file(project, "MEMORY.md")
@@ -469,7 +477,10 @@ def _execute(project, name, args, cancel=None):
         return search_files(project, args.get("query", ""), args.get("directory", ""),
                             args.get("max_results", 30))
     if name == "remember_project":
-        ok = add_project_memory(project, args.get("fact", ""))
+        fact = " ".join(str(args.get("fact", "")).split()).strip(" .")
+        if not fact or len(fact) > 500 or SENSITIVE_TEXT.search(fact):
+            raise ProjectPathError("Факт слишком длинный или содержит секретные/контактные данные.")
+        ok = add_project_memory(project, fact)
         return "Факт сохранён в приватную память проекта." if ok else "Не удалось сохранить факт."
     if name == "write_file":
         content = str(args.get("content", ""))
