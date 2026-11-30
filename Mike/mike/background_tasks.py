@@ -9,6 +9,7 @@ class TaskRegistry:
     def __init__(self):
         self._lock = threading.RLock()
         self._threads = {}
+        self._accepting = True
 
     @property
     def active_names(self):
@@ -29,6 +30,8 @@ class TaskRegistry:
 
         worker = threading.Thread(target=run, name=f"Mike-task-{label}", daemon=True)
         with self._lock:
+            if not self._accepting:
+                return False
             self._threads[worker] = label
             try:
                 worker.start()
@@ -37,11 +40,17 @@ class TaskRegistry:
                 raise
         return True
 
+    def resume(self):
+        """Снова разрешить новые задачи после отменённого завершения приложения."""
+        with self._lock:
+            self._accepting = True
+
     def wait(self, timeout=5.0):
-        """Дождаться всех worker; сам worker не может подтвердить собственное завершение."""
+        """Закрыть приём новых задач и дождаться всех worker."""
         deadline = time.monotonic() + max(0.0, float(timeout))
         current = threading.current_thread()
         with self._lock:
+            self._accepting = False
             workers = list(self._threads)
         if current in workers:
             return False
