@@ -2577,6 +2577,24 @@ class TestTelegramAndTasks(unittest.TestCase):
         self.assertEqual(len(tb.chunks("а" * 9000)), 3)
 
 
+class TestPCFileOpenSafety(unittest.TestCase):
+    def test_open_found_rejects_replaced_symlink_before_opening(self):
+        import commands_pc
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            target = os.path.join(outside, "private.txt")
+            with open(target, "w", encoding="utf-8") as f:
+                f.write("private")
+            link = os.path.join(root, "report.txt")
+            try:
+                os.symlink(target, link)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"создание ссылок недоступно: {exc}")
+            with mock.patch.object(commands_pc.os, "startfile", create=True) as startfile:
+                result = commands_pc.open_found(link)
+            self.assertIn("не открыл", result.lower())
+            startfile.assert_not_called()
+
+
 class TestVoiceMicLifecycle(unittest.TestCase):
     def test_microphone_start_is_blocked_when_wake_is_disabled(self):
         import voice
