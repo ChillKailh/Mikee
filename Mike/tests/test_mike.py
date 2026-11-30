@@ -2314,7 +2314,7 @@ class TestTelegramAndTasks(unittest.TestCase):
             bot.owner_name = "Owner"
             bot._save()
             self.assertEqual(tb.Bot._load(), {"owner": 123456, "owner_name": "Owner"})
-            self.assertFalse(os.path.exists(tb.STATE_FILE + ".tmp"))
+            self.assertEqual(os.listdir(os.path.dirname(tb.STATE_FILE)), ["telegram.json"])
 
     def test_parse_recurring(self):
         ns = _mike_functions("RECUR_DAYS", "parse_recurring")
