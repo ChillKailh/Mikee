@@ -169,6 +169,8 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
     """
     new = os.path.abspath(new or docs_mike())
     source = os.path.abspath(source or BUNDLED_DATA_DIR)
+    if _is_link_or_junction(new) or _is_link_or_junction(source):
+        return 0
     if not os.path.isdir(source) or _same(new, source):
         return 0
     try:
