@@ -19,7 +19,6 @@ import os
 import re
 import subprocess
 import sys
-import threading
 
 import config
 
@@ -45,7 +44,7 @@ def _load_py(path: str):
     run = getattr(mod, "run", None)
     if not isinstance(trig, (list, tuple)) or not trig or not callable(run):
         raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
-    return {"triggers": [str(t) for t in trig], "run": run, "ps1": None, "path": path}
+    return {"triggers": [str(t) for t in trig], "ps1": None, "path": path}
 
 
 def reload() -> tuple:
