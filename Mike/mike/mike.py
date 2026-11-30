@@ -1625,7 +1625,9 @@ def expert_check(exp: dict, origin: str = "assistant", auto: bool = False):
             return expert_seed(exp, origin, auto)
         known = experts.read_knowledge(exp)
         srcs = experts.read_sources(exp)
-        prompt = (f"Мои знания:\n<<<\n{known[:12000]}\n>>>\n\n"
+        profile = str(exp.get("profile", "")).strip()
+        prompt = (f"Профиль эксперта: {profile}\n\n" if profile else "") + \
+                 (f"Мои знания:\n<<<\n{known[:12000]}\n>>>\n\n"
                   + ("Доверенные сайты: " + ", ".join(srcs[:15]) + "\n" if srcs else "")
                   + "Проверь актуальность и верни JSON.")
         try:
