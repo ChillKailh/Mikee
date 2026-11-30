@@ -1370,7 +1370,11 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_project_read_and_search_redact_inline_secrets(self):
         with open(os.path.join(self.project, "settings_example.py"), "w", encoding="utf-8") as f:
-            f.write('NORMAL = "ok"\\nAWS_SECRET_ACCESS_KEY = "do-not-share"\\n')
+            f.write(
+                'NORMAL = "ok"\\nAWS_SECRET_ACCESS_KEY = "do-not-share"\\n'
+                'GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz123456"\\n'
+                'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\\n'
+            )
         text = local_code.read_file(self.project, "settings_example.py")
         self.assertIn('NORMAL = "ok"', text)
         self.assertNotIn("do-not-share", text)
@@ -1378,6 +1382,16 @@ class TestLocalCodeSafety(unittest.TestCase):
         search = local_code.search_files(self.project, "aws_secret_access_key")
         self.assertNotIn("do-not-share", search)
         self.assertIn("[строка скрыта: возможный секрет]", search)
+
+    def test_project_rules_do_not_return_legacy_secret_values(self):
+        path = os.path.join(self.project, ".mike-ai", "RULES.md")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("## Пожелания пользователя\\n- Используй pytest.\\n"
+                    "- AWS_SECRET_ACCESS_KEY: abc123\\n")
+        rules = local_code.project_rules(self.project)
+        self.assertIn("Используй pytest.", rules)
+        self.assertFalse(any("abc123" in rule for rule in rules))
 
     def test_project_path_blocks_common_credential_files_and_secret_directories(self):
         for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config",
