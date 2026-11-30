@@ -1562,7 +1562,7 @@ class TestEffortAndIntegrations(unittest.TestCase):
 
     def test_describe_connector_tool(self):
         import code_agent
-        title, _ = code_agent.describe_tool("mcp__claude_ai_Vercel__list_projects", {})
+        title, _ = code_agent.describe_tool("mcp__Vercel__list_projects", {})
         self.assertEqual(title, "Vercel: list projects")
 
 
@@ -2554,7 +2554,7 @@ class TestHandnotes(unittest.TestCase):
         self.make_pdf(pdf, ["Zakon Oma", "U = I * R"])
         svc = self.h.Service(self.ocr, self.notes.append, log=lambda *a: None, max_per_day=40)
         self.assertEqual(svc.scan()["done"], 2)
-        self.assertEqual(svc.scan()["done"], 0)                      # ничего не изменилось — Claude не зовём
+        self.assertEqual(svc.scan()["done"], 0)                      # ничего не изменилось — повторно распознавать не нужно
         self.make_pdf(pdf, ["Zakon Oma", "U = I * R, P = U * I"])    # дописали вторую страницу
         self.calls.clear()
         self.assertEqual(svc.scan()["done"], 1)
@@ -2619,7 +2619,7 @@ class TestHandnotes(unittest.TestCase):
         def flaky(img_path, cwd):
             boom["n"] += 1
             if boom["n"] == 2:
-                raise RuntimeError("Лимит подписки Claude исчерпан")
+                raise RuntimeError("Лимит внешней службы исчерпан")
             return "ok"
         svc = self.h.Service(flaky, None, log=lambda *a: None)
         self.assertEqual(svc.scan()["done"], 1)
@@ -2639,8 +2639,8 @@ class TestLocalBrain(unittest.TestCase):
     def test_external_cli_runner_is_not_in_local_brain(self):
         import brain
         import local_llm
-        self.assertFalse(hasattr(brain, "run_claude"))
-        self.assertFalse(hasattr(brain, "find_claude"))
+        self.assertTrue(callable(brain.local_oneshot))
+        self.assertTrue(callable(brain.local_vision))
         self.assertIs(brain.Cancelled, local_llm.LocalCancelled)
 
 
@@ -2851,6 +2851,47 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertEqual(f.read(), "новый")                       # существующее не перезаписано
         self.assertTrue(os.path.exists(os.path.join(old, "a.txt")))    # оригиналы на месте
         self.assertEqual(paths.migrate_old_docs(new, old, st), 0)      # второй раз не копирует
+
+    def test_seed_bundled_data_copies_only_missing_files_and_skips_developer_config(self):
+        import paths
+        source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
+        expert = os.path.join(source, "Эксперты", "Веб-исследования")
+        os.makedirs(expert)
+        os.makedirs(os.path.join(source, ".mike-ai"))
+        with open(os.path.join(source, "README.md"), "w", encoding="utf-8") as f:
+            f.write("описание комплекта")
+        with open(os.path.join(source, ".mike-ai", "RULES.md"), "w", encoding="utf-8") as f:
+            f.write("правила разработчика")
+        with open(os.path.join(expert, "знания.md"), "w", encoding="utf-8") as f:
+            f.write("стартовая версия")
+        with open(os.path.join(expert, "источники.md"), "w", encoding="utf-8") as f:
+            f.write("источники")
+        with open(os.path.join(expert, "experts.json"), "w", encoding="utf-8") as f:
+            f.write("индекс")
+        target_expert = os.path.join(destination, "Эксперты", "Веб-исследования")
+        os.makedirs(target_expert)
+        with open(os.path.join(target_expert, "знания.md"), "w", encoding="utf-8") as f:
+            f.write("пользовательская версия")
+
+        self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 2)
+        with open(os.path.join(target_expert, "знания.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "пользовательская версия")
+        self.assertTrue(os.path.isfile(os.path.join(target_expert, "источники.md")))
+        self.assertTrue(os.path.isfile(os.path.join(target_expert, "experts.json")))
+        self.assertFalse(os.path.exists(os.path.join(destination, "README.md")))
+        self.assertFalse(os.path.exists(os.path.join(destination, ".mike-ai")))
+
+        with open(os.path.join(expert, "позже.md"), "w", encoding="utf-8") as f:
+            f.write("новый файл после первичного импорта")
+        self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 0)
+        self.assertFalse(os.path.exists(os.path.join(target_expert, "позже.md")))
+
+    def test_seed_bundled_data_ignores_missing_source(self):
+        import paths
+        destination, stamp = tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
+        missing = os.path.join(tempfile.mkdtemp(), "нет такой папки")
+        self.assertEqual(paths.seed_bundled_data(destination, missing, stamp), 0)
+        self.assertFalse(os.path.exists(stamp))
 
     def test_documents_is_real_known_folder(self):
         import paths

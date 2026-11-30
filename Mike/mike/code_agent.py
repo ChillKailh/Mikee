@@ -76,7 +76,7 @@ def describe_tool(name: str, inp: dict) -> tuple:
         return "Запуск локальной команды", detail
     parts = raw.split("__")
     if len(parts) >= 3 and parts[0] == "mcp":
-        service = parts[1].replace("claude_ai_", "").replace("_", " ").strip()
+        service = parts[1].replace("_", " ").strip()
         action = parts[-1].replace("_", " ")
         title = f"{service}: {action}" if service else action
     else:

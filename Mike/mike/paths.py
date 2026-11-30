@@ -14,6 +14,8 @@ import pc
 
 HOME = os.path.expanduser("~")
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPOSITORY_ROOT = os.path.dirname(PROJECT_ROOT)
+BUNDLED_DATA_DIR = os.path.join(REPOSITORY_ROOT, "Mike данные")
 OLD_DOCS_MIKE = os.path.join(HOME, "Documents", "Mike")   # где Mike хранил файлы раньше
 
 
@@ -72,4 +74,60 @@ def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> i
     with open(stamp, "w", encoding="utf-8") as f:
         f.write(f"{new}\nСкопировано {copied} файлов из {old}. Старую папку можно удалить вручную.\n")
     print(f"[папки] скопировал {copied} файлов из {old} в {new} (старая папка не тронута)")
+    return copied
+
+
+def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) -> int:
+    """Импортировать стартовые данные из комплекта проекта, не перезаписывая данные пользователя.
+
+    Копируются файлы внутри обычных подпапок «Mike данные»; скрытые служебные каталоги
+    (включая .mike-ai) и файлы из корня пакета не переносятся. Метка в %LOCALAPPDATA%
+    делает импорт однократным для каждого целевого каталога. При сбое метка не создаётся,
+    поэтому следующий запуск повторит попытку и скопирует только недостающие файлы.
+    """
+    new = os.path.abspath(new or docs_mike())
+    source = os.path.abspath(source or BUNDLED_DATA_DIR)
+    if not os.path.isdir(source) or _same(new, source):
+        return 0
+    try:
+        if os.path.commonpath((new, source)) == source:
+            return 0  # нельзя импортировать папку внутрь самой себя
+    except ValueError:
+        pass
+
+    stamp = stamp or os.path.join(local_dir(), "bundled_data_seeded.txt")
+    try:
+        with open(stamp, encoding="utf-8") as f:
+            if _same(f.readline().strip(), new):
+                return 0
+    except OSError:
+        pass
+
+    copied = 0
+    for root, dirs, files in os.walk(source, followlinks=False):
+        dirs[:] = [name for name in dirs if not name.startswith(".") and name != "__pycache__"]
+        if _same(root, source):
+            continue  # корневые README и служебные файлы описывают пакет, а не пользовательские данные
+        for name in files:
+            if name.startswith(".") or name.lower().endswith((".secret", ".key", ".pem")):
+                continue
+            src = os.path.join(root, name)
+            if os.path.islink(src):
+                continue
+            rel = os.path.relpath(src, source)
+            dst = os.path.join(new, rel)
+            if os.path.exists(dst):
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            copied += 1
+
+    stamp_dir = os.path.dirname(stamp)
+    if stamp_dir:
+        os.makedirs(stamp_dir, exist_ok=True)
+    tmp = stamp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(new + "\n")
+        f.write(f"Импортировано файлов: {copied}\n")
+    os.replace(tmp, stamp)
     return copied

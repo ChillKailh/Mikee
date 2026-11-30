@@ -14,7 +14,7 @@ fast/default/deep, окно на pywebview, трей и бот Telegram. Цел�
 
 ## Проверка своей работы (обязательно)
 - Одна команда на всё: `python tests/run_checks.py` — синтаксис, ruff (только ошибки F), автотесты.
-  Запускай после правок и до того, как сказать «готово». Хук Stop запускает её сам, если менялись `.py`.
+  Запускай после правок и до того, как сказать «готово». Автоматического запуска проверки внешним хуком нет.
 - Не на Windows (облако) часть тестов помечается «нужен Windows» — это не ошибка, но и не проверка:
   так и скажи пользователю, что эти места проверятся только на ПК.
 - Тесты пишутся на `unittest` в `tests/test_mike.py`: логика без микрофона, звука и обращений к ИИ.
@@ -45,7 +45,7 @@ fast/default/deep, окно на pywebview, трей и бот Telegram. Цел�
 
 ## Секреты — никогда
 - Не читай, не печатай и не коммить: `mike/fish_api_key.txt`, `mike/telegram_token.txt`, `mike/telegram.json`,
-  `mike/notes_key.txt`, `mike/*.secret`, `.env*`, `*.key`, `*.pem`, `credentials*.json`, `token*.json`. Хук `guard_secrets.py` это блокирует.
+  `mike/notes_key.txt`, `mike/*.secret`, `.env*`, `*.key`, `*.pem`, `credentials*.json`, `token*.json`. `.gitignore` — дополнительная защита, а не разрешение открывать секретные файлы.
 - Личные данные Mike (`history.json`, `memory.json`, `notes.md`, `settings.json` …) — в `.gitignore`, не коммить.
 - Токен Telegram был виден в старых чатах — Егору советовали его перевыпустить.
 

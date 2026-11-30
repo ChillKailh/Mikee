@@ -94,11 +94,6 @@ def local_vision(prompt: str, system: str, model: str, image_path: str, effort: 
     )
 
 
-# Совместимые имена для постепенного переезда старых внутренних вызовов.
-claude_oneshot = local_oneshot
-claude_vision = local_vision
-
-
 def needs_web(text: str) -> bool:
     import mcp_connectors
     return mcp_connectors.needs_web(text)

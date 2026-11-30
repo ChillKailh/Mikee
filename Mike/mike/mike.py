@@ -4440,6 +4440,12 @@ def mike_main():
         paths.migrate_old_docs(paths.docs_mike())
     except OSError as e:
         print("папки: не скопировал старые файлы:", e)
+    try:
+        seeded = paths.seed_bundled_data(paths.docs_mike())
+        if seeded:
+            print(f"[папки] добавлено стартовых файлов Mike: {seeded}")
+    except OSError as e:
+        print("папки: не импортировал стартовые материалы:", e)
     # одиночные клавиши: окно (F8), диктовка (F9), «говорить с Mike» (F10). Их нажатия не доходят до программ.
     used = set()
     for key, register in ((config.WINDOW_KEY, lambda k: keyboard.hook_key(k, on_window_key, suppress=True)),
