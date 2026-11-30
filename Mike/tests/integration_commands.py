@@ -53,7 +53,7 @@ diary.STAMPS_FILE = os.path.join(_tmp, "housekeeping.json")
 # настоящие окна не трогаем: сворачивание, закрытие и расстановка — заглушки
 desktop.minimize_all = lambda: log.append(("minimize_all",))
 desktop.restore_all = lambda: log.append(("restore_all",))
-desktop.close_window = lambda h: log.append(("close", h))
+desktop.close_window = lambda h, expected_pid=None: log.append(("close", h))
 desktop.show_window = lambda h, how: log.append(("show_" + how,))
 desktop.closable = lambda keep=(): [{"hwnd": 1, "exe": r"C:\x\chrome.exe", "title": "x"},
                                     {"hwnd": 2, "exe": r"C:\x\WINWORD.EXE", "title": "y"}]
