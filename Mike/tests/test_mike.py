@@ -692,6 +692,39 @@ class TestLocalCodeSafety(unittest.TestCase):
         execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
         self.assertEqual(approved[0]["input"]["working_dir"], self.project)
 
+    def test_cancel_before_local_tool_prevents_file_write(self):
+        def fake_chat(_messages, **kwargs):
+            kwargs["extra_handler"]("write_file", {"path": "cancelled.txt", "content": "must not exist"})
+            return {"message": {"content": "Операция остановлена."}}
+
+        with mock.patch.object(mcp_connectors, "chat", side_effect=fake_chat):
+            result = local_code.run("создай файл", self.project, "acceptEdits", [],
+                                    cancel=lambda: True)
+        self.assertFalse(result["ok"])
+        self.assertFalse(os.path.exists(os.path.join(self.project, "cancelled.txt")))
+
+    def test_cancel_during_command_approval_prevents_process_start(self):
+        cancelled = [False]
+        approvals = []
+
+        def approve(payload):
+            approvals.append(payload)
+            cancelled[0] = True
+            return {"allow": True}
+
+        def fake_chat(_messages, **kwargs):
+            kwargs["extra_handler"]("run_command", {"command": ["python", "--version"]})
+            return {"message": {"content": "Операция остановлена."}}
+
+        with mock.patch.object(mcp_connectors, "chat", side_effect=fake_chat), \\
+                mock.patch.object(local_code, "_run_command") as execute:
+            result = local_code.run("проверь Python", self.project, "acceptEdits", [],
+                                    approve=approve, cancel=lambda: cancelled[0])
+        self.assertFalse(result["ok"])
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]["tool_name"], "LocalCommand")
+        execute.assert_not_called()
+
     def test_remember_project_tool_rejects_sensitive_fact_before_approval(self):
         for value in ("password: abc123", "api_key=xyz", "user@example.com", "+1 202 555 0145"):
             with self.subTest(value=value):
