@@ -219,6 +219,34 @@ def review(code: str) -> dict:
     return {"errors": sorted(set(errors)), "risks": sorted(set(risks))}
 
 
+_SECRET_ENV_NAMES = re.compile(
+    r"(?:^|_)(?:API_KEY|ACCESS_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|"
+    r"CREDENTIALS?|AUTHORIZATION|COOKIE|SESSION|DATABASE_URL|DB_URL|REDIS_URL|"
+    r"MONGO_URL|BROKER_URL)(?:_|$)",
+    re.I,
+)
+_SENSITIVE_ENV_PREFIX = re.compile(r"^(?:ANTHROPIC|CLAUDE|TELEGRAM|FISH|OPENAI)(?:_|$)", re.I)
+_SENSITIVE_ENV_EXACT = {
+    "SSH_AUTH_SOCK", "SSH_AGENT_PID", "GIT_ASKPASS", "GIT_CREDENTIAL_HELPER",
+    "GOOGLE_APPLICATION_CREDENTIALS", "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_CONFIG_FILE", "AZURE_CONFIG_DIR", "DOCKER_CONFIG", "KUBECONFIG",
+}
+
+
+def _sandbox_environment(environ=None) -> dict:
+    """Передавать в тестовый подпроцесс только несекретные переменные окружения."""
+    source = os.environ if environ is None else environ
+    safe = {}
+    for key, value in source.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            continue
+        if (_SENSITIVE_ENV_PREFIX.search(key) or _SECRET_ENV_NAMES.search(key)
+                or key.upper() in _SENSITIVE_ENV_EXACT):
+            continue
+        safe[key] = value
+    return safe
+
+
 def sandbox_test(code: str) -> dict:
     """Запустить плагин и TESTS в отдельном процессе с временной папкой и таймаутом (без изоляции прав Windows)."""
     work = tempfile.mkdtemp(prefix="mike-plugin-")
@@ -228,7 +256,7 @@ def sandbox_test(code: str) -> dict:
     runner = os.path.join(work, "runner.py")
     with open(runner, "w", encoding="utf-8") as f:
         f.write(_TEST_RUNNER)
-    env = {k: v for k, v in os.environ.items() if not re.match(r"(ANTHROPIC|CLAUDE|TELEGRAM|FISH|OPENAI)", k, re.I)}
+    env = _sandbox_environment()
     env["PYTHONIOENCODING"] = "utf-8"
     try:
         # -X utf8: при -I переменная PYTHONIOENCODING не действует, без него русский текст приходит кракозябрами
