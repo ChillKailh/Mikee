@@ -14,7 +14,7 @@ STARTUP_FILE = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\S
 
 # key: (подпись, тип, варианты, нужен ли перезапуск)
 SCHEMA = {
-    "ASSISTANT_BACKEND": ("Модель для обычного чата", "choice", ["ollama", "claude"], False),
+    "ASSISTANT_BACKEND": ("Движок ИИ", "choice", ["ollama"], False),
     "MCP_SERVERS": ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
     "WAKE_ENABLED":   ("Слушать слово «Майк»", "bool", None, False),
     "MIC_DEVICE":     ("Микрофон", "mic", None, True),
@@ -30,7 +30,7 @@ SCHEMA = {
     "FISH_SPEED":     ("Скорость речи", "choice", [0.9, 1.0, 1.1, 1.2], False),
     "SOUND_CUES":     ("Звук, когда Mike начинает слушать и принимает команду", "bool", None, False),
     "OVERLAY_ENABLED": ("Плашка «слушаю / говорю» на экране", "bool", None, False),
-    "USAGE_ALERTS":   ("Сообщать о каждых 10% лимита Claude", "bool", None, False),
+    "USAGE_ALERTS":   ("Уведомления о расходе лимита", "bool", None, False),
     "USAGE_SPEAK":    ("Говорить уведомления о лимите голосом", "bool", None, False),
     "STOP_BY_VOICE":  ("Останавливать речь словом «стоп» (экспериментально)", "bool", None, False),
     "FOLLOWUP_CONVERSATION": ("Слушать уточнение после ответа без «Майк»", "bool", None, False),
@@ -48,11 +48,11 @@ SCHEMA = {
     "HANDNOTES_MAX_PER_DAY": ("Конспекты: не больше страниц в день (~3 тыс. токенов каждая)", "choice",
                               [20, 40, 80, 150], False),
     "KB_ENABLED":     ("База знаний: поиск по смыслу в разговорах, заметках и ваших папках (локально)", "bool", None, True),
-    "KB_RAG":         ("Подсказывать Claude найденное в базе (+~300 токенов, только если нашлось похожее)", "bool", None, False),
+    "KB_RAG":         ("Добавлять найденное из локальной базы знаний к ответу", "bool", None, False),
     "CODE_CONTEXT7":  ("Код: Context7 — актуальная документация библиотек", "bool", None, True),
-    "CODE_USER_MCP":  ("Код: подключать мои MCP-серверы (+~3 тыс. токенов на запрос)", "bool", None, False),
-    "CODE_SKILLS":    ("Код: мои навыки и плагины Claude Code (+~6 тыс.)", "bool", None, False),
-    "CODE_ALL_TOOLS": ("Код: все инструменты Claude Code (+~20 тыс.)", "bool", None, False),
+    "CODE_USER_MCP":  ("Код: использовать мои MCP-серверы", "bool", None, False),
+    "CODE_SKILLS":    ("Код: дополнительные навыки", "bool", None, False),
+    "CODE_ALL_TOOLS": ("Код: все доступные инструменты", "bool", None, False),
     "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
 }
 LABELS = {"ollama": "Qwen3.5 4B · локально", "claude": "Claude · облако", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
@@ -60,7 +60,7 @@ LABELS = {"ollama": "Qwen3.5 4B · локально", "claude": "Claude · об�
           "edge": "Microsoft (Edge)", "piper": "Офлайн (Piper)", "s2.1-pro-free": "бесплатная",
           "s2.1-pro": "платная, качественнее", "f9": "F9", "f8": "F8", "f7": "F7", "f10": "F10", "f12": "F12",
           "pause": "Pause", "scroll lock": "Scroll Lock", "off": "выключена",
-          "fast": "Haiku — экономно", "default": "Sonnet — подробнее"}
+          "fast": "Qwen3.5 2B — быстро", "default": "Qwen3.5 4B — обычно", "deep": "Qwen3.5 9B — глубоко"}
 EFFORT_LABELS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое",
                  "xhigh": "очень высокое", "max": "максимум (дорого)"}
 
@@ -80,6 +80,8 @@ def apply():
     data, migrate = _load(), False
     for key, value in data.items():
         if key in SCHEMA and key != "AUTOSTART":
+            if key == "ASSISTANT_BACKEND":
+                value = "ollama"
             if key == "MCP_SERVERS":
                 try:
                     from mcp_connectors import validate_config
