@@ -3566,6 +3566,11 @@ class TestKnowledge(unittest.TestCase):
         self.assertGreater(len(chunks), 2)
         self.assertTrue(all(len(c) <= self.k.CHUNK + 50 for c in chunks))
 
+    def test_chunks_respect_custom_size_with_large_overlap(self):
+        chunks = self.k.chunk_text("longword " * 120, size=100, overlap=80)
+        self.assertGreater(len(chunks), 2)
+        self.assertTrue(all(len(chunk) <= 100 for chunk in chunks))
+
     def test_chunk_text_rejects_invalid_parameters(self):
         for size, overlap in ((0, 0), (-1, 0), (10, 10), (10, -1), (True, 0), (10, True)):
             with self.subTest(size=size, overlap=overlap):
