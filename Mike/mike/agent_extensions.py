@@ -66,6 +66,15 @@ def _frontmatter(text):
     return name, description, triggers[:20]
 
 
+def _redact_skill_text(text):
+    """Фильтровать секреты из skill metadata и тела до передачи в модель."""
+    try:
+        import local_code
+        return local_code._redact_sensitive_lines(str(text or ""))
+    except Exception:
+        return "[строка скрыта: проверка секретов недоступна]"
+
+
 def _scan(root, scope):
     found = []
     if not root or not os.path.isdir(root) or _has_link_component(root):
@@ -92,10 +101,21 @@ def _scan(root, scope):
         name, description, triggers = _frontmatter(text)
         if not _NAME.fullmatch(slug):
             continue
-        name = name or slug.replace("-", " ").replace("_", " ").title()
-        description = description or "Пользовательский skill Mike"
+        name = _redact_skill_text(name).replace("\n", " ").strip()[:80]
+        description = _redact_skill_text(description).replace("\n", " ").strip()[:300]
+        safe_triggers = []
+        for trigger in triggers:
+            safe = _redact_skill_text(trigger).replace("\n", " ").strip()
+            if safe and "[строка скрыта:" not in safe:
+                safe_triggers.append(safe)
+        name = name if name and "[строка скрыта:" not in name else (
+            slug.replace("-", " ").replace("_", " ").title()
+        )
+        description = description if description and "[строка скрыта:" not in description else (
+            "Пользовательский skill Mike"
+        )
         found.append({"id": f"{scope}:{slug}", "name": name, "description": description,
-                      "triggers": triggers, "path": path})
+                      "triggers": safe_triggers[:20], "path": path})
         if len(found) >= MAX_SKILLS:
             break
     return found
@@ -140,7 +160,8 @@ def load_skill(project, skill_id):
             return "Навык недоступен: файл слишком большой."
     except OSError:
         return "Навык недоступен: файл не удалось прочитать."
-    body = text.split("---", 2)[-1].strip() if text.startswith("---") else text.strip()
+    safe_text = _redact_skill_text(text)
+    body = safe_text.split("---", 2)[-1].strip() if safe_text.startswith("---") else safe_text.strip()
     return f"Навык {item['name']} ({item['id']}):\n{body}"
 
 
@@ -179,6 +200,8 @@ def render_project_skill(slug, name, description, body, triggers=None):
             description.replace("\n", " ")[:300] + "\ntriggers:\n" +
             "".join("  - " + x.replace("\n", " ") + "\n" for x in triggers) +
             "---\n\n" + body)
+    if "[строка скрыта:" in _redact_skill_text(text):
+        raise ValueError("Skill содержит возможный секрет; удалите секретные значения перед сохранением.")
     if len(text.encode("utf-8")) > MAX_SKILL_BYTES:
         raise ValueError(f"Skill превышает {MAX_SKILL_BYTES} байт.")
     return text
