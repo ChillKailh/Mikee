@@ -1634,6 +1634,12 @@ class TestLocalCommandValidation(unittest.TestCase):
         with self.assertRaises(local_code.ProjectPathError):
             local_code._command_argv({"command": ["python", "x" * local_code.MAX_COMMAND_CHARS]})
 
+    def test_secret_environment_filter_covers_common_credentials(self):
+        for name in ("AWS_ACCESS_KEY_ID", "GITHUB_TOKEN", "OPENAI_API_KEY", "DB_PASSWORD", "AUTHORIZATION"):
+            with self.subTest(name=name):
+                self.assertRegex(name, local_code.SECRET_ENV)
+        self.assertNotRegex("PATH", local_code.SECRET_ENV)
+
     def test_command_arguments_are_not_shell_parsed(self):
         args = ["python", "-c", "print('ok'); print('literal | and &')"]
         self.assertEqual(local_code._command_argv({"command": args}), args)
