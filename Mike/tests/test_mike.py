@@ -51,6 +51,7 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertEqual(registry.active_names, ())
 
     def test_worker_cannot_claim_its_own_shutdown_complete(self):
+        import threading
         registry = background_tasks.TaskRegistry()
         result = []
         started = threading.Event()
