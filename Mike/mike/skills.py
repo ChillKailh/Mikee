@@ -151,11 +151,11 @@ def validate(spec) -> tuple:
     if dl is not None and (not isinstance(dl, list) or len(dl) > 3 or any(d not in DELIVER for d in dl)):
         return False, "непонятно, куда отдавать результат"
     hk = spec.get("hotkey")
-    if hk not in (None, "") and (not isinstance(hk, str) or len(hk) > 50 or not re.fullmatch(r"[\\w +]+", hk)):
+    if hk not in (None, "") and (not isinstance(hk, str) or len(hk) > 50 or not re.fullmatch(r"[\w +]+", hk)):
         return False, "непонятная клавиша запуска"
     sch = spec.get("schedule")
     if sch:
-        if not isinstance(sch, dict) or not re.fullmatch(r"([01]\\d|2[0-3]):[0-5]\\d", str(sch.get("time", ""))):
+        if not isinstance(sch, dict) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(sch.get("time", ""))):
             return False, "время расписания должно быть в виде ЧЧ:ММ"
         days = sch.get("days")
         if not isinstance(days, list) or not days or len(days) > 7 or any(isinstance(d, bool) or not isinstance(d, int) or d not in range(7) for d in days):
