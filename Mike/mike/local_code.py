@@ -503,6 +503,8 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     messages = [{"role": "system", "content": system}, *history[-10:],
                 {"role": "user", "content": str(prompt)}]
     tools = _tool_definitions(writable, project, web_enabled=web_enabled)
+    model = model or config.OLLAMA_MODELS.get("deep", config.OLLAMA_MODEL)
+    level = next((key for key, value in config.OLLAMA_MODELS.items() if value == model), "deep")
     edited, answer = set(), ""
     command_declined = False
     start = time.monotonic()
