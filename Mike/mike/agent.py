@@ -137,9 +137,9 @@ class Agent:
 
         def coordinate(field):
             value = step.get(field)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"координата {field} должна быть конечным числом")
-            if value < 0 or value > 10000:
+            if value < 0 or value > 10000 or not math.isfinite(value):
                 raise ValueError(f"координата {field} вне допустимого диапазона")
 
         if action in ("click", "double_click", "right_click"):
@@ -193,7 +193,11 @@ class Agent:
                 r"\b(?:sign\s?in|log\s?in|login)\b|войти(?:\s+в\s+аккаунт)?|авториз\w*",
                 str(step.get("target", "")), re.I):
             return True
-        return bool(step.get("risky")) or bool(RISKY.search(blob)) or step.get("keys", "").lower() in ("alt+f4", "delete", "shift+delete")
+        keys = step.get("keys", "")
+        keys = keys.lower() if isinstance(keys, str) else ""
+        if step.get("action") == "key" and keys in ("enter", "ctrl+enter"):
+            return True
+        return bool(step.get("risky")) or bool(RISKY.search(blob)) or keys in ("alt+f4", "delete", "shift+delete")
 
     def run(self, goal: str, max_steps: int = 15) -> str:
         with self._state_lock:
@@ -264,17 +268,17 @@ class Agent:
             if not self.open_app:
                 return "действие open недоступно"
             name = str(step.get("name") or step.get("text") or step.get("target") or "")
-            self.terminal_open = bool(re.search(r"\b(terminal|powershell|pwsh|cmd(?:\.exe)?|bash|shell|терминал|консоль)\b", name, re.I))
+            self.terminal_open = bool(re.search(r"\b(windows terminal|wt(?:\.exe)?|terminal|powershell|pwsh|cmd(?:\.exe)?|bash|shell|терминал|консоль)\b", name, re.I))
             return self.open_app(name)
         if act in ("click", "double_click", "right_click", "scroll"):
             default_x = image_width / 2 if image_width else 640
             default_y = image_height / 2 if image_height else 400
             raw_x, raw_y = step.get("x", default_x), step.get("y", default_y)
-            if (isinstance(raw_x, bool) or not isinstance(raw_x, (int, float)) or not math.isfinite(raw_x)
-                    or isinstance(raw_y, bool) or not isinstance(raw_y, (int, float)) or not math.isfinite(raw_y)):
+            if (isinstance(raw_x, bool) or not isinstance(raw_x, (int, float))
+                    or isinstance(raw_y, bool) or not isinstance(raw_y, (int, float))):
                 raise ValueError("некорректные координаты")
             if raw_x < 0 or raw_y < 0 or (image_width is not None and raw_x >= image_width) or (
-                    image_height is not None and raw_y >= image_height):
+                    image_height is not None and raw_y >= image_height) or not math.isfinite(raw_x) or not math.isfinite(raw_y):
                 raise ValueError("координаты за пределами снимка экрана")
             x, y = int(raw_x * scale), int(raw_y * scale)
         if act in ("click", "double_click", "right_click"):
