@@ -3448,6 +3448,15 @@ class TestAgentAndDiary(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     agent.Agent.parse(raw)
 
+    def test_agent_rejects_infinite_and_extremely_large_direct_coordinates(self):
+        import agent
+        a = agent.Agent(None, None, None, None)
+        with mock.patch.object(agent.desktop, "click") as click:
+            for x in (float("inf"), float("nan"), 10 ** 1000):
+                with self.subTest(x=type(x).__name__), self.assertRaises(ValueError):
+                    a._do({"action": "click", "x": x, "y": 10}, 1.0)
+            click.assert_not_called()
+
     def test_agent_rejects_coordinates_outside_current_screenshot(self):
         import agent
         a = agent.Agent(None, None, None, None)
