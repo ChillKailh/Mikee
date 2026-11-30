@@ -2283,6 +2283,27 @@ class TestLocalCommandValidation(unittest.TestCase):
             with self.subTest(executable=executable), self.assertRaises(local_code.ProjectPathError):
                 local_code._command_argv({"command": [executable]})
 
+    def test_local_command_approval_shows_exact_argv_without_truncation(self):
+        import code_agent
+
+        argv = ["python", "-c", "print('ok')"]
+        tool, approval = local_code._approval_input(self.project, "run_command", {"command": argv})
+        self.assertEqual(tool, "LocalCommand")
+        self.assertEqual(approval["command_argv"], argv)
+        title, detail = code_agent.describe_tool(tool, approval)
+        self.assertEqual(title, "Запуск локальной команды")
+        self.assertIn(json.dumps(argv, ensure_ascii=False, indent=2), detail)
+        self.assertIn(self.project, detail)
+        self.assertEqual(code_agent.approval_detail_for_telegram(tool, detail), detail)
+        self.assertIsNone(code_agent.approval_detail_for_telegram(tool, "x" * 3501))
+        self.assertEqual(code_agent.approval_detail_for_telegram("OtherTool", "x" * 1500), "x" * 1200)
+
+    def test_local_command_too_long_for_full_approval_is_rejected(self):
+        argv = ["python", "x" * 2100]
+        self.assertLessEqual(sum(map(len, argv)), local_code.MAX_COMMAND_CHARS)
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code._approval_input(self.project, "run_command", {"command": argv})
+
     def test_command_limits_and_invalid_arguments(self):
         invalid = (None, [], [" "], ["python", "\\x00bad"], ["python"] * (local_code.MAX_COMMAND_ARGS + 1))
         for command in invalid:
