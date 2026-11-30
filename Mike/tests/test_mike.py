@@ -3398,6 +3398,12 @@ class TestKnowledge(unittest.TestCase):
         self.assertGreater(len(chunks), 2)
         self.assertTrue(all(len(c) <= self.k.CHUNK + 50 for c in chunks))
 
+    def test_search_rejects_invalid_limit_without_embedding(self):
+        for limit in (0, -1, True, "bad"):
+            with self.subTest(limit=limit):
+                self.assertEqual(self.kb.search("query", k=limit), [])
+        self.assertEqual(self.kb.search("   ", k=5), [])
+
     def test_sync_search_update_delete(self):
         docs = lambda facts: [(f, f, f, 0, (lambda t=f: [t])) for f in facts]  # noqa: E731
         self.assertEqual(self.kb.sync_source("notes", docs(["купить молоко и хлеб", "встреча с Иваном в пятницу"])), 2)
