@@ -2598,7 +2598,7 @@ class TestAgentAndDiary(unittest.TestCase):
             entered.set()
             holder["agent"].cancel_event.wait(1)
             return not holder["agent"].cancelled
-        a = agent.Agent(lambda *args: '{"action":"click","target":"Отправить"}',
+        a = agent.Agent(lambda *args: '{"action":"click","x":10,"y":20,"target":"Отправить"}',
                         confirm, lambda *args: None, lambda _text: None)
         holder["agent"] = a
         a._shot = lambda: (1280, 720, 1.0)
@@ -2626,6 +2626,44 @@ class TestAgentAndDiary(unittest.TestCase):
         self.assertTrue(agent.SECRET.search("поле Пароль"))
         with self.assertRaises(ValueError):
             a.parse('{"action": "format_disk"}')
+
+    def test_agent_detects_preexisting_terminal_before_keyboard_input(self):
+        import agent
+        a = agent.Agent(None, None, None, None)
+        a.terminal_open = False
+        terminal = {"exe": r"C:\Windows\System32\WindowsTerminal.exe", "title": "Developer PowerShell"}
+        with mock.patch.object(agent.desktop, "foreground", return_value=terminal):
+            self.assertTrue(a.needs_confirm({"action": "type", "text": "python script.py"}))
+            self.assertTrue(a.needs_confirm({"action": "key", "keys": "enter"}))
+        with mock.patch.object(agent.desktop, "foreground",
+                               return_value={"exe": r"C:\Program Files\browser.exe", "title": "Search"}):
+            self.assertFalse(a.needs_confirm({"action": "type", "text": "прогноз погоды"}))
+
+    def test_agent_parse_rejects_malformed_or_oversized_actions(self):
+        import agent
+        invalid = (
+            "[]",
+            '{"action":"click","x":true,"y":10}',
+            '{"action":"click","x":Infinity,"y":10}',
+            '{"action":"type","text":123}',
+            '{"action":"key","keys":"ctrl;del"}',
+            '{"action":"scroll","amount":1000}',
+            '{"action":"done","message":"' + ("x" * 1201) + '"}',
+        )
+        for raw in invalid:
+            with self.subTest(raw=raw[:80]):
+                with self.assertRaises(ValueError):
+                    agent.Agent.parse(raw)
+
+    def test_agent_rejects_coordinates_outside_current_screenshot(self):
+        import agent
+        a = agent.Agent(None, None, None, None)
+        with mock.patch.object(agent.desktop, "click") as click:
+            with self.assertRaises(ValueError):
+                a._do({"action": "click", "x": 1280, "y": 719}, 1.0, 1280, 720)
+            click.assert_not_called()
+            a._do({"action": "click", "x": 1279, "y": 719}, 1.0, 1280, 720)
+            click.assert_called_once_with(1279, 719, "left", double=False)
 
     def test_agent_loop_stops_on_secret_and_done(self):
         import agent
