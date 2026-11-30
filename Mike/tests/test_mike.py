@@ -2196,6 +2196,18 @@ class TestSettings(unittest.TestCase):
         finally:
             settings.SETTINGS_FILE, config.TTS_ENGINE = old_file, old_engine
 
+    def test_apply_skips_unavailable_microphone(self):
+        old_file, old_mic = settings.SETTINGS_FILE, config.MIC_DEVICE
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "mic.json")
+        try:
+            with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump({"MIC_DEVICE": "missing device"}, f)
+            with mock.patch.object(settings, "audio_devices_list", return_value=[(0, "valid device")]):
+                settings.apply()
+            self.assertEqual(config.MIC_DEVICE, old_mic)
+        finally:
+            settings.SETTINGS_FILE, config.MIC_DEVICE = old_file, old_mic
+
     def test_atomic_settings_write_keeps_previous_file_on_failure(self):
         old_file = settings.SETTINGS_FILE
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
