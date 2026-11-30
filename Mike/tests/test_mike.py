@@ -1101,7 +1101,6 @@ class TestLocalCodeSafety(unittest.TestCase):
     def test_windows_junction_paths_are_rejected(self):
         project = os.path.join(self.project, "project")
         os.makedirs(os.path.join(project, "junctioned"))
-        junction = os.path.join(project, "junctioned")
         with mock.patch.object(os.path, "isjunction", return_value=True, create=True):
             with self.assertRaises(local_code.ProjectPathError):
                 local_code.safe_project_path(project, "junctioned/file.txt", allow_missing=True)
