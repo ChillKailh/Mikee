@@ -55,6 +55,9 @@ if "--autostart" in sys.argv:
 # Повторный запуск с ключом --show (ярлык «Mike») просто открывает окно уже работающего Mike.
 import ctypes
 _k32 = ctypes.windll.kernel32
+# HANDLE — указатель; стандартный ctypes int обрезает его на 64-битной Windows.
+_k32.CreateEventW.restype = ctypes.c_void_p
+_k32.CreateMutexW.restype = ctypes.c_void_p
 _show_event = _k32.CreateEventW(None, False, False, "Local\\MikeShowWindow")
 _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
 if _k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
@@ -2941,6 +2944,14 @@ def _restart_mike_locked():
     def reacquire_mutex():
         global _mutex
         _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
+        error = _k32.GetLastError()
+        if not _mutex:
+            raise ctypes.WinError(error)
+        if error == 183:  # ERROR_ALREADY_EXISTS: mutex уже принадлежит другой копии Mike
+            _k32.CloseHandle(_mutex)
+            _mutex = None
+            return False
+        return True
 
     try:
         background_tasks.launch_replacement(
