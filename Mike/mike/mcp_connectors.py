@@ -145,18 +145,26 @@ def _tool_name(server, tool):
     return safe
 
 
-def _safe_args(value):
+def _safe_args(value, *, depth=0):
+    """Безопасное представление аргументов для карточки подтверждения (не для выполнения)."""
+    if depth >= 6:
+        return "[глубина скрыта]"
     if isinstance(value, dict):
-        return {str(k): ("[скрыто]" if _SENSITIVE.search(str(k)) else _safe_args(v))
-                for k, v in value.items()}
+        result = {}
+        for index, (key, item) in enumerate(value.items()):
+            if index >= 100:
+                result["…"] = "[остальные поля скрыты]"
+                break
+            key = str(key)[:120]
+            result[key] = "[скрыто]" if _SENSITIVE.search(key) else _safe_args(item, depth=depth + 1)
+        return result
     if isinstance(value, list):
-        return [_safe_args(x) for x in value[:100]]
+        return [_safe_args(item, depth=depth + 1) for item in value[:100]]
     if isinstance(value, str):
         return value[:2000]
     if isinstance(value, (int, float, bool)) or value is None:
         return value
-    return str(value)[:500]
-
+    return str(value)[:500
 
 def _wrap_tool_output(tool_name, output):
     """Пометить вывод инструмента как недоверенные данные и защитить разделители."""
