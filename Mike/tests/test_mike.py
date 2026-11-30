@@ -1368,6 +1368,13 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertEqual(approvals[0]["tool_name"], "LocalCommand")
         execute.assert_not_called()
 
+    def test_single_line_private_key_does_not_hide_following_content(self):
+        cleaned = local_code._redact_sensitive_lines(
+            "-----BEGIN PRIVATE KEY----- inline -----END PRIVATE KEY-----\\nNORMAL = 1"
+        )
+        self.assertIn("NORMAL = 1", cleaned)
+        self.assertNotIn("inline", cleaned)
+
     def test_project_read_and_search_redact_inline_secrets(self):
         with open(os.path.join(self.project, "settings_example.py"), "w", encoding="utf-8") as f:
             f.write(
