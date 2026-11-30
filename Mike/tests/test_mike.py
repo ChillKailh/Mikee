@@ -2505,6 +2505,133 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
                 secret_store.HERE = old_secret_here
                 builtin.REMINDERS_FILE = old_reminders
 
+    def test_valid_json_with_unexpected_shapes_is_normalized(self):
+        import conditions
+        import desktop
+        import diary
+        import features
+        import handnotes
+        import ui
+        import usage
+
+        with tempfile.TemporaryDirectory() as root:
+            def write_json(path, value):
+                with open(path, "w", encoding="utf-8") as file:
+                    json.dump(value, file, ensure_ascii=False)
+
+            paths = {
+                "reminders": os.path.join(root, "reminders.json"),
+                "conditions": os.path.join(root, "conditions.json"),
+                "handnotes": os.path.join(root, "handnotes.json"),
+                "layouts": os.path.join(root, "layouts.json"),
+                "memory": os.path.join(root, "memory.json"),
+                "stamps": os.path.join(root, "stamps.json"),
+                "history": os.path.join(root, "history.json"),
+                "geometry": os.path.join(root, "geometry.json"),
+            }
+            old_reminders = builtin.REMINDERS_FILE
+            old_conditions = conditions.FILE
+            old_settings, old_state = handnotes.SETTINGS_FILE, handnotes.STATE_FILE
+            old_layouts = desktop.LAYOUTS_FILE
+            old_memory = features.MEMORY_FILE
+            old_stamps = diary.STAMPS_FILE
+            old_history, old_geometry = ui.HISTORY_FILE, ui.GEOMETRY_FILE
+            try:
+                builtin.REMINDERS_FILE = paths["reminders"]
+                write_json(paths["reminders"], {"not": "a list"})
+                self.assertEqual(object.__new__(builtin.Scheduler)._load(), [])
+                write_json(paths["reminders"], [
+                    {"when": "soon", "text": "broken", "kind": "timer"},
+                    {"when": 100.0, "text": "valid", "kind": "timer"},
+                    None,
+                    {"when": True, "text": "bool timestamp", "kind": "timer"},
+                ])
+                self.assertEqual(object.__new__(builtin.Scheduler)._load(), [
+                    {"when": 100.0, "text": "valid", "kind": "timer"}
+                ])
+
+                conditions.FILE = paths["conditions"]
+                write_json(paths["conditions"], {"not": "a list"})
+                self.assertEqual(conditions.load(), [])
+                write_json(paths["conditions"], [
+                    {"what": "bad row"},
+                    {"what": "зонт", "cond": {"type": "rain", "label": "дождь"},
+                     "day": "2027-01-02", "repeat": False, "checked": [], "fired": []},
+                    {"what": "wrong day", "cond": {"type": "snow", "label": "снег"},
+                     "day": "not-a-date", "repeat": False},
+                    {"what": "bad threshold", "cond": {"type": "tmin", "label": "холод", "value": "0"},
+                     "day": "2027-01-02", "repeat": False},
+                ])
+                self.assertEqual([x["what"] for x in conditions.load()], ["зонт"])
+
+                handnotes.SETTINGS_FILE = paths["handnotes"]
+                handnotes.STATE_FILE = os.path.join(root, "state.json")
+                write_json(paths["handnotes"], [])
+                self.assertEqual(handnotes._load(paths["handnotes"], {}), {})
+                write_json(handnotes.STATE_FILE, {"files": "bad", "day": [], "count": True})
+                self.assertEqual(handnotes._load(handnotes.STATE_FILE, {"files": {}, "day": "", "count": 0}),
+                                 {"files": {}, "day": "", "count": 0})
+
+                desktop.LAYOUTS_FILE = paths["layouts"]
+                write_json(paths["layouts"], [])
+                self.assertEqual(desktop.layouts(), {})
+
+                features.MEMORY_FILE = paths["memory"]
+                write_json(paths["memory"], ["  обычный факт  ", 42, None, {"x": 1},
+                                             "API_KEY=old-secret"])
+                self.assertEqual(features.memory_list(), ["обычный факт", "API_KEY=old-secret"])
+                with mock.patch.object(features, "MEMORY_FILE", paths["memory"]):
+                    self.assertNotIn("old-secret", features.memory_prompt())
+
+                diary.STAMPS_FILE = paths["stamps"]
+                write_json(paths["stamps"], ["bad", "root"])
+                self.assertEqual(diary._stamps(), {})
+                write_json(paths["stamps"], {"review": 123.0, "bad": "tomorrow", "flag": True})
+                self.assertEqual(diary._stamps(), {"review": 123.0})
+
+                ui.HISTORY_FILE = paths["history"]
+                write_json(paths["history"], [1, {}, {"role": "user", "text": "hello", "model": 5},
+                                              {"role": "mike", "text": "answer"}])
+                loaded = ui.UI._load_history()
+                self.assertEqual(len(loaded), 2)
+                self.assertEqual(loaded[0]["model"], "")
+
+                ui.GEOMETRY_FILE = paths["geometry"]
+                write_json(paths["geometry"], [])
+                self.assertEqual(object.__new__(ui.UI)._load_geometry(), {})
+                write_json(paths["geometry"], {"width": 1000, "height": None, "x": "bad", "y": 12000})
+                self.assertEqual(object.__new__(ui.UI)._load_geometry(), {"width": 1000})
+            finally:
+                builtin.REMINDERS_FILE = old_reminders
+                conditions.FILE = old_conditions
+                handnotes.SETTINGS_FILE, handnotes.STATE_FILE = old_settings, old_state
+                desktop.LAYOUTS_FILE = old_layouts
+                features.MEMORY_FILE = old_memory
+                diary.STAMPS_FILE = old_stamps
+                ui.HISTORY_FILE, ui.GEOMETRY_FILE = old_history, old_geometry
+
+    def test_usage_fetch_handles_non_object_and_malformed_model_catalogs(self):
+        import usage
+
+        class FakeResponse:
+            def __init__(self, body):
+                self.body = body
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                return self.body[:size]
+
+        for body in (b"[]", b"null", b'{"models": null}',
+                     b'{"models": [null, 1, {}, {"name": 42}]}'):
+            with self.subTest(body=body), mock.patch.object(
+                    usage.urllib.request, "urlopen", return_value=FakeResponse(body)):
+                result = usage.fetch()
+                self.assertIsInstance(result, list)
+                self.assertTrue(all(isinstance(item, dict) for item in result))
+
+
     def test_paths_migrations_ignore_invalid_utf8_stamp_files(self):
         import paths
         with tempfile.TemporaryDirectory() as root:
