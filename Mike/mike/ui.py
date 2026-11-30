@@ -323,7 +323,7 @@ class UI:
             with open(HISTORY_FILE, encoding="utf-8") as f:
                 data = json.load(f)
             return data[-HISTORY_KEEP:] if isinstance(data, list) else []
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeError, json.JSONDecodeError):
             return []
 
     def _save_history(self):
