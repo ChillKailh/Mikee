@@ -1288,6 +1288,41 @@ class TestLocalCodeSafety(unittest.TestCase):
         killpg.assert_called_once_with(4321, kill_signal)
         process.kill.assert_not_called()
 
+    def test_wait_after_termination_never_waits_without_timeout(self):
+        class FakeProcess:
+            def __init__(self):
+                self.wait_calls = []
+                self.killed = 0
+            def wait(self, timeout=None):
+                self.wait_calls.append(timeout)
+                raise local_code.subprocess.TimeoutExpired("fake", timeout)
+            def kill(self):
+                self.killed += 1
+        process = FakeProcess()
+        with mock.patch.object(local_code, "_kill_process_tree") as kill_tree:
+            result = local_code._wait_after_termination(process, timeout=0.25)
+        self.assertFalse(result)
+        self.assertEqual(process.wait_calls, [0.25, 0.25])
+        self.assertEqual(process.killed, 1)
+        kill_tree.assert_not_called()
+
+    def test_wait_after_termination_returns_after_process_exits(self):
+        class FakeProcess:
+            def __init__(self):
+                self.calls = 0
+                self.killed = 0
+            def wait(self, timeout=None):
+                self.calls += 1
+                if self.calls == 1:
+                    raise local_code.subprocess.TimeoutExpired("fake", timeout)
+                return 0
+            def kill(self):
+                self.killed += 1
+        process = FakeProcess()
+        self.assertTrue(local_code._wait_after_termination(process, timeout=0.25))
+        self.assertEqual(process.calls, 2)
+        self.assertEqual(process.killed, 1)
+
     def test_kill_process_tree_falls_back_to_main_process(self):
         process = mock.Mock(pid=4321)
         with mock.patch.object(local_code.os, "killpg", side_effect=OSError("not available")):
