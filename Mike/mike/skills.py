@@ -125,9 +125,13 @@ def validate(spec) -> tuple:
                 return False, f"шаг {index}: поле {field} должно быть непустой строкой до {limit} символов"
         if t == "url":
             from urllib.parse import urlsplit
-            parts = urlsplit(st["url"])
-            if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
-                return False, f"шаг {index}: разрешена только публичная ссылка HTTP/HTTPS без логина"
+            try:
+                parts = urlsplit(st["url"])
+                valid = parts.scheme in ("http", "https") and bool(parts.hostname) and not parts.username and not parts.password
+            except ValueError:
+                valid = False
+            if not valid:
+                return False, f"шаг {index}: разрешена только корректная ссылка HTTP/HTTPS без логина"
         if t == "keys":
             keys = st["keys"].lower().replace(" ", "")
             if not re.fullmatch(r"[a-z0-9_+]{1,80}", keys):
