@@ -233,12 +233,29 @@ def _norm(s: str) -> str:
 
 def seed(exp: dict, data: dict) -> int:
     """Первые знания и профиль эксперта из JSON. Возвращает число пунктов."""
-    points = [_point(p.get("text", ""), p.get("source", ""), p.get("date", ""))
-              for p in data.get("points", []) if str(p.get("text", "")).strip()][:25]
-    exp["profile"] = str(data.get("profile", "")).strip()[:1800]
+    if not isinstance(data, dict):
+        data = {}
+    raw_points = data.get("points", [])
+    if not isinstance(raw_points, list):
+        raw_points = []
+    points = []
+    for item in raw_points[:25]:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text", "") or "").strip()[:1200]
+        if not text:
+            continue
+        source = str(item.get("source", "") or "").strip()[:500]
+        date = str(item.get("date", "") or "").strip()[:50]
+        points.append(_point(text, source, date))
+    exp["profile"] = str(data.get("profile", "") or "").strip()[:1800]
     with open(profile_path(exp), "w", encoding="utf-8") as f:
         f.write("# Профиль эксперта: " + exp["topic"] + "\n\n" + exp["profile"] + "\n")
-    exp["keywords"] = [str(k).strip().lower() for k in data.get("keywords", []) if str(k).strip()][:15]
+    raw_keywords = data.get("keywords", [])
+    if not isinstance(raw_keywords, list):
+        raw_keywords = []
+    exp["keywords"] = [str(k).strip().lower()[:100] for k in raw_keywords
+                       if str(k).strip()][:15]
     write_knowledge(exp, points)
     update(exp)
     return len(points)
