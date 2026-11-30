@@ -397,14 +397,17 @@ class Expander:
             for codes, name in self.seqs.items():
                 if seq[-len(codes):] == codes:
                     self.buf.clear()
-                    worker = threading.Thread(target=self._run_expand, args=(len(codes) + 1, name),
-                                              name="Mike-snippet-expand", daemon=True)
-                    self._workers.add(worker)
-                    try:
-                        worker.start()
-                    except Exception:
-                        self._workers.discard(worker)
-                        raise
+                    with self._lock:
+                        if not self._accepting:
+                            return
+                        worker = threading.Thread(target=self._run_expand, args=(len(codes) + 1, name),
+                                                  name="Mike-snippet-expand", daemon=True)
+                        self._workers.add(worker)
+                        try:
+                            worker.start()
+                        except Exception:
+                            self._workers.discard(worker)
+                            raise
                     return
             self.buf.clear()
             return
@@ -424,13 +427,15 @@ class Expander:
 
     def _expand(self, erase: int, name: str):
         time.sleep(0.05)
-        for _ in range(erase):
-            keyboard.send("backspace")
-        text = snippets().get(name, "")
         with self._lock:
-            callback = self.on_expand if self._accepting else None
-        if text and callback:
-            callback(text)
+            if not self._accepting:
+                return
+            for _ in range(erase):
+                keyboard.send("backspace")
+            text = snippets().get(name, "")
+            callback = self.on_expand
+            if text and callback:
+                callback(text)
 
 
 _expander = Expander()
