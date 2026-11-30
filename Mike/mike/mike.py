@@ -2718,7 +2718,8 @@ def approval_request(payload: dict) -> dict:
         return {"allow": False, "message": "Полную команду нельзя показать в Telegram целиком."}
     aid = secrets.token_hex(4)
     pending_approvals[aid] = {"ev": threading.Event(), "res": None, "key": key, "title": title,
-                              "tool": tool, "origin": origin}
+                              "tool": tool, "origin": origin,
+                              "code_run_token": payload.get("_code_run_token")}
     ui.code_event({"t": "approval", "id": aid, "title": title, "detail": detail, "tool": tool, "origin": origin})
     if from_tg or (away and config.TG_NOTIFY):
         # Команду LocalCommand отправляем только целиком; при переполнении Telegram-карточка не даёт разрешить её.
@@ -2826,10 +2827,11 @@ def ui_code_action(kind: str, arg=None):
         ui.code_event({"t": "user", "text": str(arg)})
         code_task(str(arg), voice=False)
     elif kind == "stop":
-        code.stop()
-        for aid, item in list(pending_approvals.items()):
-            if item.get("origin") in ("code", "mcp"):
-                resolve_approval(aid, "deny")
+        run_token = code.stop()
+        if run_token is not None:
+            for aid, item in list(pending_approvals.items()):
+                if item.get("code_run_token") == run_token:
+                    resolve_approval(aid, "deny")
     elif kind == "new_session":
         if code.new_session():
             session_allow.clear()
