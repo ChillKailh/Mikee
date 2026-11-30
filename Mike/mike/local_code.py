@@ -255,7 +255,7 @@ def _redact_sensitive_lines(text):
             line, re.I,
         ))
         if is_begin:
-            in_private_key = True
+            in_private_key = not is_end
             lines.append("[строка скрыта: приватный ключ]")
             continue
         if in_private_key:
