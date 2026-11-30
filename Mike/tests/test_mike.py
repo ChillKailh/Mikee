@@ -128,6 +128,13 @@ class TestAgentExtensions(unittest.TestCase):
 
 
 class TestMCPConfig(unittest.TestCase):
+    def test_http_transport_uses_installed_httpx_client(self):
+        import inspect
+        source = inspect.getsource(mcp_connectors._Hub._connect)
+        self.assertIn("import httpx", source)
+        self.assertIn("httpx.AsyncClient", source)
+        self.assertNotIn("httpx2", source)
+
     def test_http_connector_is_matched_by_keyword_and_secret_reference_is_allowed(self):
         token_ref = "$" + "{secret:mcp_demo_token}"
         raw = {"servers": [{"name": "demo", "transport": "http",
