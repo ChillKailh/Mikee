@@ -339,7 +339,7 @@ class KB:
                 min_score = 0.0
         except (TypeError, ValueError, OverflowError):
             min_score = 0.0
-        min_score = max(0.0, min(1.0, min_score)
+        min_score = max(0.0, min(1.0, min_score))
         qv = self.embed([query], query=True)[0]
         with self.lock:
             n_items = self.db.execute("SELECT count(*) FROM items").fetchone()[0]
