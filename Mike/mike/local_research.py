@@ -121,6 +121,8 @@ def _synthesize(topic, prompt, findings, system, cancel, deadline, progress):
 def _followup_questions(topic, findings, cancel, deadline):
     """На основе первых выжимок выбирает максимум два уточнения для проверки пробелов."""
     _check(cancel, deadline)
+    if deadline - time.monotonic() < 3:
+        return []
     material = "\n\n".join(f"## Источник/подвопрос {i}\n{item}" for i, item in enumerate(findings, 1))
     prompt = (
         "Проверь предварительные результаты исследования на важные пробелы, устаревшие сведения, "
@@ -130,13 +132,18 @@ def _followup_questions(topic, findings, cancel, deadline):
         "{\"questions\":[\"уточнение\"]}. Не добавляй выводы и не выдумывай."
         "\nТема: " + str(topic) + "\nМатериалы: " + material
     )
-    response = local_llm.chat(
-        [{"role": "system", "content": "Ты проверяешь полноту исследования. Только JSON, русский язык."},
-         {"role": "user", "content": prompt}],
-        model=config.OLLAMA_MODELS["deep"], think=True,
-        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": 350},
-        timeout=max(1, min(120, deadline - time.monotonic())), cancel=cancel,
-    )
+    try:
+        response = local_llm.chat(
+            [{"role": "system", "content": "Ты проверяешь полноту исследования. Только JSON, русский язык."},
+             {"role": "user", "content": prompt}],
+            model=config.OLLAMA_MODELS["deep"], think=True,
+            options={"temperature": 0.1, "num_ctx": 8192, "num_predict": 350},
+            timeout=max(1, min(120, deadline - time.monotonic())), cancel=cancel,
+        )
+    except local_llm.LocalCancelled:
+        raise
+    except Exception:
+        return []
     try:
         questions = _parse_json(_text(response)).get("questions", [])
         if isinstance(questions, list):
