@@ -326,32 +326,76 @@ def applicable(items: list) -> list:
 
 
 def render(exp: dict, report: dict) -> str:
-    items = report.get("items", [])
+    """Безопасно показать отчёт даже при частично повреждённом JSON от модели."""
+    if not isinstance(exp, dict):
+        exp = {}
+    if not isinstance(report, dict):
+        return "Не удалось разобрать отчёт эксперта: неверный формат."
+
+    raw_items = report.get("items", [])
+    malformed_items = not isinstance(raw_items, list)
+    if not isinstance(raw_items, list):
+        raw_items = []
+    else:
+        malformed_items = any(not isinstance(item, dict) for item in raw_items)
+    items = [item for item in raw_items[:MAX_PENDING_EDITS] if isinstance(item, dict)]
     edits = applicable(items)
-    lines = [f"**Эксперт «{exp['topic']}»: проверка {dt.datetime.now():%d.%m.%Y}**", "", report.get("summary", "").strip()]
+
+    topic = exp.get("topic")
+    topic = topic.strip()[:120] if isinstance(topic, str) and topic.strip() else "Без названия"
+    summary = report.get("summary")
+    summary = " ".join(summary.split())[:1200] if isinstance(summary, str) else ""
+    lines = [f"**Эксперт «{topic}»: проверка {dt.datetime.now():%d.%m.%Y}**", "", summary]
+
+    def display(value, limit=800):
+        return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+    def source_links(item, limit):
+        sources = item.get("sources")
+        if not isinstance(sources, list):
+            return []
+        return [display(source, 500) for source in sources[:limit]
+                if isinstance(source, str) and source.strip()]
+
+    def kind_label(item):
+        kind = item.get("kind")
+        return KINDS.get(kind, kind[:80] or "прочее") if isinstance(kind, str) else "прочее"
+
+    def confidence_label(item):
+        confidence = item.get("confidence")
+        return CONF.get(confidence, "?") if isinstance(confidence, str) else "?"
+
     if edits:
         lines += ["", "**Предлагаю изменить знания:**"]
         for i, it in enumerate(edits, 1):
-            e = it["edit"]
-            act = {"add": "добавить", "replace": "заменить", "remove": "убрать"}[e["action"]]
-            lines.append(f"{i}. [{KINDS.get(it.get('kind'), it.get('kind'))}, уверенность {CONF.get(it.get('confidence'), '?')}] "
-                         f"{it.get('claim', '')}")
-            lines.append(f"   — {act}: " + (f"«{e.get('old', '')}» → «{e.get('new', '')}»" if e["action"] == "replace"
-                                          else f"«{e.get('new') or e.get('old', '')}»"))
-            lines.append(f"   Основание: {it.get('basis', '')} " + " ".join(it.get("sources", [])[:3]))
+            edit = it["edit"]
+            act = {"add": "добавить", "replace": "заменить", "remove": "убрать"}[edit["action"]]
+            lines.append(f"{i}. [{kind_label(it)}, уверенность {confidence_label(it)}] "
+                         f"{display(it.get('claim'), 600)}")
+            lines.append(f"   — {act}: " + (f"«{edit.get('old', '')}» → «{edit.get('new', '')}»"
+                                           if edit["action"] == "replace"
+                                           else f"«{edit.get('new') or edit.get('old', '')}»"))
+            basis = display(it.get("basis"), 1000)
+            sources = " ".join(source_links(it, 3))
+            lines.append(f"   Основание: {basis} {sources}".rstrip())
+
     other = [it for it in items if it not in edits]
     if other:
         lines += ["", "**Для сведения (знания не меняю):**"]
         for it in other:
             why = " — мало оснований" if it.get("confidence") == "low" else ""
-            lines.append(f"• [{KINDS.get(it.get('kind'), it.get('kind'))}{why}] {it.get('claim', '')} "
-                         + " ".join(it.get("sources", [])[:2]))
+            sources = " ".join(source_links(it, 2))
+            lines.append(f"• [{kind_label(it)}{why}] {display(it.get('claim'), 600)} {sources}".rstrip())
+
+    if malformed_items:
+        lines += ["", "Некоторые некорректные элементы отчёта пропущены; знания не менялись автоматически."]
     if edits:
         lines += ["", "Скажите «примени правки» (все), «примени правки 1 и 3» или «отклони правки»."]
-    elif not items:
+    elif not items and not malformed_items:
         lines += ["", "Нового не нашлось — знания актуальны."]
+    elif not items:
+        lines += ["", "В отчёте не осталось корректных пунктов; знания не менялись."]
     return "\n".join(x for x in lines if x is not None).strip()
-
 
 def save_report(exp: dict, text: str) -> str:
     path = os.path.join(folder(exp), "отчёты", f"{dt.datetime.now():%Y-%m-%d %H-%M}.md")
