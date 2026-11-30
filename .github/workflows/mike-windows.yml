@@ -23,14 +23,15 @@ jobs:
       - name: Установить Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          # Match the supported runtime and pinned lock file.
+          python-version: "3.13"
       - name: Установить зависимости Mike
         working-directory: Mike
         shell: pwsh
         run: |
           python -m pip install --upgrade pip *>&1 | Tee-Object -FilePath ci-diagnostics/install-pip.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -r mike/requirements.txt *>&1 | Tee-Object -FilePath ci-diagnostics/install-requirements.log
+          python -m pip install -r mike/requirements.lock *>&1 | Tee-Object -FilePath ci-diagnostics/install-requirements.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install ruff *>&1 | Tee-Object -FilePath ci-diagnostics/install-ruff.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
