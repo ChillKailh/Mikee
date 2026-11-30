@@ -264,7 +264,28 @@ def _save(path, data):
 
 
 def layouts() -> dict:
-    return _load(LAYOUTS_FILE, {})
+    data = _load(LAYOUTS_FILE, {})
+    if not isinstance(data, dict):
+        return {}
+    clean = {}
+    for name, entries in data.items():
+        if not isinstance(name, str) or not name.strip() or len(name) > 80 or not isinstance(entries, list):
+            continue
+        valid = []
+        for item in entries[:60]:
+            if not isinstance(item, dict):
+                continue
+            exe, title, show, rect = (item.get("exe"), item.get("title"),
+                                      item.get("show"), item.get("rect"))
+            if (not isinstance(exe, str) or not exe.strip() or len(exe) > 1000
+                    or not isinstance(title, str) or len(title) > 120
+                    or isinstance(show, bool) or not isinstance(show, int)
+                    or not isinstance(rect, list) or len(rect) != 4
+                    or any(isinstance(v, bool) or not isinstance(v, int) or abs(v) > 100000 for v in rect)):
+                continue
+            valid.append({"exe": exe, "title": title, "show": show, "rect": rect})
+        clean[name] = valid
+    return clean
 
 
 def save_layout(name: str) -> int:
@@ -340,7 +361,15 @@ def _place(hwnd, it) -> int:
 
 # ---------- быстрые вставки: «;почта» + пробел → текст ----------
 def snippets() -> dict:
-    return _load(SNIPPETS_FILE, {})
+    data = _load(SNIPPETS_FILE, {})
+    if not isinstance(data, dict):
+        return {}
+    return {
+        name.strip().lower(): text[:4000]
+        for name, text in data.items()
+        if isinstance(name, str) and name.strip() and len(name) <= 80
+        and isinstance(text, str) and text
+    }
 
 
 def set_snippet(name: str, text: str):
