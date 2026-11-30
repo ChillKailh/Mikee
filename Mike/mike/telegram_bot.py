@@ -220,7 +220,7 @@ class Bot:
                     self._launch_worker(self._consume_updates, (callback_queue, stop_event),
                                         f"Mike-TG-callback-{index + 1}", generation)
                 for index in range(BACKGROUND_WORKERS):
-                    self._launch_worker(self._consume_background, (stop_event,),
+                    self._launch_worker(self._consume_background, (self._background_queue, stop_event),
                                         f"Mike-TG-task-{index + 1}", generation)
                 self._launch_worker(self._consume_sends, (self._send_queue, stop_event),
                                     "Mike-TG-send", generation)
@@ -302,10 +302,10 @@ class Bot:
                 self.log("telegram: очередь фоновых задач переполнена")
                 return False
 
-    def _consume_background(self, stop_event):
+    def _consume_background(self, inbox, stop_event):
         while not stop_event.is_set():
             try:
-                function, args, kwargs = self._background_queue.get(timeout=0.2)
+                function, args, kwargs = inbox.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
@@ -313,7 +313,7 @@ class Bot:
             except Exception as exc:
                 self.log(f"telegram: фоновая задача завершилась ошибкой: {type(exc).__name__}: {exc}")
             finally:
-                self._background_queue.task_done()
+                inbox.task_done()
 
     def send_later(self, text, buttons=None, chat_id=None):
         """Отправить сообщение через очередь активного поколения."""

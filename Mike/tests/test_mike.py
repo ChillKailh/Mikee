@@ -153,6 +153,35 @@ class TestTelegramWorkerQueues(unittest.TestCase):
         queued = self.bot._background_queue.get_nowait()
         self.assertIs(queued[0], function)
 
+    def test_old_background_worker_completes_only_its_original_queue(self):
+        import threading
+
+        old_queue = telegram_bot.queue.Queue(maxsize=1)
+        old_event = threading.Event()
+        entered = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        new_queue = telegram_bot.queue.Queue(maxsize=1)
+        new_queue.put_nowait(("new", (), {}))
+
+        def slow_task():
+            entered.set()
+            release.wait(2)
+
+        old_queue.put_nowait((slow_task, (), {}))
+        worker = threading.Thread(target=self.bot._consume_background, args=(old_queue, old_event), daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(2))
+        old_event.set()
+        self.bot._background_queue = new_queue
+        release.set()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(old_queue.unfinished_tasks, 0)
+        self.assertEqual(new_queue.unfinished_tasks, 1)
+        self.assertEqual(new_queue.get_nowait(), ("new", (), {}))
+        new_queue.task_done()
+
     def test_stopped_bot_rejects_new_background_and_send_work(self):
         self.bot.stop()
         self.assertFalse(self.bot.send_later("не отправлять"))
