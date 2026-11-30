@@ -98,7 +98,7 @@ def propose(text, category="correction", source="user"):
         raise ValueError(f"Урок слишком длинный (максимум {MAX_LESSON_CHARS} символов).")
     if _SENSITIVE_LESSON.search(text):
         raise ValueError("Урок похож на секрет или контактные данные. Удалите их перед сохранением.")
-    category = category if category in _ALLOWED_CATEGORIES else "correction"
+    category = category if isinstance(category, str) and category in _ALLOWED_CATEGORIES else "correction"
     with _LOCK:
         data = _load()
         n = _norm(text)

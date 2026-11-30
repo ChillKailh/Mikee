@@ -834,6 +834,15 @@ class TestLearningStore(unittest.TestCase):
         self.l.accept(second["id"])
         self.assertTrue(os.path.isfile(self.l.DATA_FILE + ".bak"))
 
+    def test_invalid_category_types_fall_back_to_correction(self):
+        invalid_categories = (["not", "hashable"], {"unexpected": "value"}, None, "unknown")
+        for index, category in enumerate(invalid_categories):
+            with self.subTest(category=category):
+                item = self.l.propose(f"Проверяй факты для категории {index}.", category=category)
+                self.assertEqual(item["category"], "correction")
+        valid = self.l.propose("Сохраняй допустимую категорию.", category="workflow")
+        self.assertEqual(valid["category"], "workflow")
+
 
     def test_load_filters_corrupt_learning_records_and_sanitizes_metadata(self):
         payload = {
