@@ -2848,6 +2848,29 @@ class TestLocalCalc(unittest.TestCase):
         self.assertIsNone(builtin.calc("__import__('os')"))
 
 
+class TestSecretStoreNames(unittest.TestCase):
+    def test_secret_names_reject_path_traversal(self):
+        import secret_store
+
+        for name in ("../outside", "name.txt", "a/b", "", "space name"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    secret_store._safe_name(name)
+        self.assertEqual(secret_store._safe_name("fish_api-key_1"), "fish_api-key_1")
+
+    def test_legacy_secret_remains_readable_when_dpapi_migration_fails(self):
+        import secret_store
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "legacy.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("legacy-token")
+            with mock.patch.object(secret_store, "HERE", temp):
+                with mock.patch.object(secret_store, "protect", side_effect=OSError("DPAPI unavailable")):
+                    self.assertEqual(secret_store.read("legacy"), "legacy-token")
+            self.assertTrue(os.path.isfile(path))
+            self.assertFalse(os.path.exists(os.path.join(temp, "legacy.secret")))
+
 class TestPrivacyAndFolders(unittest.TestCase):
     def test_copy_old_documents_once_without_overwrite(self):
         import paths
