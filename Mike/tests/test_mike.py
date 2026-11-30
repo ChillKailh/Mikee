@@ -1806,6 +1806,27 @@ class TestHandnotes(unittest.TestCase):
         self.assertTrue(service.stop(timeout=1))
         self.assertIsNone(service._thread)
 
+    def test_restart_waits_until_previous_scan_really_exits(self):
+        import threading
+
+        service = self.h.Service(self.ocr, None, log=lambda *a: None)
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_scan():
+            entered.set()
+            release.wait(2)
+
+        service.scan = slow_scan
+        with mock.patch.object(self.h, "folder", return_value=self.folder):
+            self.assertTrue(service.start(every=60, delay=0))
+            self.assertTrue(entered.wait(1))
+            self.assertFalse(service.stop(timeout=0.01))
+            self.assertFalse(service.start(every=60, delay=0))
+            release.set()
+            self.assertTrue(service.stop(timeout=1))
+            self.assertTrue(service.start(every=60, delay=60))
+            self.assertTrue(service.stop(timeout=1))
+
     def test_failure_resumes(self):
         pdf = os.path.join(self.folder, "История.pdf")
         self.make_pdf(pdf, ["one", "two"])

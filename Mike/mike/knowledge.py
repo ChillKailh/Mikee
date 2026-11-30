@@ -122,6 +122,8 @@ class Embedder:
                 try:   # уже скачана — без обращения к интернету
                     model = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2, local_files_only=True)
                 except Exception:
+                    if self._closed:
+                        raise RuntimeError("Загрузка модели отменена: Embedder закрывается.")
                     model = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2)
                 if self._closed:
                     raise RuntimeError("Загрузка модели отменена: Embedder закрывается.")
@@ -456,7 +458,7 @@ class Service:
         """Запустить один цикл индексации; повторный вызов не создаёт второй поток."""
         with self._lifecycle_lock:
             if self._thread is not None and self._thread.is_alive():
-                return True
+                return not self._stop_event.is_set()
             stop_event, wake_event = threading.Event(), threading.Event()
             self._stop_event, self._wake = stop_event, wake_event
             thread = threading.Thread(

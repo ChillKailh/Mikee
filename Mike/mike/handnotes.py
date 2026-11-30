@@ -131,7 +131,7 @@ class Service:
         """Запустить один цикл сканирования; повторный вызов не создаёт второй поток."""
         with self._lifecycle_lock:
             if self._thread is not None and self._thread.is_alive():
-                return True
+                return not self._stop_event.is_set()
             stop_event, wake_event = threading.Event(), threading.Event()
             self._stop_event, self._wake = stop_event, wake_event
             thread = threading.Thread(
