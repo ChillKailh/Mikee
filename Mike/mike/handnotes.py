@@ -37,9 +37,37 @@ SYSTEM = "Ты точно переписываешь рукописные кон
 def _load(path, default):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return default
+    if type(data) is not type(default):
+        return default
+    if "files" in default:
+        files = data.get("files")
+        count = data.get("count", 0)
+        day = data.get("day", "")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            count = 0
+        if not isinstance(day, str):
+            day = ""
+        clean_files = {}
+        if isinstance(files, dict):
+            for key, record in files.items():
+                if not isinstance(key, str) or not isinstance(record, dict):
+                    continue
+                sig = record.get("sig", "")
+                pages = record.get("pages", {})
+                if not isinstance(sig, str) or not isinstance(pages, dict):
+                    continue
+                clean_pages = {str(k): v for k, v in pages.items()
+                               if isinstance(k, str) and isinstance(v, str)}
+                clean_files[key] = {"sig": sig, "pages": clean_pages,
+                                    "incomplete": bool(record.get("incomplete", False))}
+        return {"files": clean_files, "day": day, "count": count}
+    if "folder" in default:
+        folder = data.get("folder", "")
+        return {"folder": folder if isinstance(folder, str) else ""}
+    return data
 
 
 def _save(path, data):
