@@ -1125,10 +1125,10 @@ def try_local_command(text: str):
     if reply is not None:
         return reply
 
-    # --- надиктовать запрос в приложение Claude ---
+    # Совместимость со старой фразой: задача направляется в локальный чат Mike.
     m = re.match(r"^(?:напиши|отправь|передай)\s+(?:в\s+)?(?:клод|клода|claude|клоду)(?:\s+в приложени[еи])?\s*[:,]?\s*(.+)$", t)
     if m:
-        return claude_app.send(text_after_claude(text) or m.group(1), autosend=config.CLAUDE_APP_AUTOSEND)
+        return ask_ollama(m.group(1), text_mode=not voice)
 
     # --- прослушивание по слову «Майк» ---
     if t in ("не слушай", "перестань слушать", "выключи прослушивание", "отключи прослушивание"):
