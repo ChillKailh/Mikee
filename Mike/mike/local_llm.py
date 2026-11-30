@@ -51,7 +51,7 @@ def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model
     return str((response.get("message") or {}).get("content") or "").strip()
 
 
-def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None):
+def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
     """Единственный активный локальный запрос: очередь защищает VRAM и память Ollama."""
     deadline = time.monotonic() + max(float(timeout or config.OLLAMA_TIMEOUT), 0.1)
     while True:
@@ -64,16 +64,16 @@ def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeo
             break
     try:
         return _chat_unlocked(messages, tools=tools, options=options, on_text=on_text,
-                              cancel=cancel, timeout=timeout, model=model)
+                              cancel=cancel, timeout=timeout, model=model, think=think)
     finally:
         _MODEL_GATE.release()
 
 
-def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None):
+def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
     """Вызвать /api/chat; потоковый текст передаётся в on_text, tool calls возвращаются целиком."""
     model = model or config.OLLAMA_MODEL
     data = {"model": model, "messages": messages, "stream": on_text is not None, "keep_alive": getattr(config, "OLLAMA_KEEP_ALIVE", "5m"),
-            "think": False, "options": options or {}}
+            "think": bool(think), "options": options or {}}
     if tools:
         data["tools"] = tools
     req = urllib.request.Request(
