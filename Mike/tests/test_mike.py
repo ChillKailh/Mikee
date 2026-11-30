@@ -1734,8 +1734,8 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
 
     def test_failed_playback_worker_start_clears_speaking_state(self):
         stream = self.voice.SpeechStream()
-        with mock.patch.object(self.voice, "stop_speaking"), \\
-                mock.patch.object(self.voice, "_start_speech_thread", return_value=None), \\
+        with mock.patch.object(self.voice, "stop_speaking"), \
+                mock.patch.object(self.voice, "_start_speech_thread", return_value=None), \
                 mock.patch.object(self.voice.ui, "status"):
             stream.feed("Проверка запуска")
         self.assertTrue(stream._closed)
@@ -1746,8 +1746,8 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
     def test_close_places_only_one_end_marker_after_accepted_text(self):
         stream = self.voice.SpeechStream()
         # Не запускаем реальный аудиопоток: проверяем порядок элементов очереди.
-        with mock.patch.object(self.voice, "stop_speaking"), \\
-                mock.patch.object(self.voice, "_start_speech_thread", return_value=object()), \\
+        with mock.patch.object(self.voice, "stop_speaking"), \
+                mock.patch.object(self.voice, "_start_speech_thread", return_value=object()), \
                 mock.patch.object(self.voice.ui, "status"):
             stream.feed("Первая фраза")
             stream.close()
