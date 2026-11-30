@@ -2842,18 +2842,16 @@ def _stop_background_services(timeout=5.0):
         print("[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
         return False
     if not lecture_job.wait(timeout=timeout):
-        resume_voice_services()
         print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
+        _restore_background_services()
         return False
     if not home.stop_refreshes(timeout=timeout):
         print("[виджеты] сетевые обновления ещё выполняются; закрытие отменено.")
-        home.resume_refreshes()
-        resume_voice_services()
+        _restore_background_services()
         return False
     if not _stop_core_services(timeout=timeout):
         print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
-        home.resume_refreshes()
-        resume_voice_services()
+        _restore_background_services()
         return False
     if not _stop_app_services(timeout=timeout):
         _restore_background_services()
