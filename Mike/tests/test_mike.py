@@ -67,6 +67,42 @@ class TestTelegramWorkerQueues(unittest.TestCase):
             self.assertTrue(self.bot._stop_event.is_set())
             self.assertFalse(self.bot.running)
 
+    def test_old_generation_cannot_resume_after_stop_and_restart(self):
+        created = []
+
+        class FakeThread:
+            def __init__(self, target, args=(), name=None, daemon=None):
+                self.target, self.args, self.name = target, args, name
+                self.daemon = daemon
+
+            def start(self):
+                created.append(self)
+
+            def join(self, timeout=None):
+                return None
+
+        with mock.patch.object(telegram_bot.threading, "Thread", FakeThread):
+            self.assertTrue(self.bot.start())
+            first_event = self.bot._stop_event
+            first_queue = self.bot._message_queue
+            first_worker = created[0]
+            self.bot.stop()
+            self.assertTrue(first_event.is_set())
+
+            self.assertTrue(self.bot.start())
+            second_event = self.bot._stop_event
+            self.assertIsNot(first_event, second_event)
+            self.assertTrue(first_event.is_set())
+            self.assertFalse(second_event.is_set())
+            self.assertIsNot(first_queue, self.bot._message_queue)
+
+            stale_update = {"update_id": 99}
+            first_queue.put_nowait(stale_update)
+            with mock.patch.object(self.bot, "_handle") as handle:
+                first_worker.target(*first_worker.args)
+            handle.assert_not_called()
+            self.bot.stop()
+
     def test_messages_and_callbacks_use_separate_queues(self):
         message = {"update_id": 1, "message": {"chat": {"id": 12345, "type": "private"}}}
         callback = {"update_id": 2, "callback_query": {"id": "cb-1", "data": "a:x:allow"}}
@@ -98,6 +134,8 @@ class TestTelegramWorkerQueues(unittest.TestCase):
                                      text="Mike сейчас занят. Повторите нажатие.")
 
     def test_outbound_send_queue_is_bounded_and_captures_recipient(self):
+        self.bot._started = True
+        self.bot._stop_event.clear()
         self.bot._send_queue = telegram_bot.queue.Queue(maxsize=1)
         self.assertTrue(self.bot.send_later("первое сообщение"))
         queued = self.bot._send_queue.get_nowait()
@@ -106,12 +144,19 @@ class TestTelegramWorkerQueues(unittest.TestCase):
         self.assertFalse(self.bot.send_later("второе сообщение"))
 
     def test_long_photo_tasks_use_bounded_queue(self):
+        self.bot._started = True
+        self.bot._stop_event.clear()
         self.bot._background_queue = telegram_bot.queue.Queue(maxsize=1)
         function = lambda: None
         self.assertTrue(self.bot.submit_background(function))
         self.assertFalse(self.bot.submit_background(function))
         queued = self.bot._background_queue.get_nowait()
         self.assertIs(queued[0], function)
+
+    def test_stopped_bot_rejects_new_background_and_send_work(self):
+        self.bot.stop()
+        self.assertFalse(self.bot.send_later("не отправлять"))
+        self.assertFalse(self.bot.submit_background(lambda: None))
 
 
 class TestResourceGates(unittest.TestCase):

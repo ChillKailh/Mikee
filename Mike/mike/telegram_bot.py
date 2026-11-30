@@ -72,8 +72,11 @@ class Bot:
         self.running = False
         self._denied = {}
         self._stop_event = threading.Event()
-        self._lifecycle_lock = threading.Lock()
+        self._stop_event.set()
+        self._lifecycle_lock = threading.RLock()
         self._started = False
+        self._generation = 0
+        self._worker_context = threading.local()
         self._threads = []
         self._message_queue = queue.Queue(maxsize=MESSAGE_QUEUE_SIZE)
         self._callback_queue = queue.Queue(maxsize=CALLBACK_QUEUE_SIZE)
@@ -129,6 +132,8 @@ class Bot:
 
     def send(self, text: str, buttons=None, chat_id=None) -> list:
         """Сообщение владельцу (или в chat_id). buttons: [[(подпись, data), …], …]. Возвращает id сообщений."""
+        if not self._worker_is_current():
+            return []
         chat_id = chat_id or self.owner
         if not self.token or not chat_id:
             return []
@@ -157,47 +162,81 @@ class Bot:
             self.log(f"telegram: не обновил сообщение: {type(e).__name__}: {e}")
 
     def typing(self, chat_id):
+        if not self._worker_is_current():
+            return
         try:
             self.call("sendChatAction", _timeout=5, chat_id=chat_id, action="typing")
         except Exception:
             pass
 
     # --- приём ---
-    def _launch_worker(self, target, args, name):
-        thread = threading.Thread(target=target, args=args, name=name, daemon=True)
+    def _launch_worker(self, target, args, name, generation):
+        def run():
+            self._worker_context.generation = generation
+            try:
+                target(*args)
+            finally:
+                try:
+                    del self._worker_context.generation
+                except AttributeError:
+                    pass
+
+        thread = threading.Thread(target=run, name=name, daemon=True)
         thread.start()
         self._threads.append(thread)
 
+    def _worker_is_current(self):
+        with self._lifecycle_lock:
+            if not self._started or self._stop_event.is_set():
+                return False
+            generation = getattr(self._worker_context, "generation", None)
+            return generation is None or generation == self._generation
+
     def start(self):
-        """Запустить опрос и фиксированное число обработчиков; повторный вызов не дублирует потоки."""
+        """Запустить изолированное поколение worker-пула; повторный вызов не дублирует потоки."""
         if not self.token:
             self.error = "нет ключа бота (telegram_token.txt)"
             return False
         with self._lifecycle_lock:
             if self._started:
                 return True
-            self._stop_event.clear()
+            self._generation += 1
+            generation = self._generation
+            stop_event = threading.Event()
+            self._stop_event = stop_event
+            self._message_queue = queue.Queue(maxsize=MESSAGE_QUEUE_SIZE)
+            self._callback_queue = queue.Queue(maxsize=CALLBACK_QUEUE_SIZE)
+            self._background_queue = queue.Queue(maxsize=BACKGROUND_QUEUE_SIZE)
+            self._send_queue = queue.Queue(maxsize=SEND_QUEUE_SIZE)
+            message_queue, callback_queue = self._message_queue, self._callback_queue
             self._threads = []
+            self.running = False
+            self._started = True
             try:
                 for index in range(MESSAGE_WORKERS):
-                    self._launch_worker(self._consume_updates, (self._message_queue,), f"Mike-TG-message-{index + 1}")
+                    self._launch_worker(self._consume_updates, (message_queue, stop_event),
+                                        f"Mike-TG-message-{index + 1}", generation)
                 for index in range(CALLBACK_WORKERS):
-                    self._launch_worker(self._consume_updates, (self._callback_queue,), f"Mike-TG-callback-{index + 1}")
+                    self._launch_worker(self._consume_updates, (callback_queue, stop_event),
+                                        f"Mike-TG-callback-{index + 1}", generation)
                 for index in range(BACKGROUND_WORKERS):
-                    self._launch_worker(self._consume_background, (), f"Mike-TG-task-{index + 1}")
-                self._launch_worker(self._consume_sends, (), "Mike-TG-send")
-                self._launch_worker(self._loop, (), "Mike-TG-poll")
+                    self._launch_worker(self._consume_background, (stop_event,),
+                                        f"Mike-TG-task-{index + 1}", generation)
+                self._launch_worker(self._consume_sends, (self._send_queue, stop_event),
+                                    "Mike-TG-send", generation)
+                self._launch_worker(self._loop, (stop_event, message_queue, callback_queue, generation),
+                                    "Mike-TG-poll", generation)
             except Exception as exc:
-                self._stop_event.set()
+                stop_event.set()
+                self._started = False
                 self.running = False
                 self.error = f"не удалось запустить фоновые потоки: {type(exc).__name__}"
                 self.log("telegram: " + self.error)
                 return False
-            self._started = True
             return True
 
     def stop(self):
-        """Остановить приём и разбудить очереди; все потоки — daemon, сетевой long poll не блокирует выход."""
+        """Остановить текущее поколение; следующий запуск получит новый Event и новые очереди."""
         with self._lifecycle_lock:
             self._stop_event.set()
             self.running = False
@@ -212,10 +251,11 @@ class Bot:
                 except RuntimeError:
                     pass
 
-    def _dispatch_update(self, update):
+    def _dispatch_update(self, update, *, message_queue=None, callback_queue=None):
         """Развести сообщения и кнопки по отдельным ограниченным очередям."""
         is_callback = "callback_query" in update
-        inbox = self._callback_queue if is_callback else self._message_queue
+        inbox = (callback_queue if callback_queue is not None else self._callback_queue) if is_callback else (
+            message_queue if message_queue is not None else self._message_queue)
         try:
             inbox.put_nowait(update)
             return True
@@ -237,8 +277,8 @@ class Bot:
                     self.send_later("Сейчас много сообщений в очереди Mike. Повторите запрос чуть позже.")
             return False
 
-    def _consume_updates(self, inbox):
-        while not self._stop_event.is_set():
+    def _consume_updates(self, inbox, stop_event):
+        while not stop_event.is_set():
             try:
                 update = inbox.get(timeout=0.2)
             except queue.Empty:
@@ -249,16 +289,21 @@ class Bot:
                 inbox.task_done()
 
     def submit_background(self, function, *args, **kwargs):
-        """Поставить длительную фоновую задачу в очередь с жёстким лимитом."""
-        try:
-            self._background_queue.put_nowait((function, args, kwargs))
-            return True
-        except queue.Full:
-            self.log("telegram: очередь фоновых задач переполнена")
-            return False
+        """Поставить длительную фоновую задачу только в очередь активного поколения."""
+        with self._lifecycle_lock:
+            generation = getattr(self._worker_context, "generation", None)
+            if (not self._started or self._stop_event.is_set()
+                    or (generation is not None and generation != self._generation)):
+                return False
+            try:
+                self._background_queue.put_nowait((function, args, kwargs))
+                return True
+            except queue.Full:
+                self.log("telegram: очередь фоновых задач переполнена")
+                return False
 
-    def _consume_background(self):
-        while not self._stop_event.is_set():
+    def _consume_background(self, stop_event):
+        while not stop_event.is_set():
             try:
                 function, args, kwargs = self._background_queue.get(timeout=0.2)
             except queue.Empty:
@@ -271,21 +316,26 @@ class Bot:
                 self._background_queue.task_done()
 
     def send_later(self, text, buttons=None, chat_id=None):
-        """Отправить сообщение через единственный ограниченный поток отправки."""
-        recipient = self.owner if chat_id is None else chat_id
-        if not self.token or not recipient:
-            return False
-        try:
-            self._send_queue.put_nowait((text, buttons, recipient))
-            return True
-        except queue.Full:
-            self.log("telegram: очередь отправки переполнена; сообщение не поставлено")
-            return False
-
-    def _consume_sends(self):
-        while not self._stop_event.is_set():
+        """Отправить сообщение через очередь активного поколения."""
+        with self._lifecycle_lock:
+            generation = getattr(self._worker_context, "generation", None)
+            if (not self._started or self._stop_event.is_set()
+                    or (generation is not None and generation != self._generation)):
+                return False
+            recipient = self.owner if chat_id is None else chat_id
+            if not self.token or not recipient:
+                return False
             try:
-                text, buttons, chat_id = self._send_queue.get(timeout=0.2)
+                self._send_queue.put_nowait((text, buttons, recipient))
+                return True
+            except queue.Full:
+                self.log("telegram: очередь отправки переполнена; сообщение не поставлено")
+                return False
+
+    def _consume_sends(self, inbox, stop_event):
+        while not stop_event.is_set():
+            try:
+                text, buttons, chat_id = inbox.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
@@ -293,9 +343,9 @@ class Bot:
             except Exception as exc:
                 self.log(f"telegram: фоновая отправка завершилась ошибкой: {type(exc).__name__}: {exc}")
             finally:
-                self._send_queue.task_done()
+                inbox.task_done()
 
-    def _loop(self):
+    def _loop(self, stop_event, message_queue, callback_queue, generation):
         offset, delay = None, 5
         try:
             me = self.call("getMe")
@@ -307,8 +357,10 @@ class Bot:
         except Exception as e:
             self.error = str(e)
             self.log(f"telegram: {e}")
-        self.running = not self._stop_event.is_set()
-        while not self._stop_event.is_set():
+        with self._lifecycle_lock:
+            if generation == self._generation and self._started:
+                self.running = not stop_event.is_set()
+        while not stop_event.is_set():
             try:
                 params = {"timeout": 50, "allowed_updates": ["message", "callback_query"]}
                 if offset is not None:
@@ -317,9 +369,9 @@ class Bot:
                 self.error, delay = "", 5
                 for u in updates:
                     offset = u["update_id"] + 1
-                    if self._stop_event.is_set():
+                    if stop_event.is_set():
                         break
-                    self._dispatch_update(u)
+                    self._dispatch_update(u, message_queue=message_queue, callback_queue=callback_queue)
             except Exception as e:
                 msg = str(e)
                 if "409" in msg:      # у бота есть webhook (другое приложение) — Mike его не трогает
@@ -330,9 +382,11 @@ class Bot:
                 else:
                     self.error = msg[:200]
                     delay = min(delay * 2, 120)
-                if self._stop_event.wait(delay):
+                if stop_event.wait(delay):
                     break
-        self.running = False
+        with self._lifecycle_lock:
+            if generation == self._generation:
+                self.running = False
 
     def _handle(self, u: dict):
         try:
