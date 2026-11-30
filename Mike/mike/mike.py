@@ -2836,9 +2836,10 @@ def _stop_background_services(timeout=5.0):
     if research_cancel is not None:
         research_cancel.set()
     request_voice_shutdown()
-    if not _LONG_TASKS.wait(timeout=timeout):
+    if not background_tasks.wait_or_restore(
+        lambda: _LONG_TASKS.wait(timeout=timeout), _restore_background_services
+    ):
         print("[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
-        _restore_background_services()
         return False
     if not lecture_job.wait(timeout=timeout):
         print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
