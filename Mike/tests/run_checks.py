@@ -3,8 +3,8 @@
 Запуск (из папки Mike):  python tests/run_checks.py
 Код выхода 0 — всё в порядке, 1 — есть ошибки.
 
-На не-Windows системе часть тестов не может работать: нет ctypes.windll, pywebview,
-звука и т.п. Такие тесты не считаются ошибкой, но печатаются отдельным списком «нужен Windows» —
+На не-Windows системе часть тестов может требовать Windows: ctypes.windll, pywebview,
+звука и т.п. Такие тесты выводятся отдельным списком «нужен Windows» —
 полная проверка всё равно на вашем ПК."""
 import os
 import shutil
@@ -47,8 +47,7 @@ def check_ruff() -> list:
     """Только pyflakes (F): неопределённые имена, лишние импорты и т.п. Стиль не трогаем. stt_test — черновые замеры."""
     exe = shutil.which("ruff")
     if not exe:
-        print("ruff не установлен — пропускаю (pip install ruff)")
-        return []
+        return ["ruff не установлен; обязательная проверка не выполнена (установите: python -m pip install ruff)"]
     r = subprocess.run([exe, "check", "--isolated", "--select", "F", "--output-format", "concise", "mike", "tests"],
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     return [] if r.returncode == 0 else [r.stdout.strip() or r.stderr.strip()]
@@ -56,7 +55,8 @@ def check_ruff() -> list:
 
 def run_tests():
     suite = unittest.defaultTestLoader.discover(os.path.join(ROOT, "tests"), top_level_dir=os.path.join(ROOT, "tests"))
-    result = unittest.TextTestRunner(stream=open(os.devnull, "w", encoding="utf-8"), verbosity=0).run(suite)
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        result = unittest.TextTestRunner(stream=sink, verbosity=0).run(suite)
     real, win_only = [], []
     for test, tb in result.errors + result.failures:
         if not ON_WINDOWS and any(sign in tb for sign in WINDOWS_ONLY):
