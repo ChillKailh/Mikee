@@ -121,38 +121,58 @@ def own_words(heard: str) -> bool:
 
 
 class SpeechStream:
-    """Озвучка ответа по мере того, как Claude его пишет: feed(предложение) — сразу в очередь голоса.
-    Первое предложение звучит, пока Claude дописывает остальное. close() — ответ закончен."""
+    """Потоковая озвучка: feed(предложение) ставит фразу в очередь, close() завершает поток."""
 
     def __init__(self):
         self.q, self.gen, self.fed = queue.Queue(), None, 0
+        self._lock = threading.Lock()
+        self._closed = False
 
     def feed(self, text: str):
         global _speak_gen
-        if _voice_shutdown.is_set():
-            return
         text = clean_for_speech(text)
         if not text:
             return
-        if self.gen is None:              # первая фраза — запускаем голос (прежняя реплика прерывается)
-            stop_speaking()
-            _speak_gen += 1
-            self.gen = _speak_gen
-            _spoken.clear()
-            _speaking.set()
-            ui.status("speaking")
-            if _start_speech_thread(_speak_worker, (_stream_texts(self.q, self.gen), self.gen),
-                                    "Mike-TTS-stream") is None:
-                self._speaking = False
+        # Сериализуем feed/close: sentinel всегда идёт после всех принятых фраз.
+        with self._lock:
+            if self._closed or _voice_shutdown.is_set():
                 return
-        elif self.gen != _speak_gen:      # вас уже перебили или сказали «стоп» — дальше не говорим
-            return
-        self.q.put(text)
-        _spoken[:] = (_spoken + [text])[-3:]   # последние фразы ответа: их слова — не ваш «стоп»
-        self.fed += 1
+            if self.gen is None:  # первая фраза запускает worker, прежняя реплика прерывается
+                stop_speaking()
+                _speak_gen += 1
+                self.gen = _speak_gen
+                _spoken.clear()
+                _speaking.set()
+                ui.status("speaking")
+                try:
+                    worker = _start_speech_thread(
+                        _speak_worker, (_stream_texts(self.q, self.gen), self.gen),
+                        "Mike-TTS-stream",
+                    )
+                except Exception as exc:
+                    print("не удалось запустить поток озвучки:", exc)
+                    worker = None
+                if worker is None:
+                    self._closed = True
+                    _speaking.clear()
+                    if not _voice_shutdown.is_set():
+                        ui.status("idle")
+                    return
+            elif self.gen != _speak_gen:  # реплику уже перебили или остановили
+                self._closed = True
+                return
+            self.q.put(text)
+            _spoken[:] = (_spoken + [text])[-3:]
+            self.fed += 1
 
     def close(self):
-        self.q.put(None)
+        """Завершить поток ровно один раз; после закрытия feed() игнорируется."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self.gen is not None:
+                self.q.put(None)
 
 
 def _speak_worker(texts, gen: int):

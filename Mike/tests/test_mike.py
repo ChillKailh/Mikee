@@ -1704,6 +1704,61 @@ class TestHomeRefreshLifecycle(unittest.TestCase):
         self.assertFalse(home._stopping)
 
 
+class TestSpeechStreamLifecycle(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Импорт voice вызывает preload TTS; в модульных тестах звук не нужен.
+        with mock.patch("tts.preload"):
+            import voice
+        cls.voice = voice
+
+    def setUp(self):
+        self.voice._voice_shutdown.clear()
+        self.voice._speaking.clear()
+        self.voice._spoken.clear()
+        self.voice._speak_gen = 0
+
+    def tearDown(self):
+        self.voice._speaking.clear()
+        self.voice._spoken.clear()
+
+    def test_close_is_idempotent_and_feed_after_close_is_ignored(self):
+        stream = self.voice.SpeechStream()
+        stream.close()
+        stream.close()
+        stream.feed("Эта фраза уже не должна попасть в очередь")
+        self.assertTrue(stream._closed)
+        self.assertIsNone(stream.gen)
+        self.assertEqual(stream.fed, 0)
+        self.assertTrue(stream.q.empty())
+
+    def test_failed_playback_worker_start_clears_speaking_state(self):
+        stream = self.voice.SpeechStream()
+        with mock.patch.object(self.voice, "stop_speaking"), \\
+                mock.patch.object(self.voice, "_start_speech_thread", return_value=None), \\
+                mock.patch.object(self.voice.ui, "status"):
+            stream.feed("Проверка запуска")
+        self.assertTrue(stream._closed)
+        self.assertFalse(self.voice._speaking.is_set())
+        self.assertEqual(stream.fed, 0)
+        self.assertTrue(stream.q.empty())
+
+    def test_close_places_only_one_end_marker_after_accepted_text(self):
+        stream = self.voice.SpeechStream()
+        # Не запускаем реальный аудиопоток: проверяем порядок элементов очереди.
+        with mock.patch.object(self.voice, "stop_speaking"), \\
+                mock.patch.object(self.voice, "_start_speech_thread", return_value=object()), \\
+                mock.patch.object(self.voice.ui, "status"):
+            stream.feed("Первая фраза")
+            stream.close()
+            stream.close()
+            stream.feed("Поздняя фраза")
+        self.assertEqual(stream.q.get_nowait(), "Первая фраза")
+        self.assertIsNone(stream.q.get_nowait())
+        self.assertTrue(stream.q.empty())
+        self.assertEqual(stream.fed, 1)
+
+
 class TestTTSWarmCache(unittest.TestCase):
     def test_resume_during_stop_restarts_after_current_worker_exits(self):
         import threading
