@@ -161,11 +161,12 @@ def validate_config(value):
             if not command or len(command) > 500 or any(ord(ch) < 32 for ch in command) or "${" in command:
                 raise ValueError(f"{name}: укажите исполняемую команду без секретов.")
             if not isinstance(args, list) or len(args) > 50 or any(
-                    not isinstance(x, str) or len(x) > 2000 or "\x00" in x for x in args):
+                    not isinstance(x, str) or len(x) > 2000 or any(ord(ch) < 32 or ord(ch) == 127 for ch in x) for x in args):
                 raise ValueError(f"{name}: args должен быть списком строк.")
             if any("${" in x for x in args):
                 raise ValueError(f"{name}: не передавайте секреты в args; используйте env.")
-            if not isinstance(cwd, str) or len(cwd) > 1000:
+            if (not isinstance(cwd, str) or len(cwd) > 1000 or
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in cwd)):
                 raise ValueError(f"{name}: неверный cwd.")
             if not isinstance(env, dict) or len(env) > 30:
                 raise ValueError(f"{name}: env должен быть объектом максимум с 30 переменными.")
@@ -209,7 +210,7 @@ def validate_config(value):
             for key, val in headers.items():
                 key, val = str(key).strip(), str(val)
                 if (not re.fullmatch(r"[A-Za-z0-9-]{1,80}", key) or len(val) > 2000 or
-                        any(ord(ch) < 32 and ch not in "\\t" for ch in val)):
+                        any(ord(ch) < 32 or ord(ch) == 127 for ch in val)):
                     raise ValueError(f"{name}: неверный HTTP-заголовок.")
                 if _SENSITIVE.search(key) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: секретный заголовок {key} должен ссылаться на DPAPI-секрет.")
