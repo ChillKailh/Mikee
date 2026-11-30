@@ -25,6 +25,7 @@ import config
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS_DIR = getattr(config, "PLUGINS_DIR", os.path.join(HERE, "plugins"))
 MATCH_THRESHOLD = 0.88
+MAX_PLUGIN_BYTES = 100_000
 
 _plugins = None   # {имя: {"triggers": [...], "ps1": путь | None, "path": путь | None}}
 _errors = []
@@ -35,10 +36,19 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _is_link_or_junction(path):
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
 def _load_py(path: str):
     """Read plugin metadata statically; do not execute plugin top-level code in Mike."""
+    if os.path.getsize(path) > MAX_PLUGIN_BYTES:
+        raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
     with open(path, encoding="utf-8") as f:
-        source = f.read(100_000)
+        source = f.read(MAX_PLUGIN_BYTES + 1)
     tree = ast.parse(source, filename=path)
     triggers_value = None
     has_run = False
@@ -69,7 +79,7 @@ def reload() -> tuple:
     for fn in sorted(os.listdir(PLUGINS_DIR)):
         path = os.path.join(PLUGINS_DIR, fn)
         name, ext = os.path.splitext(fn)
-        if fn.startswith(("_", ".")) or os.path.islink(path) or not os.path.isfile(path):
+        if fn.startswith(("_", ".")) or _is_link_or_junction(path) or not os.path.isfile(path):
             continue
         try:
             if ext == ".py":
