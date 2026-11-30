@@ -1565,6 +1565,10 @@ class TestExpertsUndo(unittest.TestCase):
         ]}
         done, missing = experts.apply(exp, numbers="1")
         self.assertEqual((done, missing), (0, 0))
+        self.assertIsNotNone(experts.find("python")["pending"])
+        done, missing = experts.apply(experts.find("python"), numbers=[99])
+        self.assertEqual((done, missing), (0, 0))
+        self.assertIsNotNone(experts.find("python")["pending"])
         self.assertEqual(experts.read_points(exp), ["Существующий факт"])
         done, missing = experts.apply(experts.find("python"))
         self.assertEqual((done, missing), (1, 0))
