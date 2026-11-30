@@ -3040,6 +3040,26 @@ class TestKnowledge(unittest.TestCase):
         embedder.close()
         self.assertFalse(embedder.warm())
 
+    def test_embedder_watcher_start_failure_does_not_fail_model_load(self):
+        import types
+
+        embedder = self.k.Embedder()
+        model = object()
+        fake_module = types.SimpleNamespace(TextEmbedding=mock.Mock(return_value=model))
+        with mock.patch.dict("sys.modules", {"fastembed": fake_module}), \
+                mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+            self.assertIs(embedder._model(), model)
+        self.assertTrue(embedder.loaded)
+        self.assertIsNone(embedder._watch_thread)
+        embedder.close()
+
+    def test_embedder_warm_start_failure_releases_worker_slot(self):
+        embedder = self.k.Embedder()
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+            self.assertFalse(embedder.warm())
+        self.assertIsNone(embedder._warm_thread)
+        embedder.close()
+
     def test_kb_close_is_idempotent(self):
         self.kb.close()
         self.kb.close()

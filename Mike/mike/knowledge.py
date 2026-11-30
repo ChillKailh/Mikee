@@ -128,12 +128,27 @@ class Embedder:
                 if self._closed:
                     raise RuntimeError("Загрузка модели отменена: Embedder закрывается.")
                 self._m = model
-            if self._watch_thread is None or not self._watch_thread.is_alive():
-                self._watch_stop.clear()
-                self._watch_thread = threading.Thread(
-                    target=self._watch, args=(self._watch_stop,), name="Mike-KB-embedder-watch", daemon=True)
-                self._watch_thread.start()
+            self._start_idle_watcher()
             return self._m
+
+    def _start_idle_watcher(self):
+        """Запустить выгрузку модели в фоне; отказ watcher не должен ломать поиск."""
+        if self._closed:
+            return False
+        if self._watch_thread is not None and self._watch_thread.is_alive():
+            return True
+        self._watch_stop.clear()
+        watcher = threading.Thread(
+            target=self._watch, args=(self._watch_stop,), name="Mike-KB-embedder-watch", daemon=True)
+        self._watch_thread = watcher
+        try:
+            watcher.start()
+        except Exception as exc:
+            self._watch_thread = None
+            self._watch_stop.set()
+            print(f"база знаний: не удалось запустить контроль простоя ({type(exc).__name__})")
+            return False
+        return True
 
     def _watch(self, stop_event):
         import gc
@@ -166,9 +181,15 @@ class Embedder:
                 return True
             if self._warm_thread is not None and self._warm_thread.is_alive():
                 return True
-            self._warm_thread = threading.Thread(
+            worker = threading.Thread(
                 target=self._warm_load, name="Mike-KB-embedder-warm", daemon=True)
-            self._warm_thread.start()
+            self._warm_thread = worker
+            try:
+                worker.start()
+            except Exception as exc:
+                self._warm_thread = None
+                print(f"база знаний: не удалось запустить предварительную загрузку ({type(exc).__name__})")
+                return False
             return True
 
     def close(self, timeout=0.5):
