@@ -10,6 +10,8 @@ import json
 import os
 import sys
 
+MAX_PLUGIN_BYTES = 100_000
+
 
 class LimitedBuffer(io.StringIO):
     """Keep noisy plugin output bounded so it cannot consume unbounded worker memory."""
@@ -30,7 +32,9 @@ def main():
         text = str(payload.get("text", ""))
         plugins_dir = os.path.realpath(str(payload["root"]))
         real_path = os.path.realpath(path)
-        if os.path.islink(path) or not os.path.isfile(path) or os.path.commonpath([plugins_dir, real_path]) != plugins_dir:
+        if (os.path.islink(path) or not os.path.isfile(path) or
+                os.path.getsize(real_path) > MAX_PLUGIN_BYTES or
+                os.path.commonpath([plugins_dir, real_path]) != plugins_dir):
             raise ValueError("plugin path is outside the configured folder")
         sys.path.insert(0, os.path.dirname(__file__))
         sys.path.insert(0, os.path.dirname(real_path))
