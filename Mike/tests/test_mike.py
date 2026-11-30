@@ -1654,6 +1654,29 @@ class TestSkills(unittest.TestCase):
         self.assertEqual(skills.run(spec, speak=lambda t: None, ask=lambda p: "", show=lambda t: None), "Готово")
         self.assertTrue(skills.delete("Рабочий режим"))
 
+    def test_save_rejects_invalid_skill_and_linked_target(self):
+        invalid = {"name": "Bad", "triggers": [], "steps": []}
+        with self.assertRaises(ValueError):
+            skills.save(invalid)
+        spec = {"name": "Linked", "triggers": ["linked"], "steps": [{"type": "wait", "seconds": 0}]}
+        target = skills._path("Linked")
+        with open(target, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == target, create=True):
+            self.assertNotIn("Linked", [item["name"] for item in skills.load_all()])
+            with self.assertRaises(OSError):
+                skills.save(spec)
+
+    def test_skill_save_is_atomic_on_write_error(self):
+        spec = {"name": "Atomic", "triggers": ["atomic"], "steps": [{"type": "wait", "seconds": 0}]}
+        skills.save(spec)
+        path = skills._path("Atomic")
+        with mock.patch.object(skills.json, "dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                skills.save(dict(spec, reply="new"))
+        with open(path, encoding="utf-8") as f:
+            self.assertNotIn("new", json.load(f).get("reply", ""))
+
     def test_validate_rejects(self):
         self.assertFalse(skills.validate({"name": "x", "triggers": [], "steps": []})[0])
         self.assertFalse(skills.validate({"name": "x", "triggers": ["x"], "steps": [{"type": "rm"}]})[0])
