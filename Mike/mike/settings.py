@@ -29,6 +29,8 @@ SCHEMA = {
     "FISH_SPEED":     ("Скорость речи", "choice", [0.9, 1.0, 1.1, 1.2], False),
     "SOUND_CUES":     ("Звук, когда Mike начинает слушать и принимает команду", "bool", None, False),
     "OVERLAY_ENABLED": ("Плашка «слушаю / говорю» на экране", "bool", None, False),
+    "USAGE_ALERTS": ("Периодически проверять Ollama и установленные модели", "bool", None, False),
+    "USAGE_SPEAK": ("Озвучивать уведомления о состоянии локальных моделей", "bool", None, False),
     "STOP_BY_VOICE":  ("Останавливать речь словом «стоп» (экспериментально)", "bool", None, False),
     "FOLLOWUP_CONVERSATION": ("Слушать уточнение после ответа без «Майк»", "bool", None, False),
     "MORNING_BRIEFING": ("Утренняя сводка при первом запуске за день", "bool", None, False),
