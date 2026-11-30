@@ -371,16 +371,24 @@ def _load_json(path, default):
         return default
 
 
+def _is_link_or_junction(path: str) -> bool:
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
 def folders() -> list:
     data = _load_json(FOLDERS_FILE, [])
-    return [p for p in data if isinstance(p, str)]
+    return [p for p in data if isinstance(p, str) and os.path.isdir(p) and
+            not _is_link_or_junction(p)]
 
 
 def set_folders(paths: list):
     uniq = []
     for p in paths:
         p = os.path.normpath(p)
-        if os.path.isdir(p) and os.path.normcase(p) not in [os.path.normcase(x) for x in uniq]:
+        if os.path.isdir(p) and not _is_link_or_junction(p) and os.path.normcase(p) not in [os.path.normcase(x) for x in uniq]:
             uniq.append(p)
     with open(FOLDERS_FILE, "w", encoding="utf-8") as f:
         json.dump(uniq, f, ensure_ascii=False, indent=1)
@@ -447,13 +455,17 @@ def file_docs(paths: list, source: str = "files") -> list:
     """Файлы ваших папок: переиндексация, только если файл изменился (время и размер)."""
     docs = []
     for root_dir in paths:
+        if _is_link_or_junction(root_dir):
+            continue
         if os.path.isfile(root_dir):
             candidates = [root_dir]
         else:
             candidates = []
-            for root, dirs, files in os.walk(root_dir):
-                dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
-                candidates += [os.path.join(root, f) for f in files if f.lower().endswith(FILE_TYPES)]
+            for root, dirs, files in os.walk(root_dir, followlinks=False):
+                dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and
+                           not _is_link_or_junction(os.path.join(root, d))]
+                candidates += [os.path.join(root, f) for f in files if f.lower().endswith(FILE_TYPES) and
+                               not _is_link_or_junction(os.path.join(root, f))]
         for p in candidates:
             try:
                 st = os.stat(p)
