@@ -185,7 +185,7 @@ SITES = {"ютуб": "https://www.youtube.com", "youtube": "https://www.youtube.
          "google": "https://www.google.com", "яндекс": "https://ya.ru", "почту": "https://mail.google.com",
          "почта": "https://mail.google.com", "вк": "https://vk.com", "вконтакте": "https://vk.com",
          "гитхаб": "https://github.com", "github": "https://github.com", "карты": "https://yandex.ru/maps",
-         "переводчик": "https://translate.google.com", "чатгпт": "https://chatgpt.com", "клод": "https://claude.ai"}
+         "переводчик": "https://translate.google.com", "чатгпт": "https://chatgpt.com"}
 
 def site_url(name: str):
     """Адрес сайта по названию в любой форме («ютуба», «на ютубе») или по домену («example.com»)."""
