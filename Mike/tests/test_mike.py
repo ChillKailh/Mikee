@@ -3540,6 +3540,37 @@ class TestPlugins(unittest.TestCase):
         self.assertIsNone(plugins.match("брось кубик", exclude=("кубик",)))
 
 
+class TestCodeAgentProjectData(unittest.TestCase):
+    def test_load_projects_normalizes_malformed_fields(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            data_dir = os.path.join(temp, "mike")
+            os.makedirs(data_dir)
+            with open(os.path.join(data_dir, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump({"recent": "not-a-list", "sessions": [], "last": 42}, f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded, {"recent": [], "sessions": {}, "last": ""})
+
+    def test_load_projects_keeps_valid_recent_and_limits_count(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            data_dir = os.path.join(temp, "mike")
+            os.makedirs(data_dir)
+            recent = [f"project-{i}" for i in range(12)]
+            with open(os.path.join(data_dir, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump({"recent": recent, "sessions": {"p": []}, "last": "p"}, f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded["recent"], recent[:10])
+            self.assertEqual(loaded["sessions"], {"p": []})
+            self.assertEqual(loaded["last"], "p")
+
+
 class TestCodeAgentConcurrency(unittest.TestCase):
     def setUp(self):
         import code_agent
