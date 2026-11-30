@@ -121,14 +121,14 @@ def _synthesize(topic, prompt, findings, system, cancel, deadline, progress):
 def _followup_questions(topic, findings, cancel, deadline):
     """На основе первых выжимок выбирает максимум два уточнения для проверки пробелов."""
     _check(cancel, deadline)
-    material = "\\n\\n".join(f"## Источник/подвопрос {i}\\n{item}" for i, item in enumerate(findings, 1))
+    material = "\n\n".join(f"## Источник/подвопрос {i}\n{item}" for i, item in enumerate(findings, 1))
     prompt = (
         "Проверь предварительные результаты исследования на важные пробелы, устаревшие сведения, "
         "противоречия и неподтверждённые ключевые утверждения. Если дополнительный поиск действительно "
         "улучшит точность, предложи максимум 2 конкретных неповторяющихся поисковых вопроса. "
         "Если результаты достаточны, верни пустой список. Строго JSON без Markdown: "
         "{\"questions\":[\"уточнение\"]}. Не добавляй выводы и не выдумывай."
-        "\\nТема: " + str(topic) + "\\nМатериалы: " + material
+        "\nТема: " + str(topic) + "\nМатериалы: " + material
     )
     response = local_llm.chat(
         [{"role": "system", "content": "Ты проверяешь полноту исследования. Только JSON, русский язык."},
