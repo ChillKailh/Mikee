@@ -3054,7 +3054,10 @@ INTEGRATION_ALLOW_FILE = os.path.join(HERE, "integrations_allow.json")
 def _integration_allow() -> set:
     try:
         with open(INTEGRATION_ALLOW_FILE, encoding="utf-8") as f:
-            return set(json.load(f))
+            data = json.load(f)
+        if not isinstance(data, list):
+            return set()
+        return {item for item in data if isinstance(item, str) and 0 < len(item) <= 200}
     except (OSError, UnicodeError, json.JSONDecodeError):
         return set()
 
@@ -4401,8 +4404,17 @@ def ui_home() -> dict:
             layout = json.load(f)
     except (OSError, UnicodeError, json.JSONDecodeError):
         layout = {}
-    order = [w for w in layout.get("order", []) if w in HOME_WIDGETS]
+    if not isinstance(layout, dict):
+        layout = {}
+    raw_order = layout.get("order", [])
+    raw_hidden = layout.get("hidden", [])
+    if not isinstance(raw_order, list):
+        raw_order = []
+    if not isinstance(raw_hidden, list):
+        raw_hidden = []
+    order = [w for w in raw_order if isinstance(w, str) and w in HOME_WIDGETS]
     order += [w for w in HOME_WIDGETS if w not in order]
+    hidden = [w for w in raw_hidden if isinstance(w, str) and w in HOME_WIDGETS]
     now = datetime.datetime.now()
     end_of_day = now.replace(hour=23, minute=59, second=59).timestamp()
     tasks = []
@@ -4416,7 +4428,7 @@ def ui_home() -> dict:
     week = diary.entries(7)
     data = home.widgets()
     data.update({
-        "layout": {"order": order, "hidden": [w for w in layout.get("hidden", []) if w in HOME_WIDGETS]},
+        "layout": {"order": order, "hidden": hidden},
         "hello": {"greeting": features.greeting().replace(", сэр.", ""), "date": now.strftime("%d.%m.%Y"),
                   "weekday": builtin.WEEKDAYS[now.weekday()]},
         "limit": [{"name": x["short"], "status": x.get("status", "")} for x in (usage_monitor.limits or [])],
