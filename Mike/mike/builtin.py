@@ -6,6 +6,7 @@
 import ctypes
 import datetime as dt
 import json
+import math
 import os
 import re
 import threading
@@ -124,9 +125,23 @@ class Scheduler:
     def _load(self):
         try:
             with open(REMINDERS_FILE, encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
         except (OSError, UnicodeError, json.JSONDecodeError):
             return []
+        if not isinstance(data, list):
+            return []
+        valid = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            when, text, kind = item.get("when"), item.get("text"), item.get("kind")
+            if (isinstance(when, bool) or not isinstance(when, (int, float))
+                    or not math.isfinite(when) or not isinstance(text, str)
+                    or not text.strip() or len(text) > 2000
+                    or not isinstance(kind, str) or not kind.strip() or len(kind) > 40):
+                continue
+            valid.append({"when": float(when), "text": text, "kind": kind})
+        return valid
 
     def _save(self):
         with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
