@@ -42,7 +42,7 @@ def _clean_items(items):
         if not text or len(text) > MAX_LESSON_CHARS:
             continue
         category = item.get("category")
-        category = category if category in _ALLOWED_CATEGORIES else "correction"
+        category = category if isinstance(category, str) and category in _ALLOWED_CATEGORIES else "correction"
         source = item.get("source")
         source = str(source)[:40] if isinstance(source, (str, int, float)) else "user"
         created = item.get("created")
