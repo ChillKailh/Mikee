@@ -1604,6 +1604,18 @@ class TestPlugins(unittest.TestCase):
         self.assertEqual(plugins.run("привет", "скажи привет"), "Привет!")
         self.assertIn("Нет плагина", plugins.run("нет такого"))
 
+    def test_symlinked_plugin_is_not_loaded(self):
+        outside = os.path.join(self.dir, "outside.py")
+        with open(outside, "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["linked trigger"]\\ndef run(text):\\n    return "linked"\\n')
+        link = os.path.join(self.dir, "linked.py")
+        try:
+            os.symlink(outside, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символьных ссылок недоступно в этой среде.")
+        loaded, _errors = plugins.reload()
+        self.assertNotIn("linked", loaded)
+
     def test_example_plugin(self):
         plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
         plugins.reload()
