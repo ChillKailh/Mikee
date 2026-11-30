@@ -24,10 +24,15 @@ def load_projects() -> dict:
     try:
         with open(path, encoding="utf-8") as file:
             data = json.load(file)
-        data.setdefault("recent", [])
-        data.setdefault("sessions", {})
-        data.setdefault("last", "")
-        return data
+        recent = data.get("recent", [])
+        sessions = data.get("sessions", {})
+        last = data.get("last", "")
+        return {
+            "recent": [path for path in recent if isinstance(path, str)][:10]
+                if isinstance(recent, list) else [],
+            "sessions": sessions if isinstance(sessions, dict) else {},
+            "last": last if isinstance(last, str) else "",
+        }
     except (OSError, json.JSONDecodeError):
         return {"recent": [], "last": "", "sessions": {}}
 
