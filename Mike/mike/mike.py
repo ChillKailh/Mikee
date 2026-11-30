@@ -80,7 +80,6 @@ except Exception as _e:
 import apps
 import audio_devices
 import builtin
-import claude_app
 import code_agent
 import local_code
 import local_llm
@@ -332,7 +331,7 @@ def confirm_pending(pend: dict) -> str:
 
 
 # ---------- запуски Claude, которые можно прервать (кнопка «Прервать», F10 во время «думаю») ----------
-from brain import (CMDLINE_MAX, CONVERSATION_FILE, EMPTY_MCP, Cancelled, SentenceSplitter, _fg_lock, _fg_procs, _kill_tree, claude_error_text, claude_oneshot, claude_vision, context_tokens, find_claude, fit_command_line, lean_args, load_conversation, lost_session, needs_integration, needs_web, ollama_chat, pick_model, run_claude, run_claude_stream, save_conversation)  # noqa: E402,F401 — запуск Claude Code: brain.py
+from brain import Cancelled, SentenceSplitter, claude_oneshot, claude_vision, needs_web, save_conversation  # noqa: E402
 from core import _cancel_flag  # noqa: E402
 
 
@@ -2465,7 +2464,7 @@ def on_usage_update(models):
 
 
 
-usage_monitor = usage.Monitor(find_claude, notify_usage, on_usage_update)
+usage_monitor = usage.Monitor(None, notify_usage, on_usage_update)
 
 
 def ui_stop():
@@ -2968,12 +2967,9 @@ def code_voice_command(t: str, text: str):
     return None
 
 
-bridge = code_agent.Bridge(approval_request)
-# «Код»: mike (подтверждения) + Context7 (документация библиотек); вопросы с интеграциями — только mike
-mcp_config = bridge.write_mcp_config(
-    {"context7": {"type": "http", "url": "https://mcp.context7.com/mcp"}} if config.CODE_CONTEXT7 else None)
-mcp_config_assist = bridge.write_mcp_config(tag="_assist")
-code = code_agent.CodeSession(find_claude, code_emit, approve=approval_request)
+# Кодовый режим подключает MCP-серверы напрямую через общий MCP-контур.
+mcp_config = ""
+code = code_agent.CodeSession(None, code_emit, approve=approval_request)
 # база знаний: разговоры, заметки, память, «добавь в базу», дневники проектов и ваши папки — поиск по смыслу
 kb = knowledge.Service(features.MEMORY_FILE, features.NOTES_FILE, HISTORY_FILE,
                        project_dirs=lambda: code.projects.get("recent", []), diary_file=diary.DIARY_FILE,
