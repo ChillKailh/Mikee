@@ -598,9 +598,9 @@ class TestAgentExtensions(unittest.TestCase):
 class TestMCPConfig(unittest.TestCase):
     def test_mcp_rejects_control_chars_in_stdio_config(self):
         base = {"name": "demo", "transport": "stdio", "command": "node"}
-        for field, value in (("command", "node\\nmalicious"),
-                             ("args", ["bad\\x00arg"]),
-                             ("env", {"API_TOKEN": "secret\\nvalue"})):
+        for field, value in (("command", "node\nmalicious"),
+                             ("args", ["bad\x00arg"]),
+                             ("env", {"API_TOKEN": "secret\nvalue"})):
             with self.subTest(field=field):
                 raw = dict(base)
                 raw[field] = value
@@ -609,7 +609,7 @@ class TestMCPConfig(unittest.TestCase):
 
     def test_mcp_rejects_control_chars_in_http_headers_and_malformed_urls(self):
         base = {"name": "demo", "transport": "http", "url": "https://example.com/mcp"}
-        raw = dict(base, headers={"X-Test": "value\\r\\nInjected: yes"})
+        raw = dict(base, headers={"X-Test": "value\r\nInjected: yes"})
         with self.assertRaises(ValueError):
             mcp_connectors.validate_config({"servers": [raw]})
         raw = dict(base, url="https://[malformed/mcp")
