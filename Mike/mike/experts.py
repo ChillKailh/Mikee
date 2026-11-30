@@ -134,14 +134,19 @@ def period_name(days: int) -> str:
 
 
 def create(topic: str, period_days: int) -> dict:
+    topic = " ".join(str(topic or "").split()).strip()
+    if not topic:
+        raise ValueError("Укажите тему эксперта.")
+    period_days = max(MIN_PERIOD_DAYS, min(3650, int(period_days)))
     items = load()
     if find(topic, items):
         raise ValueError(f"эксперт «{topic}» уже есть")
     slug, n = _slug(topic), 2
     while any(e["slug"] == slug for e in items):
         slug, n = f"{_slug(topic)} {n}", n + 1
-    exp = {"id": slug, "slug": slug, "topic": topic, "period_days": max(MIN_PERIOD_DAYS, period_days),
-           "created": time.time(), "next_check": time.time() + period_days * 86400, "checks": 0,
+    created = time.time()
+    exp = {"id": slug, "slug": slug, "topic": topic, "period_days": period_days,
+           "created": created, "next_check": created + period_days * 86400, "checks": 0,
            "keywords": [], "pending": None}
     os.makedirs(os.path.join(folder(exp), "отчёты"), exist_ok=True)
     with open(os.path.join(folder(exp), "источники.md"), "w", encoding="utf-8") as f:
@@ -151,7 +156,6 @@ def create(topic: str, period_days: int) -> dict:
     items.append(exp)
     save(items)
     return exp
-
 
 def update(exp: dict):
     with _lock:
