@@ -1,270 +1,87 @@
-"""Режим «Код»: локальные модели Ollama и инструменты выбранного проекта."""
-import atexit
-import glob
-import http.server
+"""Локальный кодовый агент Mike: Ollama, инструменты проекта и MCP."""
 import json
 import os
-import re
-import socket
-import secrets
-import subprocess
-import sys
 import threading
 import time
 
 import config
+import local_code
 import local_llm
 import router
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PROJECTS_FILE = os.path.join(HERE, "code_projects.json")
-MCP_CONFIG = os.path.join(HERE, "cache", "mike_mcp.json")
 MODES = {"default": "спрашивать", "acceptEdits": "правки без вопросов", "plan": "только план"}
-EFFORTS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое", "xhigh": "очень высокое",
-           "max": "максимум"}
-MODEL_OPTIONS = {config.OLLAMA_MODEL: "Qwen3.5 4B · локально",
-                 "sonnet": "Claude Sonnet · облако", "opus": "Claude Opus · облако",
-                 "haiku": "Claude Haiku · облако"}
+EFFORTS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое",
+           "xhigh": "очень высокое", "max": "максимум"}
+MODEL_OPTIONS = {
+    value: {"fast": "Qwen3.5 2B · быстро", "default": "Qwen3.5 4B · обычно",
+            "deep": "Qwen3.5 9B · глубокий анализ"}[level]
+    for level, value in config.OLLAMA_MODELS.items()
+}
 
 
-# ---------- мост разрешений: mike_mcp.py → HTTP 127.0.0.1 → окно Mike ----------
-class Bridge:
-    def __init__(self, on_request):
-        """on_request(payload) -> {"allow": bool, "message": str}; может ждать ответа пользователя."""
-        self.token = secrets.token_hex(16)
-        bridge = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                if self.path != "/approve" or not secrets.compare_digest(
-                        str(self.headers.get("X-Mike-Token", "")), bridge.token):
-                    self.send_response(403); self.end_headers(); return
-                try:
-                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
-                    decision = on_request(payload)
-                except Exception as e:
-                    decision = {"allow": False, "message": f"Ошибка Mike: {e}"}
-                body = json.dumps(decision, ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *a):  # без шума в журнале
-                pass
-
-        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-
-    def write_mcp_config(self, extras: dict = None, tag: str = "") -> str:
-        """Файл для --mcp-config. Свой для каждого запуска (порт в имени): параллельный запуск
-        (тест, перезапуск) не перепишет порт и ключ работающего Mike. Старые файлы удаляем."""
-        os.makedirs(os.path.dirname(MCP_CONFIG), exist_ok=True)
-        for old in glob.glob(MCP_CONFIG.replace(".json", "_*.json")):
-            m = re.search(r"_(\d+)(?:_\w+)?\.json$", old)
-            try:
-                if m and int(m.group(1)) != self.port and not _port_alive(int(m.group(1))):
-                    os.remove(old)     # Mike с этим портом уже не работает — ключ связи больше не нужен
-            except OSError:
-                pass
-        path = MCP_CONFIG.replace(".json", f"_{self.port}{tag}.json")
-        atexit.register(lambda p=path: os.path.exists(p) and os.remove(p))
-        pyexe = sys.executable.replace("pythonw.exe", "python.exe")
-        cfg = {"mcpServers": {"mike": {"command": pyexe, "args": [os.path.join(HERE, "mike_mcp.py")],
-                                       "env": {"MIKE_BRIDGE_PORT": str(self.port), "MIKE_BRIDGE_TOKEN": self.token,
-                                               "PYTHONIOENCODING": "utf-8"}}}}
-        cfg["mcpServers"].update(extras or {})
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f)
-        return path
-
-
-
-def _port_alive(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-            return True
-    except OSError:
-        return False
-
-
-# ---------- субагенты режима «Код» ----------
-def subagents() -> dict:
-    """reviewer — только читает (Read/Grep/Glob) и ищет ошибки; tester — запускает тесты, файлы не правит.
-    Их команды и правки проходят те же подтверждения Mike, что и у основного Claude Code."""
-    m = config.CODE_SUBAGENT_MODELS
-    return {
-        "reviewer": {
-            "description": "Ревьюер: читает изменённые файлы и ищет реальные ошибки. Ничего не меняет.",
-            "prompt": ("Ты опытный ревьюер кода. Прочитай указанные изменения и найди РЕАЛЬНЫЕ проблемы: ошибки логики, "
-                       "необработанные крайние случаи, гонки, утечки, дыры в безопасности, сломанные вызовы. Для каждой: "
-                       "файл:строка, что не так, к чему приведёт, как исправить (кратко). Стиль и вкусовщину не "
-                       "перечисляй. Если всё в порядке — так и скажи. Пиши по-русски."),
-            "tools": ["Read", "Grep", "Glob"], "model": m.get("reviewer", "sonnet")},
-        "tester": {
-            "description": "Тестировщик: находит и запускает тесты проекта, докладывает результат. Файлы не правит.",
-            "prompt": ("Найди, как в проекте запускаются тесты (README, package.json, pyproject, папка tests). Запусти их. "
-                       "Доложи: сколько прошло/упало, по каждому падению — тест, ошибка, вероятная причина. Ничего не "
-                       "исправляй и не устанавливай без необходимости. Если тестов нет — так и скажи и предложи 2–3 "
-                       "самых важных проверки. Пиши по-русски."),
-            "tools": ["Bash", "PowerShell", "Read", "Grep", "Glob"], "model": m.get("tester", "haiku")},
-    }
-
-
-# ---------- проекты и сессии ----------
 def load_projects() -> dict:
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "code_projects.json")
     try:
-        with open(PROJECTS_FILE, encoding="utf-8") as f:
-            d = json.load(f)
-        return {"recent": d.get("recent", []), "sessions": d.get("sessions", {}), "last": d.get("last", "")}
+        with open(path, encoding="utf-8") as file:
+            data = json.load(file)
+        data.setdefault("recent", [])
+        data.setdefault("sessions", {})
+        data.setdefault("last", "")
+        return data
     except (OSError, json.JSONDecodeError):
-        return {"recent": [], "sessions": {}, "last": ""}
+        return {"recent": [], "last": "", "sessions": {}}
 
 
-def save_projects(d: dict):
-    with open(PROJECTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-
-
-# ---------- понятные подписи действий ----------
-def _short(path: str) -> str:
-    return os.path.basename(str(path).rstrip("\\/")) or str(path)
-
-
-def describe_tool(name: str, inp: dict) -> tuple:
-    """(короткая подпись, подробности) для карточки действия."""
-    inp = inp or {}
-    if name == "ScreenAgent":
-        return str(inp.get("title", "Агент")), str(inp.get("detail", ""))
-    if name == "Read":
-        return f"Читаю {_short(inp.get('file_path', ''))}", inp.get("file_path", "")
-    if name == "Write":
-        content = str(inp.get("content", ""))
-        lines = content.splitlines()
-        preview = "\n".join(lines[:60]) + (f"\n… ещё {len(lines) - 60} строк" if len(lines) > 60 else "")
-        return f"Создаю {_short(inp.get('file_path', ''))}", f"{inp.get('file_path', '')}\n\n{preview}"
-    if name in ("Edit", "MultiEdit"):
-        edits = inp.get("edits") or [{"old_string": inp.get("old_string", ""), "new_string": inp.get("new_string", "")}]
-        diff = []
-        for e in edits[:6]:
-            diff += ["- " + line for line in str(e.get("old_string", "")).splitlines()[:30]]
-            diff += ["+ " + line for line in str(e.get("new_string", "")).splitlines()[:30]]
-            diff.append("")
-        return f"Правлю {_short(inp.get('file_path', ''))}", f"{inp.get('file_path', '')}\n\n" + "\n".join(diff)
-    if name == "LocalCommand":
-        cmd = str(inp.get("command", ""))
-        cwd = str(inp.get("working_dir", ""))
-        detail = (str(inp.get("description", "")) + f"\nПапка: {cwd}\n\n" + cmd).strip()
-        return f"Команда: {cmd.splitlines()[0][:90] if cmd else ''}", detail
-    if name == "SelfBuildTest":
-        code = str(inp.get("code", ""))
-        risks = inp.get("risks") or []
-        risk_text = "\nРиски: " + "; ".join(str(r) for r in risks) if risks else "\nСтатическая проверка не нашла отмеченных рисков."
-        detail = str(inp.get("description", "")) + risk_text + "\n\n```python\n" + code + "```"
-        return "Запустить тесты нового плагина?", detail
-    if name == "Bash" or name == "PowerShell":
-        cmd = str(inp.get("command", ""))
-        return f"Команда: {cmd.splitlines()[0][:90] if cmd else ''}", (inp.get("description", "") + "\n\n" + cmd).strip()
-    if name in ("Glob", "Grep"):
-        return f"Ищу «{inp.get('pattern', '')}»", json.dumps(inp, ensure_ascii=False)
-    if name == "WebSearch":
-        return f"Ищу в интернете: {inp.get('query', '')}", ""
-    if name == "WebFetch":
-        return f"Открываю {inp.get('url', '')}", inp.get("prompt", "")
-    if name in ("Task", "Agent"):
-        return f"Подзадача: {inp.get('description', '')}", inp.get("prompt", "")[:1500]
-    if name == "TodoWrite":
-        todos = inp.get("todos") or []
-        mark = {"completed": "✓", "in_progress": "▸", "pending": "·"}
-        return "План задач", "\n".join(f"{mark.get(t.get('status'), '·')} {t.get('content', '')}" for t in todos)
-    if name.startswith("mcp__"):   # инструмент коннектора: mcp__claude_ai_Vercel__list_projects
-        parts = name.split("__")
-        service = parts[1].replace("claude_ai_", "").replace("_", " ") if len(parts) > 2 else name
-        return f"{service}: {parts[-1].replace('_', ' ')}", json.dumps(inp, ensure_ascii=False, indent=1)[:1500]
-    return name, json.dumps(inp, ensure_ascii=False)[:1500]
-
-
-def _result_text(content) -> str:
-    if isinstance(content, list):
-        content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-    text = str(content or "")
-    return text if len(text) <= 3000 else text[:3000] + f"\n… (ещё {len(text) - 3000} символов)"
-
-
-# ---------- память проекта ----------
-# Пожелания пользователя — в CLAUDE.md (Claude Code читает его в каждой сессии этого проекта).
-# Дневник ошибок и решений — в LESSONS.md (Claude Code заглядывает туда по необходимости, см. CODE_SYSTEM_PROMPT).
-RULES_HEADER = "## Пожелания пользователя (записано через Mike)"
+def save_projects(data: dict):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "code_projects.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as file:
+        json.dump(data, file, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
 
 
 def lessons_path(project: str) -> str:
-    return os.path.join(project, "LESSONS.md")
+    return os.path.join(project, "LESSONS.md") if project else ""
 
 
 def is_lessons_file(path: str, project: str) -> bool:
-    """Правка дневника проекта — её Mike разрешает без вопроса."""
     if not path or not project:
         return False
     full = os.path.normcase(os.path.abspath(path if os.path.isabs(path) else os.path.join(project, path)))
-    return full == os.path.normcase(os.path.abspath(lessons_path(project)))
+    expected = os.path.normcase(os.path.abspath(lessons_path(project)))
+    return full == expected
 
 
 def add_project_rule(project: str, rule: str) -> bool:
-    """«Запомни для проекта: …» — строка в разделе пожеланий CLAUDE.md (раздел создаётся при первой записи)."""
-    rule = " ".join(rule.split()).strip(" .")
-    if not project or not os.path.isdir(project) or not rule:
-        return False
-    path = os.path.join(project, "CLAUDE.md")
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        lines = []
-    item = f"- {rule[0].upper()}{rule[1:]}."
-    if RULES_HEADER in lines:
-        i = lines.index(RULES_HEADER) + 1
-        while i < len(lines) and not lines[i].startswith("#"):
-            i += 1
-        while i > 0 and not lines[i - 1].strip():   # вставляем сразу после последнего пункта раздела
-            i -= 1
-        lines.insert(i, item)
-    else:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines += [RULES_HEADER, item]
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    return True
+    return local_code.add_project_rule(project, rule)
 
 
 def project_rules(project: str) -> list:
-    try:
-        with open(os.path.join(project, "CLAUDE.md"), encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        return []
-    if RULES_HEADER not in lines:
-        return []
-    out = []
-    for line in lines[lines.index(RULES_HEADER) + 1:]:
-        if line.startswith("#"):
-            break
-        if line.startswith("- "):
-            out.append(line[2:].strip())
-    return out
+    return local_code.project_rules(project)
 
 
-# ---------- сессия ----------
+def describe_tool(name: str, inp: dict) -> tuple:
+    """Понятное имя действия в карточке подтверждения локального инструмента/MCP."""
+    raw = str(name or "Инструмент")
+    parts = raw.split("__")
+    if len(parts) >= 3 and parts[0] == "mcp":
+        service = parts[1].replace("claude_ai_", "").replace("_", " ").strip()
+        action = parts[-1].replace("_", " ")
+        title = f"{service}: {action}" if service else action
+    else:
+        title = raw.replace("_", " ")
+    detail = json.dumps(inp or {}, ensure_ascii=False, indent=2)[:3000]
+    return title, detail
+
+
 class CodeSession:
-    def __init__(self, find_claude, emit, approve=None):
-        """emit(event: dict) — событие для окна; approve — мост одобрения правок."""
-        self.find_claude = find_claude
+    def __init__(self, _unused=None, emit=None, approve=None):
+        """Создать локальную сессию проекта; внешний CLI не используется."""
         self.approve = approve
         self.local_history = {}
         self.cancel_event = threading.Event()
-        self.emit = emit
+        self.emit = emit or (lambda _event: None)
         self.proc = None
         self.projects = load_projects()
         self.project = self.projects["last"] if os.path.isdir(self.projects.get("last", "")) else ""
@@ -274,87 +91,87 @@ class CodeSession:
         self.busy = False
         self.edited = set()
 
-    # проект и сессия
     def set_project(self, path: str) -> bool:
         if not path or not os.path.isdir(path):
             return False
         self.project = os.path.normpath(path)
-        rec = [p for p in self.projects["recent"] if os.path.normcase(p) != os.path.normcase(self.project)]
-        self.projects["recent"] = [self.project] + rec[:9]
+        recent = [p for p in self.projects["recent"]
+                  if os.path.normcase(p) != os.path.normcase(self.project)]
+        self.projects["recent"] = [self.project] + recent[:9]
         self.projects["last"] = self.project
         save_projects(self.projects)
         return True
 
     def effort_for(self, prompt: str) -> tuple:
-        """(уровень усилия, причина): ручной выбор или автоматический по сложности задачи."""
-        if self.effort != "auto":
-            return self.effort, "вручную"
-        return router.route_effort(prompt)
+        return (self.effort, "вручную") if self.effort != "auto" else router.route_effort(prompt)
 
     def session_id(self):
-        return self.projects["sessions"].get(self.project)
+        return None
 
     def new_session(self):
-        self.projects["sessions"].pop(self.project, None)
         self.local_history.pop(self.project, None)
+        self.projects.setdefault("sessions", {}).pop(self.project, None)
         save_projects(self.projects)
 
     def has_session(self):
         return bool(self.local_history.get(self.project))
 
     def info(self) -> dict:
-        if self.project:
-            import local_code
-            rules = local_code.project_rules(self.project)
-        else:
-            rules = []
-        return {"project": self.project, "recent": [p for p in self.projects["recent"] if os.path.isdir(p)],
-                "mode": self.mode, "modes": MODES, "model": self.model, "model_options": MODEL_OPTIONS,
-                "busy": self.busy, "effort": self.effort, "efforts": EFFORTS, "has_session": self.has_session(),
-                "has_lessons": bool(self.project) and os.path.exists(lessons_path(self.project)), "rules": rules}
+        rules = local_code.project_rules(self.project) if self.project else []
+        return {
+            "project": self.project,
+            "recent": [p for p in self.projects["recent"] if os.path.isdir(p)],
+            "mode": self.mode,
+            "modes": MODES,
+            "model": self.model,
+            "model_options": MODEL_OPTIONS,
+            "busy": self.busy,
+            "effort": self.effort,
+            "efforts": EFFORTS,
+            "has_session": self.has_session(),
+            "has_lessons": bool(self.project) and os.path.exists(lessons_path(self.project)),
+            "rules": rules,
+        }
 
-    # запуск задачи
-    def run(self, prompt: str, mcp_config: str = "") -> dict:
-        """Все профили модели работают только через локальную Ollama."""
+    def run(self, prompt: str, _mcp_config: str = "") -> dict:
+        """Выполнить задачу локально через Ollama и подключённые MCP-серверы."""
         if not self.project:
             return self._fail("Сначала выберите папку проекта.")
-        return self._run_local(prompt)
-
-    def _run_local(self, prompt: str) -> dict:
-        import local_code
-        self.busy, self.edited = True, set()
+        if self.busy:
+            return self._fail("Кодовый агент уже выполняет задачу.")
+        self.busy = True
+        self.edited = set()
         self.cancel_event = threading.Event()
         self.emit({"t": "start", "prompt": prompt, "project": self.project})
         level, why = self.effort_for(prompt)
         self.emit({"t": "effort", "level": level, "why": why})
-        t0 = time.time()
-        final = {"text": "", "ok": False, "edited": []}
+        started = time.time()
         try:
-            result = local_code.run(prompt, self.project, self.mode,
-                                    self.local_history.setdefault(self.project, []),
-                                    approve=self.approve, emit=self.emit,
-                                    cancel=self.cancel_event.is_set, effort=level, model=self.model)
+            history = self.local_history.setdefault(self.project, [])
+            result = local_code.run(
+                prompt, self.project, self.mode, history,
+                approve=self.approve, emit=self.emit, cancel=self.cancel_event.is_set,
+                effort=level, model=self.model,
+            )
             self.edited.update(result.get("edited", []))
-            final = {"text": result.get("text", ""), "ok": True, "edited": sorted(self.edited)}
+            final = {"text": result.get("text", ""), "ok": bool(result.get("ok")),
+                     "edited": sorted(self.edited)}
         except local_llm.LocalCancelled:
             final = {"text": "Остановлено.", "ok": False, "edited": sorted(self.edited)}
         except Exception as exc:
-            final = self._fail(str(exc), emit=False)
+            final = self._fail(f"{type(exc).__name__}: {exc}", emit=False)
         finally:
             self.busy = False
-        final["seconds"] = round(time.time() - t0)
+        final["seconds"] = round(time.time() - started)
         final["effort"] = level
+        final["model"] = self.model
         self.emit({"t": "result", **final})
         return final
 
     def stop(self):
         self.cancel_event.set()
-        p = self.proc
-        if p and p.poll() is None:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
 
-    def _fail(self, text: str, emit: bool = True) -> dict:
+    def _fail(self, message: str, emit: bool = True) -> dict:
         if emit:
-            self.emit({"t": "error", "text": text})
-        return {"text": text, "ok": False, "edited": []}
+            self.emit({"t": "error", "text": message})
+        return {"text": message, "ok": False, "edited": []}
