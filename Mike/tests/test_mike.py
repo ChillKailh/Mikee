@@ -3021,6 +3021,23 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(destination, "linked-dir")))
             self.assertFalse(os.path.exists(os.path.join(destination, "junction-dir")))
 
+    def test_data_copy_refuses_destination_junction_paths(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            source = os.path.join(temp, "source")
+            destination = os.path.join(temp, "destination")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(os.path.join(source, "folder"))
+            os.makedirs(os.path.join(destination, "folder"))
+            with open(os.path.join(source, "folder", "data.txt"), "w", encoding="utf-8") as f:
+                f.write("safe")
+            junction = os.path.join(destination, "folder")
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == junction, create=True):
+                self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 0)
+                self.assertEqual(paths.migrate_old_docs(destination, source, stamp + ".old"), 0)
+            self.assertFalse(os.path.exists(os.path.join(destination, "folder", "data.txt")))
+
     def test_seed_bundled_data_rejects_malformed_existing_expert_index_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
