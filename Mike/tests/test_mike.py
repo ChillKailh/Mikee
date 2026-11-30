@@ -2493,7 +2493,8 @@ class TestCodeAgentConcurrency(unittest.TestCase):
             return []
 
         try:
-            with mock.patch.object(code_agent.local_code, "project_rules", side_effect=slow_rules):
+            with mock.patch.object(code_agent.local_code, "project_rules", side_effect=slow_rules), \
+                    mock.patch.object(code_agent, "save_projects"):
                 worker = threading.Thread(target=lambda: snapshots.append(self.session.info()))
                 worker.start()
                 self.assertTrue(entered_rules.wait(2))
