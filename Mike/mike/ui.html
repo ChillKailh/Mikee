@@ -294,7 +294,7 @@ body.h-edit #hHidden { display:flex; }
         <button data-mode="default" title="Qwen 4B: повседневные запросы">Обычная</button>
         <button data-mode="deep" title="Qwen 9B: сложные задачи и глубокий анализ">Умная</button>
       </div>
-      <select class="field" id="aEffort" title="Сколько модели думать над ответом. Авто: быстрая модель — низкое, обычная — среднее, умная — высокое; «подумай как следует» / «быстро» в вопросе меняют его. Выше усилие — точнее, но дольше и дороже по лимиту.">
+      <select class="field" id="aEffort" title="Сколько модели думать над ответом. Авто: быстрая модель — низкое, обычная — среднее, умная — высокое; «подумай как следует» / «быстро» в вопросе меняют его. Выше усилие — модель может рассуждать дольше, но ответ будет медленнее.">
         <option value="auto">Усилие: авто</option><option value="low">Усилие: низкое</option>
         <option value="medium">Усилие: среднее</option><option value="high">Усилие: высокое</option>
         <option value="xhigh">Усилие: очень высокое</option><option value="max">Усилие: максимум</option>
@@ -409,7 +409,7 @@ function setInfo(d) {
   if (d.hotkey) $('fHotkey').textContent = d.hotkey;
   if (d.usage) $('fUsage').innerHTML = d.usage.split(' · ').map(part => {
     const m = part.match(/^(.*?)\s+(\d+%)$/); if (!m) return '';
-    const name = m[1] === 'сессия' ? 'Лимит: сессия' : m[1] === 'неделя' ? 'Лимит: неделя' : 'Лимит: ' + m[1];
+    const name = m[1];
     return '<div class="row">' + esc(name) + ' <b>' + m[2] + '</b></div>';
   }).join('');
   if (d.mode) document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === d.mode));
