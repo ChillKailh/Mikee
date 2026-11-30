@@ -2787,6 +2787,7 @@ class TestAgentAndDiary(unittest.TestCase):
         with mock.patch.object(agent.desktop, "foreground", return_value=terminal):
             self.assertTrue(a.needs_confirm({"action": "type", "text": "python script.py"}))
             self.assertTrue(a.needs_confirm({"action": "key", "keys": "enter"}))
+            self.assertTrue(a.needs_confirm({"action": "key", "keys": "ctrl+shift+enter"}))
         with mock.patch.object(agent.desktop, "foreground",
                                return_value={"exe": r"C:\Program Files\browser.exe", "title": "Search"}):
             self.assertFalse(a.needs_confirm({"action": "type", "text": "прогноз погоды"}))
