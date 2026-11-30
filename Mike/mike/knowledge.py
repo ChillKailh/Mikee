@@ -217,6 +217,8 @@ class Embedder:
 # ---------- база ----------
 class KB:
     def __init__(self, path: str = DB_FILE, embed=None, dim: int = DIM):
+        if isinstance(dim, bool) or not isinstance(dim, int) or dim < 1 or dim > 4096:
+            raise ValueError("Размер эмбеддинга должен быть целым числом от 1 до 4096.")
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         import sqlite_vec
         self.embed = embed or Embedder()
@@ -224,20 +226,29 @@ class KB:
         self.lock = threading.RLock()
         self._closed = False
         self.db = sqlite3.connect(path, check_same_thread=False)
-        self.db.enable_load_extension(True)
-        sqlite_vec.load(self.db)
-        self.db.enable_load_extension(False)
-        self.db.executescript(f"""
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS docs(source TEXT, ref TEXT, hash TEXT, title TEXT, ts REAL,
-                                            PRIMARY KEY(source, ref));
-            CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, source TEXT, ref TEXT, chunk INTEGER,
-                                             text TEXT, title TEXT, ts REAL);
-            CREATE INDEX IF NOT EXISTS items_doc ON items(source, ref);
-            CREATE VIRTUAL TABLE IF NOT EXISTS vec USING vec0(embedding float[{dim}]);
-            CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
-        """)
-        self.db.commit()
+        try:
+            self.db.enable_load_extension(True)
+            try:
+                sqlite_vec.load(self.db)
+            finally:
+                self.db.enable_load_extension(False)
+            self.db.executescript(f"""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS docs(source TEXT, ref TEXT, hash TEXT, title TEXT, ts REAL,
+                                                PRIMARY KEY(source, ref));
+                CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, source TEXT, ref TEXT, chunk INTEGER,
+                                                 text TEXT, title TEXT, ts REAL);
+                CREATE INDEX IF NOT EXISTS items_doc ON items(source, ref);
+                CREATE VIRTUAL TABLE IF NOT EXISTS vec USING vec0(embedding float[{dim}]);
+                CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+            """)
+            self.db.commit()
+        except Exception:
+            self.db.close()
+            closer = getattr(self.embed, "close", None)
+            if callable(closer):
+                closer()
+            raise
 
     def close(self):
         """Закрыть SQLite и связанные с ним фоновые ресурсы один раз."""
