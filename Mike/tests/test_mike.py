@@ -2325,6 +2325,91 @@ class TestPlugins(unittest.TestCase):
         self.assertIsNone(plugins.match("брось кубик", exclude=("кубик",)))
 
 
+class TestCodeAgentConcurrency(unittest.TestCase):
+    def setUp(self):
+        import code_agent
+
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+        with mock.patch.object(code_agent, "load_projects",
+                               return_value={"recent": [], "last": "", "sessions": {}}):
+            self.session = code_agent.CodeSession(emit=lambda _event: None)
+        self.session.project = self.project
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_reservation_is_atomic_and_blocks_project_or_session_changes(self):
+        other = tempfile.TemporaryDirectory()
+        try:
+            token = self.session.reserve_run()
+            self.assertIsNotNone(token)
+            self.assertTrue(self.session.busy)
+            self.assertIsNone(self.session.reserve_run())
+            self.assertFalse(self.session.set_project(other.name))
+            self.assertFalse(self.session.new_session())
+
+            cancel_event = self.session.cancel_event
+            self.session.stop()
+            self.assertIs(self.session.cancel_event, cancel_event)
+            self.assertTrue(cancel_event.is_set())
+
+            self.assertTrue(self.session.cancel_reservation(token))
+            self.assertFalse(self.session.busy)
+        finally:
+            other.cleanup()
+
+    def test_second_run_is_rejected_while_first_is_running(self):
+        import threading
+        import code_agent
+
+        started = threading.Event()
+        finish = threading.Event()
+        calls = []
+        cancel_callbacks = []
+
+        def blocking_run(prompt, project, mode, history, **kwargs):
+            calls.append(prompt)
+            cancel_callbacks.append(kwargs["cancel"])
+            started.set()
+            finish.wait(2)
+            return {"text": "Завершено.", "ok": True, "edited": []}
+
+        results = []
+        with mock.patch.object(code_agent.local_code, "run", side_effect=blocking_run) as execute:
+            worker = threading.Thread(target=lambda: results.append(self.session.run("первая задача")))
+            worker.start()
+            self.assertTrue(started.wait(2))
+            second = self.session.run("повторная задача")
+            self.assertFalse(second["ok"])
+            self.assertIn("уже выполняет", second["text"])
+            self.session.stop()
+            self.assertTrue(cancel_callbacks[0]())
+            finish.set()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+
+        self.assertEqual(calls, ["первая задача"])
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["ok"])
+        self.assertFalse(self.session.busy)
+
+    def test_reserved_run_keeps_slot_until_background_owner_releases_it(self):
+        import code_agent
+
+        token = self.session.reserve_run()
+        self.assertIsNotNone(token)
+        with mock.patch.object(code_agent.local_code, "run",
+                               return_value={"text": "Готово.", "ok": True, "edited": []}):
+            result = self.session.run("задача", _reservation=token)
+        self.assertTrue(result["ok"])
+        self.assertTrue(self.session.busy)
+        self.assertFalse(self.session.reserve_run())
+        self.assertTrue(self.session.release_reservation(token))
+        self.assertFalse(self.session.busy)
+
+
 class TestLocalCommandValidation(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
