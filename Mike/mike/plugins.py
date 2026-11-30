@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS_DIR = getattr(config, "PLUGINS_DIR", os.path.join(HERE, "plugins"))
 MATCH_THRESHOLD = 0.88
 
-_plugins = None   # {имя: {"triggers": [...], "run": callable | None, "ps1": путь | None}}
+_plugins = None   # {имя: {"triggers": [...], "ps1": путь | None, "path": путь | None}}
 _errors = []
 
 
