@@ -1676,6 +1676,13 @@ class TestSkills(unittest.TestCase):
         self.assertEqual(skills.run(spec, speak=lambda t: None, ask=lambda p: "", show=lambda t: None), "Готово")
         self.assertTrue(skills.delete("Рабочий режим"))
 
+    def test_save_rejects_skill_file_larger_than_load_limit(self):
+        spec = {"name": "Large", "triggers": ["large"],
+                "steps": [{"type": "powershell", "script": "x" * 10000} for _ in range(11)]}
+        self.assertTrue(skills.validate(spec)[0])
+        with self.assertRaises(ValueError):
+            skills.save(spec)
+
     def test_save_rejects_invalid_skill_and_linked_target(self):
         invalid = {"name": "Bad", "triggers": [], "steps": []}
         with self.assertRaises(ValueError):
