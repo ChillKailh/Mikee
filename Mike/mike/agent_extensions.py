@@ -47,18 +47,19 @@ def _frontmatter(text):
 
 def _scan(root, scope):
     found = []
-    if not root or not os.path.isdir(root) or os.path.islink(root):
+    if not root or not os.path.isdir(root) or _is_link_or_junction(root):
         return found
     for current, dirs, files in os.walk(root, followlinks=False):
         depth = os.path.relpath(current, root).count(os.sep)
-        dirs[:] = [d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(current, d))]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and
+                    not _is_link_or_junction(os.path.join(current, d))]
         if depth >= 3:
             dirs[:] = []
         if "SKILL.md" not in files:
             continue
         path = os.path.join(current, "SKILL.md")
         try:
-            if os.path.islink(path) or os.path.getsize(path) > MAX_SKILL_BYTES:
+            if _is_link_or_junction(path) or os.path.getsize(path) > MAX_SKILL_BYTES:
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
                 text = f.read(MAX_SKILL_BYTES + 1)
@@ -86,7 +87,7 @@ def _project_skill_dir(project):
     project_root = os.path.abspath(project)
     brain_dir = os.path.join(project_root, ".mike-ai")
     skill_dir = os.path.join(brain_dir, "skills")
-    if any(os.path.islink(path) for path in (project_root, brain_dir, skill_dir)):
+    if any(_is_link_or_junction(path) for path in (project_root, brain_dir, skill_dir)):
         return ""
     return skill_dir
 
@@ -155,7 +156,7 @@ def render_project_skill(slug, name, description, body, triggers=None):
 
 def save_project_skill(project, slug, name, description, body, triggers=None):
     """Создать или обновить проектный SKILL.md; вызывающий агент обязан получить одобрение."""
-    if not project or os.path.islink(project):
+    if not project or _is_link_or_junction(project):
         raise ValueError("Нельзя записывать skill в пустой проект или символьную ссылку.")
     slug = str(slug or "").strip()
     text = render_project_skill(slug, name, description, body, triggers)
@@ -164,12 +165,12 @@ def save_project_skill(project, slug, name, description, body, triggers=None):
     target = os.path.join(target_dir, "SKILL.md")
     if os.path.commonpath([root, os.path.abspath(target)]) != root:
         raise ValueError("Путь skill выходит за пределы проекта.")
-    if os.path.lexists(target) and os.path.islink(target):
+    if os.path.lexists(target) and _is_link_or_junction(target):
         raise ValueError("Файл SKILL.md не должен быть символьной ссылкой.")
     current = root
     for part in (".mike-ai", "skills", slug):
         current = os.path.join(current, part)
-        if os.path.lexists(current) and os.path.islink(current):
+        if os.path.lexists(current) and _is_link_or_junction(current):
             raise ValueError("Папка skill не должна быть символьной ссылкой.")
     os.makedirs(target_dir, exist_ok=True)
     tmp = ""
