@@ -27,6 +27,46 @@ import apps  # noqa: E402
 import macros  # noqa: E402
 import plugins  # noqa: E402
 import telegram_bot  # noqa: E402
+import background_tasks  # noqa: E402
+
+
+class TestBackgroundTaskRegistry(unittest.TestCase):
+    def test_wait_tracks_task_until_worker_exits(self):
+        import threading
+        registry = background_tasks.TaskRegistry()
+        entered, release = threading.Event(), threading.Event()
+        def work():
+            entered.set()
+            release.wait(2)
+        self.assertTrue(registry.start(work, name="test-task"))
+        self.assertTrue(entered.wait(1))
+        self.assertEqual(registry.active_names, ("test-task",))
+        self.assertFalse(registry.wait(timeout=0.01))
+        release.set()
+        self.assertTrue(registry.wait(timeout=1))
+        self.assertEqual(registry.active_names, ())
+
+    def test_worker_cannot_claim_its_own_shutdown_complete(self):
+        registry = background_tasks.TaskRegistry()
+        result = []
+        started = threading.Event()
+        def work():
+            started.set()
+            result.append(registry.wait(timeout=0.1))
+        self.assertTrue(registry.start(work, name="self-wait"))
+        self.assertTrue(started.wait(1))
+        self.assertTrue(registry.wait(timeout=1))
+        self.assertEqual(result, [False])
+
+    def test_failed_thread_start_does_not_leave_stale_registration(self):
+        registry = background_tasks.TaskRegistry()
+        class BrokenThread:
+            def __init__(self, *args, **kwargs): pass
+            def start(self): raise RuntimeError("start failed")
+        with mock.patch.object(background_tasks.threading, "Thread", BrokenThread):
+            with self.assertRaises(RuntimeError):
+                registry.start(lambda: None)
+        self.assertEqual(registry.active_names, ())
 
 
 class TestTelegramWorkerQueues(unittest.TestCase):
