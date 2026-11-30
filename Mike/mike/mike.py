@@ -87,6 +87,7 @@ import agent_extensions
 import mcp_connectors
 import commands_help
 import features
+import learning
 import router
 import stt
 import tray
@@ -350,7 +351,7 @@ def cancel_thinking() -> bool:
 def ask_vision(question: str, text_mode: bool = False) -> str:
     """«Что у меня на экране?» — передать снимок выбранной модели и сразу удалить его."""
     path = features.screenshot()
-    system = (config.TEXT_PROMPT if text_mode else config.SYSTEM_PROMPT) + features.memory_prompt()
+    system = (config.TEXT_PROMPT if text_mode else config.SYSTEM_PROMPT) + features.memory_prompt() + learning.context()
     if state.get("critic"):
         system += config.CRITIC_PROMPT
     prompt = (f"Это снимок экрана пользователя прямо сейчас. "
@@ -607,7 +608,7 @@ def ask_task(prompt: str) -> str:
     """Задача для ИИ из сценария (регулярные сводки): отдельный запрос, не трогает ваш разговор;
     веб-поиск — только если задача про свежие данные. Модель и усилие — config.TASK_MODEL / TASK_EFFORT."""
     tools = "WebSearch,WebFetch" if needs_web(prompt) or re.search(TASK_WEB, prompt.lower()) else ""
-    system = config.TASK_PROMPT + features.memory_prompt()
+    system = (config.TASK_PROMPT) + features.memory_prompt() + learning.context()
     try:
         return local_oneshot(prompt, system, config.MODELS.get(config.TASK_MODEL, config.TASK_MODEL), tools=tools,
                               effort=config.TASK_EFFORT, status=False, timeout=config.OLLAMA_TIMEOUT * 3,
@@ -1001,6 +1002,37 @@ def system_extra_command(t: str):
     return None
 
 
+def learning_command(t: str, original: str):
+    """Явный feedback-loop: предложить урок, показать, одобрить/отклонить/удалить."""
+    match = re.match(r"^(?:запомни урок|научись на ошибке|добавь урок)\s*[:\-]?\s*(.+)$", t)
+    if match:
+        lesson = text_after(original, r"(?:запомни урок|научись на ошибке|добавь урок)") or match.group(1)
+        try:
+            item = learning.propose(lesson)
+        except ValueError as exc:
+            return str(exc)
+        if item is None:
+            return "Такой урок уже есть в предложениях или одобренной памяти."
+        return (f"Предложение {item['id']} сохранено, но пока не влияет на мои ответы. "
+                f"Чтобы активировать, скажите «прими урок {item['id']}»; чтобы отклонить — «отклони урок {item['id']}».")
+    if re.fullmatch(r"(?:покажи|список|посмотри) уроки|уроки самообучения|мои уроки", t):
+        report = learning.review_text()
+        ui.add("mike", report, "без ИИ", "журнал самообучения")
+        state["skip_ui"] = True
+        return report
+    match = re.match(r"^(?:прими|одобри) урок (l-[a-f0-9]{6})$", t)
+    if match:
+        item = learning.accept(match.group(1).upper())
+        return f"Урок одобрен и будет учитываться в ответах: {item['text']}" if item else "Не нашёл предложение с таким ID."
+    match = re.match(r"^(?:отклони|отвергни) урок (l-[a-f0-9]{6})$", t)
+    if match:
+        return "Предложение отклонено." if learning.reject(match.group(1).upper()) else "Не нашёл предложение с таким ID."
+    match = re.match(r"^(?:удали|забудь) урок (l-[a-f0-9]{6})$", t)
+    if match:
+        return "Урок удалён из активного контекста." if learning.remove(match.group(1).upper()) else "Не нашёл одобренный урок с таким ID."
+    return None
+
+
 def try_local_command(text: str):
     """Возвращает ответ Mike, если команда выполнена локально, иначе None."""
     t = norm(text)
@@ -1024,6 +1056,11 @@ def try_local_command(text: str):
     reply = tg_command(t, text)
     if reply is None:
         reply = recurring_command(t, text)
+    if reply is not None:
+        return reply
+
+    # --- журнал самообучения: уроки активируются только после явного одобрения ---
+    reply = learning_command(t, text)
     if reply is not None:
         return reply
 
