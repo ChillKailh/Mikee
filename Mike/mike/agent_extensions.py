@@ -153,6 +153,8 @@ def save_project_skill(project, slug, name, description, body, triggers=None):
     target = os.path.join(target_dir, "SKILL.md")
     if os.path.commonpath([root, os.path.abspath(target)]) != root:
         raise ValueError("Путь skill выходит за пределы проекта.")
+    if os.path.lexists(target) and os.path.islink(target):
+        raise ValueError("Файл SKILL.md не должен быть символьной ссылкой.")
     current = root
     for part in (".mike-ai", "skills", slug):
         current = os.path.join(current, part)
