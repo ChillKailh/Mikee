@@ -1374,6 +1374,8 @@ class TestLocalCodeSafety(unittest.TestCase):
                 'NORMAL = "ok"\nAWS_SECRET_ACCESS_KEY = "do-not-share"\n'
                 'GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz123456"\n'
                 'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\n'
+                '{"client_secret": "generic-secret-value"}\n'
+                'DATABASE_URL = "postgres://service:db-password@db.example.test/app"\n'
                 '-----BEGIN OPENSSH PRIVATE KEY-----\n'
                 'U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==\n'
                 '-----END OPENSSH PRIVATE KEY-----\n'
@@ -1381,6 +1383,8 @@ class TestLocalCodeSafety(unittest.TestCase):
         text = local_code.read_file(self.project, "settings_example.py")
         self.assertIn('NORMAL = "ok"', text)
         self.assertNotIn("do-not-share", text)
+        self.assertNotIn("generic-secret-value", text)
+        self.assertNotIn("db-password", text)
         self.assertIn("[строка скрыта: возможный секрет]", text)
         self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", text)
         self.assertIn("[строка скрыта: приватный ключ]", text)
