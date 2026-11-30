@@ -1241,6 +1241,19 @@ class TestPrivacyAndFolders(unittest.TestCase):
 
 
 class TestExpertsUndo(unittest.TestCase):
+    def test_seed_writes_self_generated_profile(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("Python", 7)
+        count = experts.seed(exp, {"profile": "Фокус на официальной документации и проверяемых примерах.",
+                                   "keywords": ["python", "питон"],
+                                   "points": [{"text": "Пример знания", "source": "https://python.org", "date": ""}]})
+        loaded = experts.find("python")
+        self.assertEqual(count, 1)
+        self.assertIn("официальной документации", loaded["profile"])
+        with open(experts.profile_path(loaded), encoding="utf-8") as f:
+            self.assertIn("проверяемых примерах", f.read())
+
     def test_apply_backup_dedup_undo(self):
         import experts
         experts.ROOT = tempfile.mkdtemp()
