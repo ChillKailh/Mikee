@@ -546,12 +546,12 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                     approval_denied = True
                     raise ProjectPathError("В режиме «только план» команды запрещены.")
                 if not approve:
-                    command_declined = True
+                    approval_denied = True
                     raise ProjectPathError("Нет окна Mike для подтверждения команды.")
                 approval_tool, approval_input = _approval_input(project, name, args)
                 decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
                 if not decision.get("allow"):
-                    command_declined = True
+                    approval_denied = True
                     raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
             if name in ("write_file", "edit_file", "remember_project", "write_skill"):
                 if not writable:
