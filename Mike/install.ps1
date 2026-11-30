@@ -74,6 +74,7 @@ python -c "import sys; sys.path.insert(0, r'$app'); import settings; settings.sa
 Write-Host "Автозапуск включён (отключается в настройках Mike)."
 
 Write-Host ""
-Write-Host "Готово! Mike использует только локальные модели Ollama." -ForegroundColor Green
+Write-Host "Готово! Основной ИИ Mike работает через локальные модели Ollama." -ForegroundColor Green
+Write-Host "Веб-поиск, Fish Audio и подключённые MCP могут использовать внешние сервисы." -ForegroundColor Yellow
 Write-Host "Голос Fish Audio: ключ API в mike\fish_api_key.txt; без него работает офлайн-голос Piper." -ForegroundColor Green
 Write-Host "Запуск: ярлык «Mike». Веб-поиск и подключение MCP описаны в README.md." -ForegroundColor Green
