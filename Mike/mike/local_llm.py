@@ -65,6 +65,28 @@ def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model
     return str((response.get("message") or {}).get("content") or "").strip()
 
 
+def _valid_tool_calls(value) -> list:
+    """Проверить структуру tool_calls до передачи MCP-диспетчеру."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 64:
+        raise LocalModelError("Ollama вернула некорректный список вызовов инструментов.")
+    for call in value:
+        if not isinstance(call, dict):
+            raise LocalModelError("Ollama вернула некорректный вызов инструмента.")
+        function = call.get("function")
+        if not isinstance(function, dict):
+            raise LocalModelError("Ollama вернула вызов инструмента без function.")
+        name = function.get("name")
+        arguments = function.get("arguments", {})
+        if (not isinstance(name, str) or not name or len(name) > 200
+                or not isinstance(arguments, (str, dict))):
+            raise LocalModelError("Ollama вернула некорректное имя или аргументы инструмента.")
+        if isinstance(arguments, str) and len(arguments) > 100_000:
+            raise LocalModelError("Аргументы инструмента превышают допустимый размер.")
+    return value
+
+
 def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
     """Единственный активный локальный запрос: очередь и сеть используют общий тайм-аут."""
     raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
@@ -134,6 +156,17 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
                     raise LocalModelError("Ollama вернула ответ не в формате JSON-объекта.")
                 if result.get("error"):
                     raise LocalModelError(str(result["error"]))
+                message = result.get("message")
+                if not isinstance(message, dict):
+                    raise LocalModelError("Ollama вернула ответ без корректного объекта message.")
+                content = message.get("content", "")
+                if content is not None and not isinstance(content, str):
+                    raise LocalModelError("Ollama вернула содержимое message в неверном формате.")
+                message = dict(message)
+                message["content"] = content or ""
+                if "tool_calls" in message:
+                    message["tool_calls"] = _valid_tool_calls(message["tool_calls"])
+                result["message"] = message
                 return result
             content, tool_calls, final = [], [], {}
             received_bytes = 0
@@ -164,10 +197,7 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
                     content.append(piece)
                     on_text(piece)
                 if message.get("tool_calls"):
-                    calls = message["tool_calls"]
-                    if not isinstance(calls, list):
-                        raise LocalModelError("Ollama прислала список инструментов в неверном формате.")
-                    tool_calls = calls
+                    tool_calls = _valid_tool_calls(message["tool_calls"])
                 if chunk.get("done"):
                     final = chunk
             if cancel and cancel():
