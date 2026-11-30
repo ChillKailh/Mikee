@@ -3092,6 +3092,29 @@ class TestPrivacyAndFolders(unittest.TestCase):
                 self.assertEqual(paths.migrate_old_docs(destination, source, stamp + ".old"), 0)
             self.assertFalse(os.path.exists(os.path.join(destination, "folder", "data.txt")))
 
+    def test_seed_experts_merge_skips_junction_parent(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            source = os.path.join(temp, "source")
+            destination = os.path.join(temp, "destination")
+            stamp = os.path.join(temp, "stamp.txt")
+            source_experts = os.path.join(source, "Эксперты")
+            destination_experts = os.path.join(destination, "Эксперты")
+            os.makedirs(source_experts)
+            os.makedirs(destination_experts)
+            bundled = [{"id": "bundled", "slug": "bundled", "topic": "topic"}]
+            current = [{"id": "personal", "slug": "personal", "topic": "topic"}]
+            with open(os.path.join(source_experts, "experts.json"), "w", encoding="utf-8") as f:
+                json.dump(bundled, f)
+            target = os.path.join(destination_experts, "experts.json")
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump(current, f)
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == destination_experts, create=True):
+                paths.seed_bundled_data(destination, source, stamp)
+            with open(target, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), current)
+
     def test_seed_bundled_data_rejects_malformed_existing_expert_index_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
