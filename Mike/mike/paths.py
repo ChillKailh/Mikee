@@ -104,7 +104,7 @@ def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> i
         with open(stamp, encoding="utf-8") as f:
             if _same(f.readline().strip(), new):
                 return 0                      # в эту папку уже копировали
-    except OSError:
+    except (OSError, UnicodeError):
         pass
     copied = 0
     for root, dirs, files in os.walk(old, followlinks=False):
