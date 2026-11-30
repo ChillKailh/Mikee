@@ -1,6 +1,7 @@
 """Тонкий клиент к локальному API Ollama. Запросы уходят только на localhost."""
 import base64
 import json
+import math
 import os
 import threading
 import time
@@ -20,6 +21,8 @@ class LocalCancelled(Exception):
 
 _MODEL_GATE = threading.Lock()
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_REQUEST_TIMEOUT = 3600.0
 
 
 def vision_messages(prompt, system, image_path):
@@ -63,27 +66,49 @@ def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model
 
 
 def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
-    """Единственный активный локальный запрос: очередь защищает VRAM и память Ollama."""
-    deadline = time.monotonic() + max(float(timeout or config.OLLAMA_TIMEOUT), 0.1)
+    """Единственный активный локальный запрос: очередь и сеть используют общий тайм-аут."""
+    raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
+    try:
+        request_timeout = float(raw_timeout)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise LocalModelError("Некорректный тайм-аут запроса к Ollama.") from exc
+    if not math.isfinite(request_timeout) or request_timeout <= 0:
+        raise LocalModelError("Тайм-аут запроса к Ollama должен быть положительным числом.")
+    request_timeout = min(request_timeout, MAX_REQUEST_TIMEOUT)
+    deadline = time.monotonic() + request_timeout
     while True:
         if cancel and cancel():
             raise LocalCancelled()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise LocalModelError("Локальная модель занята другим запросом. Попробуйте ещё раз.")
+            raise LocalModelError("Истекло время ожидания локальной модели.")
         if _MODEL_GATE.acquire(timeout=min(0.1, remaining)):
             break
     try:
+        if cancel and cancel():
+            raise LocalCancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise LocalModelError("Истекло время ожидания локальной модели.")
         return _chat_unlocked(messages, tools=tools, options=options, on_text=on_text,
-                              cancel=cancel, timeout=timeout, model=model, think=think)
+                              cancel=cancel, timeout=remaining, model=model, think=think)
     finally:
         _MODEL_GATE.release()
 
 
 def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
-    """Вызвать /api/chat; потоковый текст передаётся в on_text, tool calls возвращаются целиком."""
+    """Вызвать /api/chat с ограничением времени и размера ответа."""
     model = model or config.OLLAMA_MODEL
-    data = {"model": model, "messages": messages, "stream": on_text is not None, "keep_alive": getattr(config, "OLLAMA_KEEP_ALIVE", "5m"),
+    raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
+    try:
+        request_timeout = float(raw_timeout)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise LocalModelError("Некорректный тайм-аут запроса к Ollama.") from exc
+    if not math.isfinite(request_timeout) or request_timeout <= 0:
+        raise LocalModelError("Тайм-аут запроса к Ollama должен быть положительным числом.")
+    request_timeout = min(request_timeout, MAX_REQUEST_TIMEOUT)
+    data = {"model": model, "messages": messages, "stream": on_text is not None,
+            "keep_alive": getattr(config, "OLLAMA_KEEP_ALIVE", "5m"),
             "think": bool(think), "options": options or {}}
     if tools:
         data["tools"] = tools
@@ -92,14 +117,30 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
         data=json.dumps(data, ensure_ascii=False).encode("utf-8"),
         headers={"Content-Type": "application/json"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout or config.OLLAMA_TIMEOUT) as response:
+        with urllib.request.urlopen(req, timeout=request_timeout) as response:
+            length = response.headers.get("Content-Length")
+            if length:
+                try:
+                    if int(length) > MAX_RESPONSE_BYTES:
+                        raise LocalModelError("Ответ Ollama превышает допустимый размер.")
+                except ValueError as exc:
+                    raise LocalModelError("Ollama вернула некорректный Content-Length.") from exc
             if on_text is None:
-                result = json.loads(response.read().decode("utf-8"))
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise LocalModelError("Ответ Ollama превышает допустимый размер.")
+                result = json.loads(raw.decode("utf-8"))
+                if not isinstance(result, dict):
+                    raise LocalModelError("Ollama вернула ответ не в формате JSON-объекта.")
                 if result.get("error"):
                     raise LocalModelError(str(result["error"]))
                 return result
             content, tool_calls, final = [], [], {}
+            received_bytes = 0
             for raw in response:
+                received_bytes += len(raw)
+                if received_bytes > MAX_RESPONSE_BYTES:
+                    raise LocalModelError("Потоковый ответ Ollama превышает допустимый размер.")
                 if cancel and cancel():
                     raise LocalCancelled()
                 line = raw.decode("utf-8", "replace").strip()
@@ -107,22 +148,34 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
                     continue
                 try:
                     chunk = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+                except json.JSONDecodeError as exc:
+                    raise LocalModelError("Ollama прислала некорректный фрагмент потокового ответа.") from exc
+                if not isinstance(chunk, dict):
+                    raise LocalModelError("Ollama прислала фрагмент не в формате JSON-объекта.")
                 if chunk.get("error"):
                     raise LocalModelError(str(chunk["error"]))
                 message = chunk.get("message") or {}
+                if not isinstance(message, dict):
+                    raise LocalModelError("Ollama прислала некорректное поле message.")
                 piece = message.get("content") or ""
+                if not isinstance(piece, str):
+                    raise LocalModelError("Ollama прислала текст ответа в неверном формате.")
                 if piece:
                     content.append(piece)
                     on_text(piece)
                 if message.get("tool_calls"):
-                    tool_calls = message["tool_calls"]
+                    calls = message["tool_calls"]
+                    if not isinstance(calls, list):
+                        raise LocalModelError("Ollama прислала список инструментов в неверном формате.")
+                    tool_calls = calls
                 if chunk.get("done"):
                     final = chunk
             if cancel and cancel():
                 raise LocalCancelled()
-            message = dict(final.get("message") or {})
+            final_message = final.get("message") or {}
+            if not isinstance(final_message, dict):
+                raise LocalModelError("Ollama завершила запрос некорректным сообщением.")
+            message = dict(final_message)
             message["role"] = "assistant"
             message["content"] = "".join(content)
             if tool_calls:
@@ -130,6 +183,8 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
             final["message"] = message
             return final
     except LocalCancelled:
+        raise
+    except LocalModelError:
         raise
     except urllib.error.HTTPError as exc:
         detail = exc.read(800).decode("utf-8", "replace") if exc.fp else ""
@@ -141,5 +196,5 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
         raise LocalModelError(
             f"Нет соединения с Ollama по адресу {config.OLLAMA_URL} ({reason}). Запустите Ollama и повторите."
         ) from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise LocalModelError("Ollama вернула ответ в неизвестном формате.") from exc
