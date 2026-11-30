@@ -96,6 +96,10 @@ def knowledge_path(exp: dict) -> str:
     return os.path.join(folder(exp), "знания.md")
 
 
+def profile_path(exp: dict) -> str:
+    return os.path.join(folder(exp), "профиль.md")
+
+
 def find(name: str, items: list = None):
     """Эксперт по названию темы (допускаем окончания: «питону» → «Python» не найдём, но «python» → «Python»)."""
     items = load() if items is None else items
@@ -215,6 +219,8 @@ def seed(exp: dict, data: dict) -> int:
     points = [_point(p.get("text", ""), p.get("source", ""), p.get("date", ""))
               for p in data.get("points", []) if str(p.get("text", "")).strip()][:25]
     exp["profile"] = str(data.get("profile", "")).strip()[:1800]
+    with open(profile_path(exp), "w", encoding="utf-8") as f:
+        f.write("# Профиль эксперта: " + exp["topic"] + "\n\n" + exp["profile"] + "\n")
     exp["keywords"] = [str(k).strip().lower() for k in data.get("keywords", []) if str(k).strip()][:15]
     write_knowledge(exp, points)
     update(exp)
