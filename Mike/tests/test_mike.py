@@ -2724,6 +2724,36 @@ class TestPendingConfirmation(unittest.TestCase):
             core.state["pending"] = previous
 
 
+class TestSelfBuildEnvironment(unittest.TestCase):
+    def test_sandbox_environment_removes_secret_variables_and_keeps_system_paths(self):
+        import selfbuild
+        source = {
+            "PATH": "/usr/bin",
+            "SYSTEMROOT": "C:/Windows",
+            "USERPROFILE": "C:/Users/Test",
+            "OLLAMA_HOST": "http://127.0.0.1:11434",
+            "GITHUB_TOKEN": "ghp_example_secret",
+            "AWS_ACCESS_KEY_ID": "AKIAEXAMPLE",
+            "AZURE_CLIENT_SECRET": "example-secret",
+            "DATABASE_URL": "postgres://user:password@localhost/db",
+            "TELEGRAM_BOT_TOKEN": "bot-secret",
+            "SSH_AUTH_SOCK": "/tmp/ssh-agent.sock",
+            "GOOGLE_APPLICATION_CREDENTIALS": "C:/private/service.json",
+            "NORMAL_SETTING": "safe",
+        }
+        safe = selfbuild._sandbox_environment(source)
+        self.assertEqual(safe["PATH"], "/usr/bin")
+        self.assertEqual(safe["SYSTEMROOT"], "C:/Windows")
+        self.assertEqual(safe["USERPROFILE"], "C:/Users/Test")
+        self.assertEqual(safe["OLLAMA_HOST"], "http://127.0.0.1:11434")
+        self.assertEqual(safe["NORMAL_SETTING"], "safe")
+        for secret_name in (
+            "GITHUB_TOKEN", "AWS_ACCESS_KEY_ID", "AZURE_CLIENT_SECRET", "DATABASE_URL",
+            "TELEGRAM_BOT_TOKEN", "SSH_AUTH_SOCK", "GOOGLE_APPLICATION_CREDENTIALS",
+        ):
+            self.assertNotIn(secret_name, safe)
+
+
 class TestDesktopWindowSafety(unittest.TestCase):
     def test_close_windows_only_closes_matching_window_snapshots(self):
         import desktop
