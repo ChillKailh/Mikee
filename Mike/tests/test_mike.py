@@ -1370,7 +1370,7 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_single_line_private_key_does_not_hide_following_content(self):
         cleaned = local_code._redact_sensitive_lines(
-            "-----BEGIN PRIVATE KEY----- inline -----END PRIVATE KEY-----\\nNORMAL = 1"
+            "-----BEGIN PRIVATE KEY----- inline -----END PRIVATE KEY-----\nNORMAL = 1"
         )
         self.assertIn("NORMAL = 1", cleaned)
         self.assertNotIn("inline", cleaned)
