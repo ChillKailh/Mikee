@@ -102,6 +102,18 @@ class TestAgentExtensions(unittest.TestCase):
         self.assertIn("write_skill", {tool["function"]["name"] for tool in tools})
         with self.assertRaises(ValueError):
             agent_extensions.save_project_skill(self.project, "../escape", "Bad", "Bad", "bad body")
+        link_dir = os.path.join(self.project, ".mike-ai", "skills", "linked")
+        os.makedirs(link_dir)
+        link_file = os.path.join(link_dir, "SKILL.md")
+        outside = os.path.join(self.project, "outside.md")
+        with open(outside, "w", encoding="utf-8") as f:
+            f.write("not to replace")
+        try:
+            os.symlink(outside, link_file)
+        except (OSError, NotImplementedError):
+            return  # создание символьных ссылок может быть запрещено настройками Windows
+        with self.assertRaises(ValueError):
+            agent_extensions.save_project_skill(self.project, "linked", "Link", "Link", "Body")
 
     def test_skill_is_loaded_only_for_its_trigger_and_listed_for_code_agent(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "local")}):
