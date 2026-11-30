@@ -2184,6 +2184,31 @@ class TestSettings(unittest.TestCase):
         finally:
             config.WAKE_ENABLED = old
 
+    def test_apply_skips_invalid_persisted_choice(self):
+        old_file, old_engine = settings.SETTINGS_FILE, config.TTS_ENGINE
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
+        try:
+            with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump({"TTS_ENGINE": "invalid-engine", "WAKE_ENABLED": "false"}, f)
+            settings.apply()
+            self.assertEqual(config.TTS_ENGINE, old_engine)
+            self.assertFalse(config.WAKE_ENABLED)
+        finally:
+            settings.SETTINGS_FILE, config.TTS_ENGINE = old_file, old_engine
+
+    def test_atomic_settings_write_keeps_previous_file_on_failure(self):
+        old_file = settings.SETTINGS_FILE
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
+        try:
+            settings._atomic_save({"stable": "old"})
+            with mock.patch.object(settings.json, "dump", side_effect=OSError("disk error")):
+                with self.assertRaises(OSError):
+                    settings._atomic_save({"stable": "new"})
+            with open(settings.SETTINGS_FILE, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"stable": "old"})
+        finally:
+            settings.SETTINGS_FILE = old_file
+
     def test_current_lists_fields(self):
         keys = [f["key"] for f in settings.current()]
         for k in ("WAKE_ENABLED", "MIC_DEVICE", "STT_ENGINE", "AUTOSTART"):
