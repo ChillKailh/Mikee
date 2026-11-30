@@ -130,13 +130,15 @@ class Agent:
             if not self.running:
                 self.cancel_event.clear()
                 self.running = True
-        desktop.dpi_aware_thread()
         history, fails = [], 0
         try:
+            desktop.dpi_aware_thread()
             for i in range(1, max_steps + 1):
                 if self.cancelled:
                     return "Остановлено по вашей команде."
                 w, h, scale = self._shot()
+                if self.cancelled:
+                    return "Остановлено по вашей команде."
                 prompt = (f"Задача пользователя: {goal}\nШаг {i} из {max_steps}. Сделано:\n"
                           + ("\n".join(history[-8:]) or "— пока ничего")
                           + f"\n\nПрикладываю текущий снимок экрана {w}×{h} пикселей. Верни JSON следующего шага.")
