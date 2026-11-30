@@ -114,7 +114,7 @@ def run(name: str, text: str = "") -> str:
             return out[0][:300] if out else "Готово."
         # Python-плагин запускается в отдельном процессе: таймаут завершает worker,
         # а не оставляет зависший поток внутри Mike.
-        payload = json.dumps({"path": p["path"], "text": text}, ensure_ascii=False)
+        payload = json.dumps({"path": p["path"], "root": os.path.realpath(PLUGINS_DIR), "text": text}, ensure_ascii=False)
         try:
             proc = subprocess.run(
                 [sys.executable, os.path.join(HERE, "plugin_runner.py")],
