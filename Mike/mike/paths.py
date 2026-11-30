@@ -20,6 +20,14 @@ BUNDLED_DATA_DIR = os.path.join(REPOSITORY_ROOT, "Mike данные")
 OLD_DOCS_MIKE = os.path.join(HOME, "Documents", "Mike")   # где Mike хранил файлы раньше
 
 
+def _is_link_or_junction(path: str) -> bool:
+    """Не проходить через symlink и Windows junction при переносе пользовательских данных."""
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
 def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
@@ -64,13 +72,15 @@ def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> i
     except OSError:
         pass
     copied = 0
-    for root, _dirs, files in os.walk(old):
+    for root, dirs, files in os.walk(old, followlinks=False):
+        dirs[:] = [name for name in dirs if not _is_link_or_junction(os.path.join(root, name))]
         dst_root = os.path.join(new, os.path.relpath(root, old))
         os.makedirs(dst_root, exist_ok=True)
         for f in files:
             dst = os.path.join(dst_root, f)
-            if not os.path.exists(dst):
-                shutil.copy2(os.path.join(root, f), dst)
+            src = os.path.join(root, f)
+            if not os.path.exists(dst) and not _is_link_or_junction(src):
+                shutil.copy2(src, dst)
                 copied += 1
     with open(stamp, "w", encoding="utf-8") as f:
         f.write(f"{new}\nСкопировано {copied} файлов из {old}. Старую папку можно удалить вручную.\n")
@@ -158,14 +168,15 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
 
     copied = 0
     for root, dirs, files in os.walk(source, followlinks=False):
-        dirs[:] = [name for name in dirs if not name.startswith(".") and name != "__pycache__"]
+        dirs[:] = [name for name in dirs if not name.startswith(".") and name != "__pycache__" and
+                    not _is_link_or_junction(os.path.join(root, name))]
         if _same(root, source):
             continue  # корневые README и служебные файлы описывают пакет, а не пользовательские данные
         for name in files:
             if name.startswith(".") or name.lower().endswith((".secret", ".key", ".pem")):
                 continue
             src = os.path.join(root, name)
-            if os.path.islink(src):
+            if _is_link_or_junction(src):
                 continue
             rel = os.path.relpath(src, source)
             dst = os.path.join(new, rel)
