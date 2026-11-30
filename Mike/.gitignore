@@ -6,6 +6,8 @@ mike/telegram.json
 mike/settings.json
 mike/history.json
 mike/memory.json
+mike/memory.json.bak
+mike/memory.json.tmp
 mike/notes.md
 mike/knowledge.md
 mike/knowledge_folders.json
