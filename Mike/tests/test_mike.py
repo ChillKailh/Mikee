@@ -575,6 +575,13 @@ class TestAgentExtensions(unittest.TestCase):
                 os.replace(backup_dir, brain_dir)
         finally:
             outside.cleanup()
+    def test_load_skill_rechecks_link_guard_after_listing(self):
+        item = {"id": "project:docs-style", "name": "Docs style", "path": os.path.join(self.skill_dir, "SKILL.md")}
+        with mock.patch.object(agent_extensions, "list_skills", return_value=[item]):
+            with mock.patch.object(agent_extensions, "_has_link_component", return_value=True):
+                result = agent_extensions.load_skill(self.project, "project:docs-style")
+        self.assertIn("путь изменился", result)
+
     def test_project_skills_reject_windows_junctions(self):
         brain_dir = os.path.join(self.project, ".mike-ai")
         with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == brain_dir, create=True):
