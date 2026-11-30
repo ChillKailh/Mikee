@@ -997,6 +997,48 @@ class TestWebTools(unittest.TestCase):
             with self.assertRaises(web_tools.WebError):
                 web_tools.validate_public_url("https://mixed.example/")
 
+    def test_http_and_https_handlers_pin_the_validated_dns_address(self):
+        public = ("8.8.8.8", 443)
+        answers = [(web_tools.socket.AF_INET, web_tools.socket.SOCK_STREAM, 6, "", public)]
+        cases = (
+            (web_tools._PinnedHTTPHandler, "http_open", "http://example.com/", web_tools._PinnedHTTPConnection),
+            (web_tools._PinnedHTTPSHandler, "https_open", "https://example.com/", web_tools._PinnedHTTPSConnection),
+        )
+        with mock.patch.object(web_tools.socket, "getaddrinfo", return_value=answers):
+            for handler_type, method_name, url, connection_type in cases:
+                handler = handler_type()
+                with self.subTest(url=url), mock.patch.object(handler, "do_open", return_value="opened") as do_open:
+                    result = getattr(handler, method_name)(web_tools.urllib.request.Request(url))
+                self.assertEqual(result, "opened")
+                self.assertIs(do_open.call_args.args[0], connection_type)
+                self.assertEqual(do_open.call_args.kwargs["pinned_ip"], "8.8.8.8")
+
+    def test_pinned_connections_open_socket_to_ip_not_hostname(self):
+        for connection_type in (web_tools._PinnedHTTPConnection, web_tools._PinnedHTTPSConnection):
+            connection = connection_type("example.com", pinned_ip="8.8.8.8")
+            with self.subTest(connection=connection_type.__name__), \
+                    mock.patch.object(web_tools.socket, "create_connection", return_value=object()) as connect:
+                connection._create_connection(("example.com", 443), 5, None)
+            connect.assert_called_once_with(("8.8.8.8", 443), 5, None)
+
+    def test_web_handler_rejects_mixed_dns_answers_before_connecting(self):
+        answers = [
+            (web_tools.socket.AF_INET, web_tools.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+            (web_tools.socket.AF_INET, web_tools.socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443)),
+        ]
+        handler = web_tools._PinnedHTTPSHandler()
+        with mock.patch.object(web_tools.socket, "getaddrinfo", return_value=answers), \
+                mock.patch.object(handler, "do_open") as do_open:
+            with self.assertRaises(web_tools.WebError):
+                handler.https_open(web_tools.urllib.request.Request("https://mixed.example/"))
+        do_open.assert_not_called()
+
+    def test_redirect_handler_rejects_private_destination(self):
+        handler = web_tools._SafeRedirectHandler()
+        request = web_tools.urllib.request.Request("https://example.com/")
+        with self.assertRaises(web_tools.WebError):
+            handler.redirect_request(request, None, 302, "Found", {}, "http://127.0.0.1/")
+
     def test_private_urls_and_secret_queries_are_blocked(self):
         for url in ("file:///tmp/secret", "http://localhost/", "http://127.0.0.1/",
                     "http://192.168.1.2/", "https://example.com/?access_token=abc"):

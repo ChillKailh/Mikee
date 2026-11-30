@@ -1,5 +1,6 @@
 """Read-only web search and public page reader for Mike's local model."""
 import html
+import http.client
 import ipaddress
 import json
 import re
@@ -70,7 +71,7 @@ def needs_search(prompt, hints=None):
     return any(str(hint).lower().replace("ё", "е") in text for hint in hints if hint)
 
 
-def _validate_url(url, *, resolve=True):
+def _validate_url(url, *, resolve=True, return_addresses=False):
     raw = str(url or "").strip()
     if not raw or len(raw) > 2000 or any(ord(ch) < 32 for ch in raw):
         raise WebError("Некорректный или слишком длинный URL.")
@@ -110,12 +111,50 @@ def _validate_url(url, *, resolve=True):
                   for address in addresses]
     if any(not address.is_global for address in normalized):
         raise WebError("Локальные, зарезервированные и частные IP-адреса недоступны.")
-    return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, parts.fragment))
+    safe_url = urllib.parse.urlunsplit(
+        (parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, parts.fragment))
+    return (safe_url, normalized) if return_addresses else safe_url
 
 
 def validate_public_url(url):
-    """Validate a fetch target, including DNS results, to block local-network access."""
+    """Проверить URL и DNS-ответы, чтобы запретить доступ к локальной сети."""
     return _validate_url(url, resolve=True)
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTP-соединение с закреплённым, уже проверенным IP-адресом."""
+
+    def __init__(self, host, *, pinned_ip, **kwargs):
+        self._pinned_ip = pinned_ip
+        super().__init__(host, **kwargs)
+
+    def _create_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+        return socket.create_connection((self._pinned_ip, address[1]), timeout, source_address)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS сохраняет исходный host для TLS/SNI, но TCP подключает к проверенному IP."""
+
+    def __init__(self, host, *, pinned_ip, **kwargs):
+        self._pinned_ip = pinned_ip
+        super().__init__(host, **kwargs)
+
+    def _create_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+        return socket.create_connection((self._pinned_ip, address[1]), timeout, source_address)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        _safe_url, addresses = _validate_url(req.full_url, resolve=True, return_addresses=True)
+        return self.do_open(_PinnedHTTPConnection, req, pinned_ip=str(addresses[0]))
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        _safe_url, addresses = _validate_url(req.full_url, resolve=True, return_addresses=True)
+        return self.do_open(
+            _PinnedHTTPSConnection, req, pinned_ip=str(addresses[0]),
+            context=self._context, check_hostname=self._check_hostname)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -130,7 +169,9 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def _request(url, *, accept, max_bytes=MAX_RESPONSE_BYTES, timeout=TIMEOUT):
     safe_url = validate_public_url(url)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _SafeRedirectHandler(),
+        _PinnedHTTPHandler(), _PinnedHTTPSHandler())
     request = urllib.request.Request(safe_url, headers={
         "User-Agent": USER_AGENT,
         "Accept": accept,
