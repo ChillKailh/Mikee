@@ -220,9 +220,9 @@ class _Hub:
             read_stream, write_stream = await asyncio.wait_for(
                 self.stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
-            import httpx2
+            import httpx
             headers = {key: _expand(val) for key, val in server["headers"].items()}
-            client = await self.stack.enter_async_context(httpx2.AsyncClient(
+            client = await self.stack.enter_async_context(httpx.AsyncClient(
                 headers=headers, timeout=30, trust_env=False, follow_redirects=False))
             streams = await asyncio.wait_for(
                 self.stack.enter_async_context(streamable_http_client(server["url"], http_client=client)),
