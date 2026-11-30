@@ -231,14 +231,30 @@ def memory_list() -> list:
 
 
 def _memory_save(items: list):
-    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(items, f, ensure_ascii=False, indent=1)
+    """Безопасная атомарная запись памяти; резервная копия перед изменением."""
+    os.makedirs(os.path.dirname(MEMORY_FILE), exist_ok=True)
+    try:
+        if os.path.exists(MEMORY_FILE):
+            backup = MEMORY_FILE + ".bak"
+            with open(MEMORY_FILE, encoding="utf-8") as src, open(backup, "w", encoding="utf-8") as dst:
+                dst.write(src.read())
+    except OSError as e:
+        print("резервная копия памяти:", e)
+    tmp = MEMORY_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[-100:], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, MEMORY_FILE)
+
+
+def _memory_norm(fact: str) -> str:
+    return " ".join(str(fact or "").lower().replace("ё", "е").split()).rstrip(".!?")
 
 
 def remember(fact: str) -> str:
     fact = fact.strip().rstrip(".")
     items = memory_list()
-    if fact and fact not in items:
+    normalized = _memory_norm(fact)
+    if fact and not any(_memory_norm(x) == normalized for x in items):
         items.append(fact)
         _memory_save(items[-100:])
     return "Запомнил, сэр."
