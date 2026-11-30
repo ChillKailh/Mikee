@@ -103,13 +103,35 @@ class Bot:
     def _load() -> dict:
         try:
             with open(STATE_FILE, encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
+                data = json.load(f)
+        except (OSError, UnicodeError, json.JSONDecodeError):
             return {}
+        if not isinstance(data, dict):
+            return {}
+        owner = data.get("owner")
+        if isinstance(owner, str) and owner.isdigit():
+            owner = int(owner)
+        if isinstance(owner, bool) or not isinstance(owner, int):
+            owner = None
+        name = data.get("owner_name", "")
+        if not isinstance(name, str):
+            name = ""
+        return {"owner": owner, "owner_name": name[:128]}
 
     def _save(self):
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
-            json.dump({"owner": self.owner, "owner_name": self.owner_name}, f, ensure_ascii=False)
+        path = STATE_FILE
+        tmp = path + ".tmp"
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"owner": self.owner, "owner_name": str(self.owner_name or "")[:128]}, f, ensure_ascii=False)
+            os.replace(tmp, path)
+        finally:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
 
     @property
     def ready(self) -> bool:
