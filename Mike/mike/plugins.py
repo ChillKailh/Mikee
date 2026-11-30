@@ -80,12 +80,16 @@ def _load_py(path: str):
             has_run = True
     if not isinstance(triggers_value, (list, tuple)) or not triggers_value or len(triggers_value) > 50 or not has_run:
         raise ValueError("нужны статические TRIGGERS = [...] и функция run(text)")
-    triggers = [str(trigger)[:200] for trigger in triggers_value]
-    if any(not trigger.strip() for trigger in triggers):
-        raise ValueError("триггеры должны быть непустыми строками")
+    if any(not isinstance(trigger, str) or not trigger.strip() or len(trigger) > 200 for trigger in triggers_value):
+        raise ValueError("триггеры должны быть строками до 200 символов")
+    triggers = list(triggers_value)
+    for trigger in triggers:
+        if trigger.startswith("re:"):
+            try:
+                re.compile(trigger[3:])
+            except re.error as exc:
+                raise ValueError("некорректное регулярное выражение в trigger") from exc
     return {"triggers": triggers, "ps1": None, "path": path}
-
-
 
 def _safe_plugin_path(path):
     """Проверить путь плагина повторно непосредственно перед запуском."""
