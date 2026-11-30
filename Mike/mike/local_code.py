@@ -585,7 +585,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
         cancel=cancel, timeout=config.OLLAMA_TIMEOUT,
         extra_tools=tools, extra_handler=handle_local_tool,
     )
-    if approval_denied:
+    if approval_denied or (response.get("mcp_approval_denied") if isinstance(response, dict) else False):
         answer = "Остановился: действие не получило подтверждение и не выполнялось."
     else:
         answer = str((response.get("message") or {}).get("content") or "").strip()
