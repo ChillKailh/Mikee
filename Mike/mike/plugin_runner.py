@@ -11,6 +11,18 @@ import os
 import sys
 
 
+class LimitedBuffer(io.StringIO):
+    """Keep noisy plugin output bounded so it cannot consume unbounded worker memory."""
+    LIMIT = 16384
+
+    def write(self, value):
+        value = str(value)
+        remaining = max(0, self.LIMIT - self.tell())
+        if remaining:
+            super().write(value[:remaining])
+        return len(value)
+
+
 def main():
     try:
         payload = json.load(sys.stdin)
@@ -27,10 +39,11 @@ def main():
         if spec is None or spec.loader is None:
             raise ImportError("plugin loader unavailable")
         module = importlib.util.module_from_spec(spec)
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        stdout_buffer, stderr_buffer = LimitedBuffer(), LimitedBuffer()
+        with contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stderr_buffer):
             spec.loader.exec_module(module)
             value = module.run(text)
-        result = "" if value is None else str(value)
+        result = "" if value is None else str(value)[:4000]
         print(json.dumps({"ok": True, "result": result}, ensure_ascii=False))
     except BaseException as exc:
         print(json.dumps({"ok": False, "error": type(exc).__name__}, ensure_ascii=False))
