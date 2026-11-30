@@ -3414,6 +3414,15 @@ class TestPlugins(unittest.TestCase):
         finally:
             config.PLUGIN_TIMEOUT = old
 
+    def test_python_plugin_runs_in_separate_process(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "pid.py"), "w", encoding="utf-8") as f:
+            f.write('import os\nTRIGGERS = ["pid"]\ndef run(text):\n    return str(os.getpid())\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        result = plugins.run("pid", "pid")
+        self.assertNotEqual(int(result), os.getpid())
+
     def test_match_exclude(self):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "кубик.py"), "w", encoding="utf-8") as f:
