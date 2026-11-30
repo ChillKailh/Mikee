@@ -1334,12 +1334,16 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
 
         entered, release = threading.Event(), threading.Event()
 
+        recorded = threading.Event()
+
         class FakeRecorder:
             def __enter__(self):
                 return self
             def __exit__(self, *_args):
                 return False
             def record(self, numframes):
+                recorded.set()
+                time.sleep(0.001)
                 return np.zeros((numframes, 1), dtype=np.float32)
 
         class FakeDevice:
@@ -1360,6 +1364,7 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
                 mock.patch.object(lecture, "mix", side_effect=slow_mix), \
                 mock.patch.dict(sys.modules, {"soundcard": fake_soundcard}):
             recorder.start("первая", use_system=False)
+            self.assertTrue(recorded.wait(1))
             stopper = threading.Thread(target=lambda: recorder.stop(timeout=2), daemon=True)
             stopper.start()
             self.assertTrue(entered.wait(1))
