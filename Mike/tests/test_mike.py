@@ -703,6 +703,26 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertFalse(os.path.exists(os.path.join(self.project, "cancelled.txt")))
 
+    def test_cancel_during_file_approval_prevents_write(self):
+        cancelled = [False]
+        approvals = []
+
+        def approve(payload):
+            approvals.append(payload)
+            cancelled[0] = True
+            return {"allow": True}
+
+        def fake_chat(_messages, **kwargs):
+            kwargs["extra_handler"]("write_file", {"path": "cancelled.txt", "content": "must not exist"})
+            return {"message": {"content": "Операция остановлена."}}
+
+        with mock.patch.object(mcp_connectors, "chat", side_effect=fake_chat):
+            result = local_code.run("создай файл", self.project, "default", [],
+                                    approve=approve, cancel=lambda: cancelled[0])
+        self.assertFalse(result["ok"])
+        self.assertEqual(len(approvals), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "cancelled.txt")))
+
     def test_cancel_during_command_approval_prevents_process_start(self):
         cancelled = [False]
         approvals = []
@@ -716,7 +736,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             kwargs["extra_handler"]("run_command", {"command": ["python", "--version"]})
             return {"message": {"content": "Операция остановлена."}}
 
-        with mock.patch.object(mcp_connectors, "chat", side_effect=fake_chat), \\
+        with mock.patch.object(mcp_connectors, "chat", side_effect=fake_chat), \
                 mock.patch.object(local_code, "_run_command") as execute:
             result = local_code.run("проверь Python", self.project, "acceptEdits", [],
                                     approve=approve, cancel=lambda: cancelled[0])
