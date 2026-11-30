@@ -27,11 +27,11 @@ SECRET_FRAGMENTS = ("secret", "password", "credential", "api_key", "apikey", "ac
                     "refresh_token", "private_key", "telegram_token", "fish_api_key")
 SECRET_NAMES = {"token", "token.json", "credentials.json", "id_rsa", "id_ed25519", ".netrc"}
 SENSITIVE_TEXT = re.compile(
-    r"\\b(?:password|passwd|парол\\w*|token|access[_ -]?token|refresh[_ -]?token|"
-    r"api[_ -]?key|secret|authorization|credential)\\s*(?:=|:|is|равен|это)\\s*\\S+|"
-    r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b|"
-    r"(?<!\\d)(?:\\+?\\d[\\d(). -]{8,}\\d)(?!\\d)|"
-    r"\\beyJ[A-Za-z0-9_-]{20,}",
+    r"\b(?:password|passwd|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
+    r"api[_ -]?key|secret|authorization|credential)\s*(?:=|:|is|равен|это)\s*\S+|"
+    r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
+    r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)|"
+    r"\beyJ[A-Za-z0-9_-]{20,}",
     re.I,
 )
 
