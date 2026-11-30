@@ -354,6 +354,7 @@ def _tool_definitions(writable, project=None, *, web_enabled=False):
              "parameters": {"type": "object", "properties": {"path": {"type": "string"},
                           "old_text": {"type": "string"}, "new_text": {"type": "string"}},
                           "required": ["path", "old_text", "new_text"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "write_skill", "description": "Создать или обновить project skill в .mike-ai/skills. В обычном режиме требуется одобрение. Не обходить разрешения и не запрашивать секреты.", "parameters": {"type": "object", "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "body": {"type": "string"}, "triggers": {"type": "array", "items": {"type": "string"}, "maxItems": 20}}, "required": ["slug", "name", "description", "body"], "additionalProperties": false}}},
             {"type": "function", "function": {"name": "remember_project", "description":
              "Добавить короткий факт в приватную память проекта только по явной просьбе пользователя.",
              "parameters": {"type": "object", "properties": {"fact": {"type": "string"}},
@@ -391,6 +392,8 @@ def _tool_title(name, args):
         return f"Читаю страницу {str(args.get('url', ''))[:100]}"
     if name == "remember_project":
         return "Записываю в память проекта"
+    if name == "write_skill":
+        return f"Создаю skill {str(args.get('slug', ''))[:60]}"
     if name == "load_skill":
         return f"Загружаю skill {str(args.get('skill_id', ''))[:60]}"
     if name == "run_command":
@@ -410,6 +413,14 @@ def _approval_input(project, name, args):
         path = safe_project_path(project, args.get("path", ""))
         return "Edit", {"file_path": path, "old_string": args.get("old_text", ""),
                         "new_string": args.get("new_text", "")}
+    if name == "write_skill":
+        slug = str(args.get("slug", "")).strip()
+        path = safe_project_path(project, os.path.join(".mike-ai", "skills", slug, "SKILL.md"), allow_missing=True)
+        content = agent_extensions.render_project_skill(slug, args.get("name"), args.get("description"),
+                                                        args.get("body"), args.get("triggers"))
+        old = _text_file(path) if os.path.exists(path) else ""
+        return ("Edit" if old else "Write"), ({"file_path": path, "old_string": old, "new_string": content}
+            if old else {"file_path": path, "content": content})
     if name == "remember_project":
         fact = " ".join(str(args.get("fact", "")).split()).strip(" .")
         if not fact:
@@ -433,6 +444,9 @@ def _execute(project, name, args, cancel=None):
         return _run_command(project, args, cancel=cancel)
     if name == "load_skill":
         return agent_extensions.load_skill(project, args.get("skill_id", ""))
+    if name == "write_skill":
+        return agent_extensions.save_project_skill(project, args.get("slug"), args.get("name"),
+            args.get("description"), args.get("body"), args.get("triggers"))
     if name == "list_files":
         return list_files(project, args.get("directory", ""))
     if name == "read_file":
@@ -534,7 +548,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                 if not decision.get("allow"):
                     command_declined = True
                     raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
-            if name in ("write_file", "edit_file", "remember_project"):
+            if name in ("write_file", "edit_file", "remember_project", "write_skill"):
                 if not writable:
                     raise ProjectPathError("В режиме «только план» правки запрещены.")
                 if mode != "acceptEdits":
