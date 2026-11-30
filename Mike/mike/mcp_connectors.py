@@ -245,7 +245,21 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
         return None
     schema_type = schema.get("type")
     if schema_type is None:
-        schema_type = "object" if "properties" in schema else "array" if "items" in schema else None
+        if "properties" in schema:
+            schema_type = "object"
+        elif "items" in schema:
+            schema_type = "array"
+        else:
+            enum = schema.get("enum")
+            if isinstance(enum, list) and enum:
+                if all(isinstance(item, str) for item in enum):
+                    schema_type = "string"
+                elif all(isinstance(item, bool) for item in enum):
+                    schema_type = "boolean"
+                elif all(isinstance(item, int) and not isinstance(item, bool) for item in enum):
+                    schema_type = "integer"
+                elif all(isinstance(item, (int, float)) and not isinstance(item, bool) for item in enum):
+                    schema_type = "number"
     allowed_types = {"object", "array", "string", "number", "integer", "boolean", "null"}
     if not isinstance(schema_type, str) or schema_type not in allowed_types or (root and schema_type != "object"):
         return None
@@ -363,6 +377,7 @@ def _safe_args(value, *, depth=0):
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return str(value)[:500]
+
 
 def _wrap_tool_output(tool_name, output):
     """Пометить вывод инструмента как недоверенные данные и ограничить итоговый размер."""
