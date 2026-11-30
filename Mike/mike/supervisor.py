@@ -30,6 +30,7 @@ def log(text: str):
 def main():
     k32 = ctypes.windll.kernel32
     k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
     mutex = k32.CreateMutexW(None, False, "Local\\MikeSupervisor")
     error = k32.GetLastError()
     if not mutex:
