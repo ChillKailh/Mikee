@@ -2373,6 +2373,7 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
             old_experts_root = experts.ROOT
             old_history = ui.HISTORY_FILE
             old_secret_here = secret_store.HERE
+            old_reminders = builtin.REMINDERS_FILE
             fake_module = os.path.join(root, "mike", "code_agent.py")
             os.makedirs(os.path.dirname(fake_module), exist_ok=True)
 
@@ -2421,6 +2422,7 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
                 experts.ROOT = old_experts_root
                 ui.HISTORY_FILE = old_history
                 secret_store.HERE = old_secret_here
+                builtin.REMINDERS_FILE = old_reminders
 
     def test_paths_migrations_ignore_invalid_utf8_stamp_files(self):
         import paths
