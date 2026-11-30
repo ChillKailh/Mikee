@@ -3054,7 +3054,7 @@ def _integration_allow() -> set:
     try:
         with open(INTEGRATION_ALLOW_FILE, encoding="utf-8") as f:
             return set(json.load(f))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return set()
 
 
@@ -4392,7 +4392,7 @@ def ui_home() -> dict:
     try:
         with open(HOME_LAYOUT_FILE, encoding="utf-8") as f:
             layout = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         layout = {}
     order = [w for w in layout.get("order", []) if w in HOME_WIDGETS]
     order += [w for w in HOME_WIDGETS if w not in order]
