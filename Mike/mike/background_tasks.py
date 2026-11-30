@@ -1,0 +1,52 @@
+"""Управление длительными фоновыми задачами Mike."""
+import threading
+import time
+
+
+class TaskRegistry:
+    """Учитывает worker-потоки и позволяет безопасно дождаться их завершения."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._threads = {}
+
+    @property
+    def active_names(self):
+        with self._lock:
+            return tuple(name for thread, name in self._threads.items() if thread.is_alive())
+
+    def start(self, target, args=(), kwargs=None, *, name=None):
+        """Запустить worker и зарегистрировать его до начала выполнения."""
+        kwargs = dict(kwargs or {})
+        label = str(name or getattr(target, "__name__", "background-task"))[:80]
+
+        def run():
+            try:
+                target(*args, **kwargs)
+            finally:
+                with self._lock:
+                    self._threads.pop(threading.current_thread(), None)
+
+        worker = threading.Thread(target=run, name=f"Mike-task-{label}", daemon=True)
+        with self._lock:
+            self._threads[worker] = label
+            try:
+                worker.start()
+            except Exception:
+                self._threads.pop(worker, None)
+                raise
+        return True
+
+    def wait(self, timeout=5.0):
+        """Дождаться всех worker; сам worker не может подтвердить собственное завершение."""
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        current = threading.current_thread()
+        with self._lock:
+            workers = list(self._threads)
+        if current in workers:
+            return False
+        for worker in workers:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+        with self._lock:
+            alive = [worker for worker in self._threads if worker.is_alive()]
+        return not alive
