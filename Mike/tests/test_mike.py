@@ -1474,6 +1474,19 @@ class TestLocalVision(unittest.TestCase):
         self.assertEqual(messages[1]["content"], "Что на экране?")
         self.assertEqual(messages[1]["images"], [base64.b64encode(b"local screenshot bytes").decode("ascii")])
 
+    def test_vision_messages_rejects_empty_image(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image_path = os.path.join(temp, "empty.png")
+            open(image_path, "wb").close()
+            with self.assertRaises(local_code.local_llm.LocalModelError):
+                local_code.local_llm.vision_messages("prompt", "system", image_path)
+
+    def test_vision_messages_handles_missing_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = os.path.join(temp, "missing.png")
+            with self.assertRaises(local_code.local_llm.LocalModelError):
+                local_code.local_llm.vision_messages("prompt", "system", missing)
+
     def test_vision_messages_rejects_oversized_image(self):
         with tempfile.TemporaryDirectory() as temp:
             image_path = os.path.join(temp, "large.png")
