@@ -27,6 +27,23 @@ def _is_link_or_junction(path: str) -> bool:
     except OSError:
         return True
 
+def _has_link_component(path: str) -> bool:
+    """Отклонить путь, если любой компонент от корня до цели является ссылкой/junction."""
+    try:
+        absolute = os.path.abspath(os.path.normpath(os.fspath(path)))
+        drive, tail = os.path.splitdrive(absolute)
+        current = drive + os.sep if drive else os.path.abspath(os.sep)
+        for part in tail.strip("\\/").split(os.sep):
+            if not part:
+                continue
+            current = os.path.join(current, part)
+            if _is_link_or_junction(current):
+                return True
+        return _is_link_or_junction(current)
+    except (OSError, TypeError, ValueError):
+        return True
+
+
 STOP = {"файл", "файлы", "папку", "папка", "про", "под", "для", "из", "на", "по", "с", "со", "в", "во", "и", "названием"}
 FOLDER_NAMES = {
     "загрузки": "Downloads", "скачанное": "Downloads", "закачки": "Downloads",
@@ -51,19 +68,19 @@ def known_folder(name: str):
         ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(buf))
         path = buf.value
         ctypes.windll.ole32.CoTaskMemFree(buf)
-        if path and os.path.isdir(path) and not _is_link_or_junction(path):
+        if path and os.path.isdir(path) and not _has_link_component(path):
             return path
     except Exception:
         pass
     path = os.path.join(HOME, sub)
-    return path if os.path.isdir(path) and not _is_link_or_junction(path) else None
+    return path if os.path.isdir(path) and not _has_link_component(path) else None
 
 
 def search_roots() -> list:
     roots = [known_folder(n) for n in ("рабочий стол", "документы", "загрузки", "изображения", "видео", "музыка")]
     out = []
     for r in roots:
-        if r and os.path.isdir(r) and not _is_link_or_junction(r) and not any(os.path.normcase(r).startswith(os.path.normcase(o) + os.sep) for o in out):
+        if r and os.path.isdir(r) and not _has_link_component(r) and not any(os.path.normcase(r).startswith(os.path.normcase(o) + os.sep) for o in out):
             out = [o for o in out if not os.path.normcase(o).startswith(os.path.normcase(r) + os.sep)] + [r]
     return out
 
@@ -96,7 +113,7 @@ def find_files(query: str, limit: int = 8, budget: float = 4.0) -> list:
         return []
     hits, t0 = [], time.monotonic()
     for root in search_roots():
-        if not os.path.isdir(root) or _is_link_or_junction(root):
+        if not os.path.isdir(root) or _has_link_component(root):
             continue
         base = root.rstrip(os.sep).count(os.sep)
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -125,7 +142,7 @@ def find_files(query: str, limit: int = 8, budget: float = 4.0) -> list:
 
 def latest_download():
     d = known_folder("загрузки")
-    if not d or _is_link_or_junction(d):
+    if not d or _has_link_component(d):
         return None
     try:
         names = os.listdir(d)
