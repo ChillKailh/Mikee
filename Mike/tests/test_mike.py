@@ -44,6 +44,10 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertFalse(registry.wait(timeout=0.01))
         release.set()
         self.assertTrue(registry.wait(timeout=1))
+        self.assertFalse(registry.start(lambda: None, name="rejected-during-shutdown"))
+        registry.resume()
+        self.assertTrue(registry.start(lambda: None, name="after-resume"))
+        self.assertTrue(registry.wait(timeout=1))
         self.assertEqual(registry.active_names, ())
 
     def test_worker_cannot_claim_its_own_shutdown_complete(self):
