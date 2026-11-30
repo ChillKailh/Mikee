@@ -39,13 +39,31 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Ollama не отвечает. Запустите Ollama и повторите установку." -ForegroundColor Red
     exit 1
 }
-$drive = (Get-Item -LiteralPath $root).PSDrive
-$freeGB = [math]::Floor((Get-PSDrive -Name $drive.Name).Free / 1GB)
+# Модели Ollama могут храниться не на диске Mike: учитываем OLLAMA_MODELS,
+# а если он не задан — стандартную папку профиля пользователя.
+$modelRoot = if ($env:OLLAMA_MODELS) {
+    [Environment]::ExpandEnvironmentVariables($env:OLLAMA_MODELS)
+} else {
+    Join-Path $env:USERPROFILE ".ollama\models"
+}
+$storageRoot = $modelRoot
+while (-not (Test-Path -LiteralPath $storageRoot)) {
+    $parent = Split-Path -Parent $storageRoot
+    if (-not $parent -or $parent -eq $storageRoot) {
+        throw "Не удалось определить диск хранилища Ollama: $modelRoot"
+    }
+    $storageRoot = $parent
+}
+$storageDrive = (Get-Item -LiteralPath $storageRoot).PSDrive
+if (-not $storageDrive) {
+    throw "Не удалось определить диск хранилища Ollama: $storageRoot"
+}
+$freeGB = [math]::Floor((Get-PSDrive -Name $storageDrive.Name).Free / 1GB)
 if ($freeGB -lt 12) {
-    Write-Host "На диске установки только $freeGB ГБ свободно. Для набора моделей Mike рекомендуется не менее 12 ГБ. Освободите место и повторите." -ForegroundColor Red
+    Write-Host "В хранилище Ollama ($modelRoot) доступно только $freeGB ГБ. Для набора моделей Mike рекомендуется не менее 12 ГБ. Освободите место и повторите." -ForegroundColor Red
     exit 1
 }
-Write-Host "Свободно на диске установки: $freeGB ГБ"
+Write-Host "Свободно на диске моделей Ollama ($storageRoot): $freeGB ГБ"
 foreach ($model in $models) {
     if ($installed -match [regex]::Escape($model)) {
         Write-Host "Модель уже установлена: $model" -ForegroundColor DarkGray
