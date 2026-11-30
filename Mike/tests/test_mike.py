@@ -2724,6 +2724,31 @@ class TestPendingConfirmation(unittest.TestCase):
             core.state["pending"] = previous
 
 
+class TestDesktopWindowSafety(unittest.TestCase):
+    def test_close_windows_only_closes_matching_window_snapshots(self):
+        import desktop
+        live = [
+            {"hwnd": 100, "pid": 10, "exe": "C:/Apps/editor.exe", "title": "Project"},
+            {"hwnd": 200, "pid": 20, "exe": "C:/Apps/browser.exe", "title": "Browser"},
+        ]
+        snapshots = [
+            dict(live[0]),
+            {"hwnd": 200, "pid": 99, "exe": live[1]["exe"], "title": live[1]["title"]},
+            {"hwnd": 300, "pid": 30, "exe": "C:/Apps/other.exe", "title": "Gone"},
+        ]
+        with mock.patch.object(desktop, "windows", return_value=live), \
+                mock.patch.object(desktop, "close_window") as close:
+            self.assertEqual(desktop.close_windows_matching(snapshots), 1)
+            close.assert_called_once_with(100)
+
+    def test_close_windows_rejects_malformed_snapshot(self):
+        import desktop
+        with mock.patch.object(desktop, "windows", return_value=[]), \
+                mock.patch.object(desktop, "close_window") as close:
+            self.assertEqual(desktop.close_windows_matching([None, {}, {"hwnd": True}]), 0)
+            close.assert_not_called()
+
+
 class TestPCFileOpenSafety(unittest.TestCase):
     def test_open_found_rejects_replaced_symlink_before_opening(self):
         import commands_pc
