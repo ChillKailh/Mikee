@@ -2289,6 +2289,33 @@ def _mike_functions(*names):
 
 
 class TestTelegramAndTasks(unittest.TestCase):
+    def test_telegram_state_load_normalizes_corrupt_json_shapes(self):
+        import telegram_bot as tb
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "telegram.json")
+            tb.STATE_FILE = path
+            for value in ([], "bad", {"owner": [], "owner_name": 5}, {"owner": True, "owner_name": "x" * 200}):
+                with self.subTest(value=value):
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(value, f)
+                    state = tb.Bot._load()
+                    self.assertIsInstance(state, dict)
+                    self.assertIsNone(state.get("owner"))
+                    self.assertEqual(state.get("owner_name", ""), "" if not isinstance(value, dict) else "x" * 128 if isinstance(value.get("owner"), bool) else "")
+
+    def test_telegram_state_save_is_atomic_and_roundtrips_owner(self):
+        import telegram_bot as tb
+
+        with tempfile.TemporaryDirectory() as temp:
+            tb.STATE_FILE = os.path.join(temp, "state", "telegram.json")
+            bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
+            bot.owner = 123456
+            bot.owner_name = "Owner"
+            bot._save()
+            self.assertEqual(tb.Bot._load(), {"owner": 123456, "owner_name": "Owner"})
+            self.assertFalse(os.path.exists(tb.STATE_FILE + ".tmp"))
+
     def test_parse_recurring(self):
         ns = _mike_functions("RECUR_DAYS", "parse_recurring")
         p = ns["parse_recurring"]
