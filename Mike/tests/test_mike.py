@@ -2347,6 +2347,19 @@ class TestTelegramAndTasks(unittest.TestCase):
         bot._handle(msg(222, "который час"))
         self.assertEqual(asked, ["который час"])       # выполнено только сообщение владельца
 
+    def test_telegram_log_redacts_bot_token(self):
+        import telegram_bot as tb
+
+        logs = []
+        bot = tb.Bot(lambda _t: "", None, None, log=logs.append)
+        bot.token = "secret-bot-token"
+        with mock.patch.object(bot, "call", side_effect=RuntimeError(
+                "failed https://api.telegram.org/botsecret-bot-token/editMessageText")):
+            bot.edit(1, "test")
+        self.assertTrue(logs)
+        self.assertNotIn(bot.token, logs[0])
+        self.assertIn("[REDACTED]", logs[0])
+
     def test_bot_call_redacts_token_from_request_exception(self):
         import telegram_bot as tb
         bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
