@@ -112,7 +112,7 @@ def _research_one(question, index, total, cancel, deadline, progress, role="rese
     response = mcp_connectors.chat(
         messages, mcp_config=config.MCP_SERVERS,
         prompt="найди в интернете и прочитай источники: " + question,
-        options={"temperature": 0.2, "num_ctx": 8192, "num_predict": 1100},
+        options={"temperature": 0.2, "num_ctx": 8192, "num_predict": 900},
         timeout=max(1, min(240, deadline - time.monotonic())),
         model=config.OLLAMA_MODELS["default"], cancel=cancel,
     )
@@ -138,7 +138,7 @@ def _synthesize(topic, prompt, findings, system, cancel, deadline, progress):
         [{"role": "system", "content": instructions},
          {"role": "user", "content": request}],
         model=config.OLLAMA_MODELS["deep"], think=True,
-        options={"temperature": 0.2, "num_ctx": 12288, "num_predict": 2400},
+        options={"temperature": 0.2, "num_ctx": 4096, "num_predict": 1600},
         timeout=max(1, min(360, deadline - time.monotonic())), cancel=cancel,
     )
     return _text(response)
