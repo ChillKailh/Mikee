@@ -350,7 +350,7 @@ def needs_web(prompt):
 
 
 def chat(messages, *, mcp_config, prompt, approve=None, options=None, on_text=None,
-         cancel=None, timeout=None):
+         cancel=None, timeout=None, model=None, think=False):
     """Local chat with keyword-matched MCP connectors and on-demand read-only web tools."""
     servers = matching_servers(mcp_config, prompt)
     web_enabled = needs_web(prompt)
