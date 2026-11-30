@@ -322,7 +322,25 @@ class UI:
         try:
             with open(HISTORY_FILE, encoding="utf-8") as f:
                 data = json.load(f)
-            return data[-HISTORY_KEEP:] if isinstance(data, list) else []
+            if not isinstance(data, list):
+                return []
+            clean = []
+            for item in data[-HISTORY_KEEP:]:
+                if not isinstance(item, dict):
+                    continue
+                role, text = item.get("role"), item.get("text")
+                if not isinstance(role, str) or not isinstance(text, str):
+                    continue
+                msg = dict(item)
+                msg["role"], msg["text"] = role[:20], text[:20000]
+                for field in ("model", "reason", "time"):
+                    if not isinstance(msg.get(field, ""), str):
+                        msg[field] = ""
+                ts = msg.get("ts")
+                if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+                    msg.pop("ts", None)
+                clean.append(msg)
+            return clean
         except (OSError, UnicodeError, json.JSONDecodeError):
             return []
 
@@ -349,9 +367,27 @@ class UI:
     def _load_geometry(self) -> dict:
         try:
             with open(GEOMETRY_FILE, encoding="utf-8") as f:
-                g = json.load(f)
-            return {k: int(g[k]) for k in ("width", "height", "x", "y") if k in g}
-        except (OSError, ValueError, json.JSONDecodeError):
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return {}
+            result = {}
+            for key in ("width", "height", "x", "y"):
+                value = data.get(key)
+                if isinstance(value, bool):
+                    continue
+                try:
+                    value = int(value)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if key == "width" and not 600 <= value <= 10000:
+                    continue
+                if key == "height" and not 520 <= value <= 8000:
+                    continue
+                if key in ("x", "y") and not -10000 <= value <= 10000:
+                    continue
+                result[key] = value
+            return result
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
             return {}
 
     def save_geometry(self):
