@@ -4781,6 +4781,38 @@ class TestSkillCommands(unittest.TestCase):
 
 
 class TestPlugins(unittest.TestCase):
+    def test_plugin_run_rejects_non_object_worker_output(self):
+        import plugins
+        original = plugins._plugins
+        try:
+            plugins._plugins = {"demo": {"ps1": None, "path": "unused.py", "run": None}}
+            class Completed:
+                returncode = 0
+                stdout = "[]"
+            with mock.patch.object(plugins, "_safe_plugin_path", return_value="C:/plugins/demo.py"), \
+                    mock.patch.object(plugins.subprocess, "run", return_value=Completed()):
+                result = plugins.run("demo")
+            self.assertIn("некорректный результат", result)
+        finally:
+            plugins._plugins = original
+
+    def test_plugin_reload_handles_unreadable_directory(self):
+        import plugins
+        old_dir, old_plugins, old_errors = plugins.PLUGINS_DIR, plugins._plugins, plugins._errors
+        with tempfile.TemporaryDirectory() as root:
+            bad_path = os.path.join(root, "not-a-directory")
+            with open(bad_path, "w", encoding="utf-8") as file:
+                file.write("not a folder")
+            try:
+                plugins.PLUGINS_DIR = bad_path
+                loaded, errors = plugins.reload()
+                self.assertEqual(loaded, [])
+                self.assertEqual(errors, ["plugins_dir"])
+            finally:
+                plugins.PLUGINS_DIR, plugins._plugins, plugins._errors = old_dir, old_plugins, old_errors
+
+
+
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         plugins.PLUGINS_DIR = self.dir
