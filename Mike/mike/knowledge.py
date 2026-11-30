@@ -85,22 +85,45 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list:
 
 
 def read_file(path: str) -> str:
+    """Прочитать текстовый документ, не индексируя файлы с секретами."""
+    try:
+        import local_code
+        if local_code.is_sensitive_path(path):
+            return ""
+    except Exception:
+        return ""  # при недоступности фильтра безопаснее не индексировать файл
     ext = os.path.splitext(path)[1].lower()
+    text = ""
     if ext in (".md", ".txt"):
         for enc in ("utf-8", "cp1251"):
             try:
                 with open(path, encoding=enc) as f:
-                    return f.read()
+                    text = f.read()
+                break
             except UnicodeDecodeError:
                 continue
-        return ""
-    if ext == ".pdf":
+        else:
+            return ""
+    elif ext == ".pdf":
         from pypdf import PdfReader
-        return "\n\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
-    if ext == ".docx":
+        text = "\n\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
+    elif ext == ".docx":
         import docx
-        return "\n\n".join(p.text for p in docx.Document(path).paragraphs)
-    return ""
+        text = "\n\n".join(p.text for p in docx.Document(path).paragraphs)
+    try:
+        return local_code._redact_sensitive_lines(text)
+    except Exception:
+        return ""  # не передавать необработанный текст, если фильтр завершился ошибкой
+
+
+def _safe_kb_file(path: str) -> bool:
+    """Фильтр имени/пути перед включением файла в базу знаний."""
+    try:
+        import local_code
+        return not local_code.is_sensitive_path(path)
+    except Exception:
+        return False
+
 
 
 def _h(text: str) -> str:
@@ -493,14 +516,15 @@ def file_docs(paths: list, source: str = "files") -> list:
         if _is_link_or_junction(root_dir):
             continue
         if os.path.isfile(root_dir):
-            candidates = [root_dir]
+            candidates = [root_dir] if _safe_kb_file(root_dir) else []
         else:
             candidates = []
             for root, dirs, files in os.walk(root_dir, followlinks=False):
                 dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".") and
                            not _is_link_or_junction(os.path.join(root, d))]
                 candidates += [os.path.join(root, f) for f in files if f.lower().endswith(FILE_TYPES) and
-                               not _is_link_or_junction(os.path.join(root, f))]
+                               not _is_link_or_junction(os.path.join(root, f)) and
+                               _safe_kb_file(os.path.join(root, f))]
         for p in candidates:
             try:
                 st = os.stat(p)
