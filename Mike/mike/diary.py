@@ -2,6 +2,7 @@
 раз в месяц — напоминание навести порядок в памяти. Файл diary.md — обычный текст, его можно читать и править."""
 import datetime as dt
 import json
+import math
 import os
 import re
 
@@ -64,9 +65,16 @@ def _stamps() -> dict:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
-        return {key: value for key, value in data.items()
-                if isinstance(key, str) and isinstance(value, (int, float))
-                and not isinstance(value, bool) and value == value}
+        clean = {}
+        for key, value in data.items():
+            if not isinstance(key, str) or isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            try:
+                if math.isfinite(float(value)):
+                    clean[key] = value
+            except (TypeError, ValueError, OverflowError):
+                continue
+        return clean
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
 
