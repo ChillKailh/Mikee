@@ -8,7 +8,7 @@ GIGAAM_QUANT = "int8"        # сжатая: ~250 МБ вместо ~900, точ
 WINDOW_HOTKEY = "ctrl+alt+m"  # показать/спрятать окно Mike
 WINDOW_KEY = "f8"           # одна клавиша: открыть окно Mike (ещё раз — спрятать); "off" — выключено
 HOTKEY = "f10"              # зажать и говорить с Mike ("off" — выключено)
-QUICK_HOTKEY = "ctrl+alt+q"       # быстрый чат поверх любого окна (Ctrl+Alt+Space занят приложением Claude)
+QUICK_HOTKEY = "ctrl+alt+q"       # быстрый чат поверх любого окна
 SCREEN_HOTKEY = "ctrl+alt+e"      # «что на экране?» — объяснит или переведёт то, что вы видите
 DICTATE_HOTKEY = "f9"     # зажать и диктовать: текст печатается в активное окно, без ИИ ("off" — выключено)
 WHISPER_MODEL = "small"       # tiny / base / small / medium (больше = точнее, медленнее)
