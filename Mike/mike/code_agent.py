@@ -280,6 +280,8 @@ class CodeSession:
         why = "вручную" if effort_setting != "auto" else "автоматически"
         final = {"text": "Задача не выполнена.", "ok": False, "edited": []}
         try:
+            if cancel_event.is_set():
+                raise local_llm.LocalCancelled()
             self.emit({"t": "start", "prompt": prompt, "project": project})
             if effort_setting == "auto":
                 level, why = router.route_effort(prompt)
