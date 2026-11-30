@@ -2207,6 +2207,21 @@ class TestSettings(unittest.TestCase):
         finally:
             settings.SETTINGS_FILE, config.TTS_ENGINE, config.WAKE_ENABLED = old_file, old_engine, old_wake
 
+    def test_apply_does_not_crash_when_secret_migration_fails(self):
+        import secret_store
+        old_file, old_token = settings.SETTINGS_FILE, config.TODOIST_TOKEN
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "legacy.json")
+        try:
+            with open(settings.SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump({"TODOIST_TOKEN": "legacy-plaintext-token"}, f)
+            with mock.patch.object(secret_store, "protect", side_effect=OSError("DPAPI unavailable")):
+                settings.apply()
+            self.assertEqual(config.TODOIST_TOKEN, old_token)
+            with open(settings.SETTINGS_FILE, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["TODOIST_TOKEN"], "legacy-plaintext-token")
+        finally:
+            settings.SETTINGS_FILE, config.TODOIST_TOKEN = old_file, old_token
+
     def test_apply_skips_unavailable_microphone(self):
         old_file, old_mic = settings.SETTINGS_FILE, config.MIC_DEVICE
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "mic.json")
