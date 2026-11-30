@@ -68,7 +68,7 @@ def _frontmatter(text):
 
 def _scan(root, scope):
     found = []
-    if not root or not os.path.isdir(root) or _is_link_or_junction(root):
+    if not root or not os.path.isdir(root) or _has_link_component(root):
         return found
     for current, dirs, files in os.walk(root, followlinks=False):
         depth = os.path.relpath(current, root).count(os.sep)
@@ -80,7 +80,7 @@ def _scan(root, scope):
             continue
         path = os.path.join(current, "SKILL.md")
         try:
-            if _is_link_or_junction(path) or os.path.getsize(path) > MAX_SKILL_BYTES:
+            if _has_link_component(path) or os.path.getsize(path) > MAX_SKILL_BYTES:
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
                 text = f.read(MAX_SKILL_BYTES + 1)
