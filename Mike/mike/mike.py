@@ -2599,6 +2599,7 @@ def restart_mike():
     print("перезапуск…")
     _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
+        _stop_code_worker()
         if ui.visible:
             ui.save_geometry()
         try:
@@ -2619,6 +2620,7 @@ def restart_mike():
 def quit_mike(silent: bool = False):
     if not silent:
         print("выход")
+    _stop_code_worker()
     if ui.visible:
         ui.save_geometry()
     try:
@@ -2762,6 +2764,25 @@ def resolve_approval(aid: str, decision: str) -> bool:
     return True
 
 
+def _cancel_code_approvals(run_token):
+    """Отклонить только запросы подтверждения, принадлежащие указанному запуску."""
+    for aid, item in list(pending_approvals.items()):
+        if item.get("code_run_token") == run_token:
+            resolve_approval(aid, "deny")
+
+
+def _stop_code_worker(timeout=10.0):
+    """Отменить Code Agent, разбудить карточки разрешений и дождаться его потока."""
+    run_token = code.stop()
+    if run_token is None:
+        return True
+    _cancel_code_approvals(run_token)
+    stopped = code.wait_for_worker(run_token, timeout)
+    if not stopped:
+        print(f"[код] Поток не завершился за {timeout:g} с; завершаю Mike принудительно.")
+    return stopped
+
+
 def code_emit(evt: dict):
     ui.code_event(evt)
     if evt["t"] in ("tool", "error"):
@@ -2807,11 +2828,15 @@ def code_task(prompt: str, voice: bool = False):
         finally:
             code.origin = None
             code.release_reservation(reservation)
+            code.clear_worker(reservation)
 
     worker = threading.Thread(target=run, daemon=True)
     try:
-        worker.start()
+        if not code.start_worker(reservation, worker):
+            code.cancel_reservation(reservation)
+            return "Задача отменена до запуска."
     except Exception:
+        code.clear_worker(reservation)
         code.cancel_reservation(reservation)
         raise
     if origin == "tg":
@@ -2829,9 +2854,7 @@ def ui_code_action(kind: str, arg=None):
     elif kind == "stop":
         run_token = code.stop()
         if run_token is not None:
-            for aid, item in list(pending_approvals.items()):
-                if item.get("code_run_token") == run_token:
-                    resolve_approval(aid, "deny")
+            _cancel_code_approvals(run_token)
     elif kind == "new_session":
         if code.new_session():
             session_allow.clear()
@@ -2852,11 +2875,11 @@ def ui_code_action(kind: str, arg=None):
         elif path and code.busy:
             ui.toast("Нельзя сменить проект, пока Mike выполняет задачу.")
     elif kind == "mode" and arg in code_agent.MODES:
-        code.mode = arg
+        code.set_options(mode=arg)
     elif kind == "model" and arg in code_agent.MODEL_OPTIONS:
-        code.model = arg
+        code.set_options(model=arg)
     elif kind == "effort" and arg in code_agent.EFFORTS:
-        code.effort = arg
+        code.set_options(effort=arg)
     elif kind == "approve" and isinstance(arg, dict):
         resolve_approval(str(arg.get("id")), str(arg.get("decision")))
     elif kind == "dictate":
