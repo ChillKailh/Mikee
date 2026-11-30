@@ -2651,6 +2651,37 @@ class TestTelegramAndTasks(unittest.TestCase):
         self.assertEqual(len(tb.chunks("а" * 9000)), 3)
 
 
+class TestKnowledgeFilePrivacy(unittest.TestCase):
+    def test_file_index_skips_sensitive_names_and_redacts_document_content(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            ordinary = os.path.join(root, "project-notes.txt")
+            credentials = os.path.join(root, "credentials.txt")
+            env_file = os.path.join(root, ".env.local.txt")
+            with open(ordinary, "w", encoding="utf-8") as f:
+                f.write("Keep this normal project note.\\nAWS_SECRET_ACCESS_KEY = do-not-index-this-value\\n")
+            for path in (credentials, env_file):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("PRIVATE_TOKEN=never-index-this-file")
+            docs = knowledge.file_docs([root])
+            names = [doc[2] for doc in docs]
+            self.assertEqual(names, ["project-notes.txt"])
+            chunks = docs[0][4]()
+            joined = " ".join(chunks)
+            self.assertIn("Keep this normal project note.", joined)
+            self.assertNotIn("do-not-index-this-value", joined)
+            self.assertIn("[строка скрыта: возможный секрет]", joined)
+
+    def test_direct_sensitive_file_is_not_added_to_knowledge(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "service-account.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('{"private_key": "do-not-read"}')
+            self.assertEqual(knowledge.file_docs([path]), [])
+            self.assertEqual(knowledge.read_file(path), "")
+
+
 class TestPendingConfirmation(unittest.TestCase):
     def test_pending_confirmation_expires_and_requires_timestamp(self):
         import core
