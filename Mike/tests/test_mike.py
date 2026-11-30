@@ -90,6 +90,28 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertEqual(registry.active_names, ())
 
 
+    def test_wait_or_restore_restores_after_timeout(self):
+        calls = []
+        self.assertFalse(background_tasks.wait_or_restore(
+            lambda: False, lambda: calls.append("restore")))
+        self.assertEqual(calls, ["restore"])
+
+    def test_wait_or_restore_restores_and_reraises_wait_error(self):
+        calls = []
+
+        def fail_wait():
+            raise RuntimeError("wait failed")
+
+        with self.assertRaisesRegex(RuntimeError, "wait failed"):
+            background_tasks.wait_or_restore(fail_wait, lambda: calls.append("restore"))
+        self.assertEqual(calls, ["restore"])
+
+    def test_wait_or_restore_does_not_restore_after_success(self):
+        calls = []
+        self.assertTrue(background_tasks.wait_or_restore(
+            lambda: True, lambda: calls.append("restore")))
+        self.assertEqual(calls, [])
+
     def test_exclusive_operation_supports_nested_lifecycle_calls(self):
         lock = threading.RLock()
         nested = []
