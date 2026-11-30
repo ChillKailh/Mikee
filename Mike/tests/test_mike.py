@@ -1791,6 +1791,16 @@ class TestPlugins(unittest.TestCase):
 
 
 class TestLocalCommandValidation(unittest.TestCase):
+    def test_local_code_reports_mcp_approval_denial(self):
+        project = tempfile.mkdtemp()
+        history = []
+        response = {"message": {"content": "Модель завершила"}, "mcp_approval_denied": True}
+        with mock.patch.object(local_code, "ensure_project_brain"), \
+                mock.patch("mcp_connectors.chat", return_value=response):
+            result = local_code.run("запрос", project, "ask", history)
+        self.assertFalse(result["ok"])
+        self.assertIn("не получило подтверждение", result["text"])
+
     def test_command_is_argv_and_shells_are_blocked(self):
         self.assertEqual(local_code._command_argv({"command": ["python", "-V"]}), ["python", "-V"])
         for executable in ("cmd.exe", "powershell.exe", "pwsh", "bash", "sh", "wsl", "script.cmd", "script.ps1"):
