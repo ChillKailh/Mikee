@@ -346,10 +346,11 @@ def confirm_pending(pend: dict) -> str:
         experts.delete(exp)
         return f"Удалил эксперта «{exp['topic']}»."
     if pend["kind"] == "close_all":
-        wins = desktop.closable(config.CLOSE_ALL_KEEP)
-        for w in wins:
-            desktop.close_window(w["hwnd"])
-        return f"Закрываю окон: {len(wins)}. Где есть несохранённое — программы спросят сами."
+        windows_to_close = pend.get("windows", [])
+        closed = desktop.close_windows_matching(windows_to_close)
+        if not closed:
+            return "Не закрыл окна: они уже закрыты или изменились после запроса."
+        return f"Закрываю окон: {closed} из {len(windows_to_close)}. Где есть несохранённое — программы спросят сами."
     if pend["kind"] == "memory_cleanup":
         features._memory_save(pend["items"])
         return f"Готово: в памяти теперь {len(pend['items'])} фактов вместо {pend['before']}."
@@ -3830,7 +3831,13 @@ def tools_command(t: str, text: str):
         if not wins:
             return "Закрывать нечего — открытых окон нет."
         names = sorted({desktop.app_name(w["exe"]) for w in wins})
-        set_pending({"kind": "close_all"})
+        set_pending({
+            "kind": "close_all",
+            "windows": [
+                {"hwnd": w["hwnd"], "pid": w["pid"], "exe": w["exe"], "title": w["title"]}
+                for w in wins
+            ],
+        })
         keep = ", ".join(desktop.app_name(k).capitalize() for k in config.CLOSE_ALL_KEEP)
         return (f"Закрыть окон: {len(wins)} — {', '.join(names[:8])}{'…' if len(names) > 8 else ''}? "
                 f"Mike{' и ' + keep if keep else ''} не трогаю. Скажите да или нет.")
@@ -3844,7 +3851,7 @@ def tools_command(t: str, text: str):
                 return ""
             return "Скажите это голосом, находясь в нужном окне: сейчас активно окно Mike."
         if verb == "закрой":
-            desktop.close_window(fg["hwnd"])
+            desktop.close_window(fg["hwnd"], expected_pid=fg.get("pid"))
             return ""
         desktop.show_window(fg["hwnd"], "min" if verb == "сверни" else "max")
         return ""
