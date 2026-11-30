@@ -51,19 +51,19 @@ def known_folder(name: str):
         ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(buf))
         path = buf.value
         ctypes.windll.ole32.CoTaskMemFree(buf)
-        if path and os.path.isdir(path):
+        if path and os.path.isdir(path) and not _is_link_or_junction(path):
             return path
     except Exception:
         pass
     path = os.path.join(HOME, sub)
-    return path if os.path.isdir(path) else None
+    return path if os.path.isdir(path) and not _is_link_or_junction(path) else None
 
 
 def search_roots() -> list:
     roots = [known_folder(n) for n in ("рабочий стол", "документы", "загрузки", "изображения", "видео", "музыка")]
     out = []
     for r in roots:
-        if r and os.path.isdir(r) and not any(os.path.normcase(r).startswith(os.path.normcase(o) + os.sep) for o in out):
+        if r and os.path.isdir(r) and not _is_link_or_junction(r) and not any(os.path.normcase(r).startswith(os.path.normcase(o) + os.sep) for o in out):
             out = [o for o in out if not os.path.normcase(o).startswith(os.path.normcase(r) + os.sep)] + [r]
     return out
 
@@ -82,14 +82,22 @@ def find_files(query: str, limit: int = 8, budget: float = 4.0) -> list:
     limit = min(limit, 50)
     if isinstance(budget, bool) or not isinstance(budget, (int, float)):
         return []
-    if not math.isfinite(budget) or budget <= 0:
+    if budget <= 0:
         return []
-    budget = min(float(budget), 30.0)
+    try:
+        budget = float(budget)
+    except (OverflowError, TypeError, ValueError):
+        return []
+    if not math.isfinite(budget):
+        return []
+    budget = min(budget, 30.0)
     stems = _stems(query)
     if not stems:
         return []
     hits, t0 = [], time.monotonic()
     for root in search_roots():
+        if not os.path.isdir(root) or _is_link_or_junction(root):
+            continue
         base = root.rstrip(os.sep).count(os.sep)
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             if dirpath.count(os.sep) - base >= MAX_DEPTH:
@@ -215,6 +223,8 @@ def kill(pid: int, expected_exe: str = "", expected_create_time=None) -> bool:
     """Завершить только тот же процесс, который пользователь видел в списке зависших."""
     import psutil
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    if not isinstance(expected_exe, str) or not expected_exe or expected_create_time is None:
         return False
     try:
         process = psutil.Process(pid)
