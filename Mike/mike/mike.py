@@ -2707,20 +2707,30 @@ def approval_request(payload: dict) -> dict:
     key = approval_key(tool, inp)
     if key in session_allow and session_allow_applies(tool, inp):
         return {"allow": True}
-    aid = secrets.token_hex(4)
     title, detail = code_agent.describe_tool(tool, inp)
-    pending_approvals[aid] = {"ev": threading.Event(), "res": None, "key": key, "title": title,
-                              "tool": tool, "origin": origin}
-    ui.code_event({"t": "approval", "id": aid, "title": title, "detail": detail, "tool": tool, "origin": origin})
     from_tg = bool(payload.get("_from_tg")) or (origin == "code" and getattr(code, "origin", None) == "tg") or \
         (origin in ("assistant", "mcp") and state.get("origin") == "tg")
     away = not ui.visible
+    telegram_detail = code_agent.approval_detail_for_telegram(tool, detail)
+    if from_tg and telegram_detail is None:
+        tg_send("🚫 Запуск отменён: полная команда не помещается в безопасное сообщение подтверждения. "
+                "Сократите команду и повторите запрос.", force=True)
+        return {"allow": False, "message": "Полную команду нельзя показать в Telegram целиком."}
+    aid = secrets.token_hex(4)
+    pending_approvals[aid] = {"ev": threading.Event(), "res": None, "key": key, "title": title,
+                              "tool": tool, "origin": origin}
+    ui.code_event({"t": "approval", "id": aid, "title": title, "detail": detail, "tool": tool, "origin": origin})
     if from_tg or (away and config.TG_NOTIFY):
-        # вы с телефона (или окна Mike не видно) — спрашиваем и в Telegram, кнопками
-        buttons = [[("✅ Разрешить", f"a:{aid}:allow"), ("❌ Отклонить", f"a:{aid}:deny")]]
-        if tool not in ("ScreenAgent", "LocalCommand", "SelfBuildTest"):
-            buttons.append([("Разрешать в этой сессии", f"a:{aid}:always")])
-        tg_send(f"🔐 Нужно разрешение: {title}\n\n{detail[:1200]}", force=from_tg, buttons=buttons)
+        # Команду LocalCommand отправляем только целиком; при переполнении Telegram-карточка не даёт разрешить её.
+        if telegram_detail is None:
+            tg_send("🔐 Требуется подтверждение в полном окне Mike. "
+                    "Полная команда не помещается в сообщение Telegram; кнопки разрешения здесь отключены.",
+                    force=from_tg)
+        else:
+            buttons = [[("✅ Разрешить", f"a:{aid}:allow"), ("❌ Отклонить", f"a:{aid}:deny")]]
+            if tool not in ("ScreenAgent", "LocalCommand", "SelfBuildTest"):
+                buttons.append([("Разрешать в этой сессии", f"a:{aid}:always")])
+            tg_send(f"🔐 Нужно разрешение: {title}\n\n{telegram_detail}", force=from_tg, buttons=buttons)
     if not from_tg:
         if away:
             ui.show()
