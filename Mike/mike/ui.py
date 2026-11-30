@@ -205,6 +205,11 @@ class UI:
         self.overlay_enabled = config.OVERLAY_ENABLED
         self._ov_state = None    # что сейчас на плашке (None — спрятана)
         self._level = 0.0        # громкость голоса с микрофона — для эквалайзера на плашке
+        self._level_lock = threading.Lock()
+        self._level_stop = threading.Event()
+        self._level_stop.set()
+        self._level_thread = None
+        self._level_desired = False
         self.on_text = None      # Mike подставляет обработчики запросов из окна
         self.on_clear_history = None
         self.on_dictate = None
@@ -456,16 +461,70 @@ class UI:
         """Громкость голоса (без шума) — плашка «СЛУШАЮ» показывает её эквалайзером."""
         self._level = rms
 
-    def _level_loop(self):
-        """~14 раз в секунду передаёт громкость на плашку, пока она показывает «СЛУШАЮ»."""
-        import time
-        while self.overlay_enabled:
-            time.sleep(0.07)
-            if self._ov_state == "listening":
-                try:
-                    self.overlay.run_js(f"lvl({self._level:.5f})")
-                except Exception:
-                    pass
+    def _level_loop(self, stop_event):
+        """~14 раз в секунду передаёт громкость на плашку до остановки службы."""
+        current = threading.current_thread()
+        try:
+            while not stop_event.wait(0.07):
+                if not self.overlay_enabled:
+                    break
+                if self._ov_state == "listening":
+                    try:
+                        self.overlay.run_js(f"lvl({self._level:.5f})")
+                    except Exception:
+                        pass
+        finally:
+            with self._level_lock:
+                if self._level_thread is current:
+                    self._level_thread = None
+                restart = self._level_desired and self.overlay_enabled and self.overlay_loaded.is_set()
+            # start мог прийти одновременно с завершением старого потока.
+            if restart:
+                self.start_level_worker()
+
+    def start_level_worker(self):
+        """Запустить или восстановить единственный поток эквалайзера плашки."""
+        with self._level_lock:
+            if not self.overlay_enabled or not self.overlay_loaded.is_set():
+                self._level_desired = False
+                return False
+            self._level_desired = True
+            if self._level_thread is not None and self._level_thread.is_alive():
+                self._level_stop.clear()
+                return True
+            stop_event = threading.Event()
+            thread = threading.Thread(target=self._level_loop, args=(stop_event,),
+                                      name="Mike-overlay-level", daemon=True)
+            self._level_stop = stop_event
+            self._level_thread = thread
+            try:
+                thread.start()
+            except Exception as exc:
+                stop_event.set()
+                self._level_desired = False
+                self._level_thread = None
+                print(f"[плашка] не удалось запустить обновление громкости: {type(exc).__name__}: {exc}")
+                return False
+            return True
+
+    def stop_level_worker(self, timeout=2.0):
+        """Остановить поток эквалайзера и дождаться его выхода."""
+        with self._level_lock:
+            self._level_desired = False
+            stop_event = self._level_stop
+            thread = self._level_thread
+            stop_event.set()
+        if thread is None:
+            return True
+        if thread is threading.current_thread():
+            return False
+        thread.join(timeout=max(0.0, float(timeout)))
+        if thread.is_alive():
+            return False
+        with self._level_lock:
+            if self._level_thread is thread:
+                self._level_thread = None
+        return True
 
     # --- плашка-уведомление ---
     def _overlay_hwnd(self):
@@ -482,7 +541,7 @@ class UI:
             _dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)   # скруглённые углы Windows 11
             self.overlay_loaded.set()
             self._overlay_place(on_screen=False)
-            threading.Thread(target=self._level_loop, daemon=True).start()
+            self.start_level_worker()
         except Exception as e:
             print("overlay:", e)
             self.overlay_enabled = False
@@ -511,7 +570,7 @@ class UI:
             self.overlay_enabled = False
 
     def _overlay_hide(self):
-        if not self.overlay_enabled or not self.overlay_loaded.is_set() or self._ov_state is None:
+        if not self.overlay_loaded.is_set() or self._ov_state is None:
             return
         self._ov_state = None
         try:

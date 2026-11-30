@@ -2129,7 +2129,44 @@ class TestFeatures(unittest.TestCase):
 
 
 class TestUIState(unittest.TestCase):
-    """Окно без запуска: настоящие add/history/clear (раньше тесты подменяли их и пропустили поломку)."""
+    """Окно без запуска: настоящие add/history/clear и lifecycle плашки."""
+
+    def test_overlay_level_worker_start_stop_and_restart(self):
+        import ui as ui_mod
+        u = ui_mod.UI()
+        u.overlay_loaded.set()
+        self.assertTrue(u.start_level_worker())
+        first = u._level_thread
+        self.assertIsNotNone(first)
+        self.assertTrue(u.start_level_worker())
+        self.assertIs(u._level_thread, first)
+        self.assertTrue(u.stop_level_worker(timeout=1))
+        self.assertFalse(first.is_alive())
+        self.assertIsNone(u._level_thread)
+        self.assertTrue(u.start_level_worker())
+        second = u._level_thread
+        self.assertIsNot(second, first)
+        self.assertTrue(u.stop_level_worker(timeout=1))
+        self.assertFalse(second.is_alive())
+
+    def test_overlay_level_worker_waits_for_loaded_window(self):
+        import ui as ui_mod
+        u = ui_mod.UI()
+        self.assertFalse(u.start_level_worker())
+        self.assertIsNone(u._level_thread)
+
+    def test_overlay_disable_stops_worker_and_hides_visible_overlay(self):
+        import ui as ui_mod
+        u = ui_mod.UI()
+        u.overlay_loaded.set()
+        u.overlay = mock.Mock()
+        u._ov_state = "listening"
+        u.overlay_enabled = False
+        with mock.patch.object(u, "_overlay_place") as place:
+            u._overlay_hide()
+        self.assertIsNone(u._ov_state)
+        place.assert_called_once_with(on_screen=False)
+        u.overlay.run_js.assert_called_once_with("setOverlay('hidden')")
 
     def test_history_add_and_clear(self):
         import ui as ui_mod

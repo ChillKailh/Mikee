@@ -2817,6 +2817,7 @@ def _restore_background_services():
         except Exception as exc:
             print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
     _start_core_services()
+    ui.start_level_worker()
     home.resume_refreshes()
     try:
         desktop.start_snippets(features.type_text)
@@ -2904,6 +2905,10 @@ def _stop_background_services(timeout=5.0):
             return False
     except Exception as exc:
         print(f"[быстрые вставки] не удалось остановить: {type(exc).__name__}: {exc}")
+        _restore_background_services()
+        return False
+    if not ui.stop_level_worker(timeout=timeout):
+        print("[плашка] поток обновления громкости не завершился; закрытие отменено.")
         _restore_background_services()
         return False
     return True
@@ -4329,7 +4334,10 @@ def ui_save_settings(changes: dict) -> bool:
         set_wake(bool(changes["WAKE_ENABLED"]))
     ui.overlay_enabled = config.OVERLAY_ENABLED
     if not config.OVERLAY_ENABLED:
+        ui.stop_level_worker()
         ui._overlay_hide()
+    else:
+        ui.start_level_worker()
     if tray_icon:
         tray_icon.refresh()
     if {"HOME_CITY", "CALENDAR_ICS_URL", "TODOIST_TOKEN"} & set(changes):
