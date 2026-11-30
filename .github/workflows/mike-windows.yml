@@ -27,6 +27,18 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r mike/requirements.txt
           python -m pip install ruff
-      - name: Запустить обязательные проверки
+      - name: Запустить обязательные проверки с сохранением диагностики
         working-directory: Mike
-        run: python tests/run_checks.py
+        shell: pwsh
+        run: |
+          python tests/run_checks.py *>&1 | Tee-Object -FilePath check-output.txt
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+      - name: Сохранить лог неудачной проверки
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mike-check-diagnostics
+          path: Mike/check-output.txt
+          if-no-files-found: warn
