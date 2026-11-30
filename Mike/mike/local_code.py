@@ -585,7 +585,8 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
         cancel=cancel, timeout=config.OLLAMA_TIMEOUT,
         extra_tools=tools, extra_handler=handle_local_tool,
     )
-    if approval_denied or (response.get("mcp_approval_denied") if isinstance(response, dict) else False):
+    mcp_denied = bool(response.get("mcp_approval_denied")) if isinstance(response, dict) else False
+    if approval_denied or mcp_denied:
         answer = "Остановился: действие не получило подтверждение и не выполнялось."
     else:
         answer = str((response.get("message") or {}).get("content") or "").strip()
@@ -594,4 +595,4 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     emit({"t": "text", "text": answer, "streamed": True})
     history.extend([{"role": "user", "content": str(prompt)}, {"role": "assistant", "content": answer}])
     del history[:-12]
-    return {"text": answer, "ok": not approval_denied, "edited": sorted(edited), "seconds": round(time.monotonic() - start)}
+    return {"text": answer, "ok": not (approval_denied or mcp_denied), "edited": sorted(edited), "seconds": round(time.monotonic() - start)}
