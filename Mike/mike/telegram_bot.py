@@ -314,6 +314,7 @@ class Bot:
                 self._restart_requested = False
                 raise
             return True
+
     def is_worker_thread(self) -> bool:
         """True, если вызов пришёл из собственного обработчика Telegram."""
         return getattr(self._worker_context, "generation", None) is not None

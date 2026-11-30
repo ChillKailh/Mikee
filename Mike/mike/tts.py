@@ -121,14 +121,15 @@ def _warm_worker(stop_event):
         with _WARM_LOCK:
             restart = _WARM_THREAD is current and _WARM_RESTART
             if restart:
-                _WARM_RESTART = False
 
                 def restart_after_exit():
                     current.join()
                     with _WARM_LOCK:
                         if _WARM_THREAD is current:
                             _WARM_THREAD = None
-                            start_warm_cache()
+                            if _WARM_RESTART:
+                                _WARM_RESTART = False
+                                start_warm_cache()
 
                 helper = threading.Thread(target=restart_after_exit,
                                           name="Mike-TTS-warm-restart", daemon=True)

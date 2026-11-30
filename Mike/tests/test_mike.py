@@ -1602,6 +1602,35 @@ class TestTTSWarmCache(unittest.TestCase):
             tts.stop_warm_cache(timeout=1)
             tts.config.TTS_ENGINE = old_engine
 
+    def test_second_shutdown_cancels_queued_warm_cache_restart(self):
+        import threading
+        import tts
+
+        old_engine = tts.config.TTS_ENGINE
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+
+        def synth(_phrase):
+            calls.append(_phrase)
+            entered.set()
+            release.wait(2)
+
+        tts.config.TTS_ENGINE = "edge"
+        try:
+            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+                self.assertTrue(tts.start_warm_cache())
+                self.assertTrue(entered.wait(1))
+                self.assertFalse(tts.stop_warm_cache(timeout=0.01))
+                self.assertTrue(tts.start_warm_cache())
+                self.assertFalse(tts.stop_warm_cache(timeout=0.01))
+                release.set()
+                self.assertTrue(tts.stop_warm_cache(timeout=1))
+                self.assertEqual(len(calls), 1)
+        finally:
+            release.set()
+            tts.stop_warm_cache(timeout=1)
+            tts.config.TTS_ENGINE = old_engine
+
     def test_warm_cache_checks_stop_between_phrases(self):
         import threading
         import tts
