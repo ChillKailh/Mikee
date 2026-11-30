@@ -313,6 +313,7 @@ class _Hub:
                 cancel=cancel, timeout=timeout, model=model, think=think)
 
         calls_used = 0
+        approval_denied = False
         response = await generate()
         for turn in range(6):
             message = response.get("message") or {}
@@ -321,63 +322,70 @@ class _Hub:
                 return response
             messages.append(message)
             for call in calls:
-                if calls_used >= 8:
-                    messages.append({"role": "tool", "name": "mcp_limit", "content":
-                                     "Лимит одного запроса — 8 вызовов MCP."})
-                    break
                 fn = call.get("function") or {}
                 function_name = str(fn.get("name") or "")
-                args = fn.get("arguments") or {}
-                if isinstance(args, str):
-                    try:
-                        args = json.loads(args)
-                    except json.JSONDecodeError:
-                        args = {}
-                if not isinstance(args, dict):
-                    args = {}
-                info = self.tool_map.get(function_name)
+                raw_args = fn.get("arguments") or {}
                 output = ""
-                if not info:
-                    output = "Инструмент MCP не найден."
+                if approval_denied:
+                    output = "Действие заблокировано: ранее пользователь отказал в подтверждении."
+                elif calls_used >= 8:
+                    output = "Лимит одного запроса — 8 вызовов MCP."
                 else:
-                    server, tool_name, session, readonly, kind = info
-                    calls_used += 1
-                    if kind == 'web':
+                    args_error = False
+                    if isinstance(raw_args, str):
                         try:
-                            import web_tools
-                            output = await asyncio.to_thread(web_tools.call, tool_name, args)
-                        except Exception as exc:
-                            from web_tools import WebError
-                            output = f'Веб-инструмент: {exc}' if isinstance(exc, WebError) else f'Ошибка веб-инструмента ({type(exc).__name__}).'
-                    elif kind == 'extra':
-                        if not self.extra_handler:
-                            output = 'Локальный инструмент недоступен.'
-                        else:
-                            try:
-                                output = await asyncio.to_thread(self.extra_handler, tool_name, args)
-                            except Exception as exc:
-                                output = f'Ошибка локального инструмента ({type(exc).__name__}).'
+                            args = json.loads(raw_args)
+                        except json.JSONDecodeError:
+                            args, args_error = {}, True
                     else:
-                        if not readonly:
-                            if not approve:
-                                output = 'Действие остановлено: нет окна подтверждения Mike.'
+                        args = raw_args
+                    if args_error or not isinstance(args, dict):
+                        output = "Ошибка: аргументы инструмента должны быть корректным JSON-объектом."
+                    else:
+                        info = self.tool_map.get(function_name)
+                        if not info:
+                            output = "Инструмент MCP не найден."
+                        else:
+                            server, tool_name, session, readonly, kind = info
+                            calls_used += 1
+                            if kind == 'web':
+                                try:
+                                    import web_tools
+                                    output = await asyncio.to_thread(web_tools.call, tool_name, args)
+                                except Exception as exc:
+                                    from web_tools import WebError
+                                    output = f'Веб-инструмент: {exc}' if isinstance(exc, WebError) else f'Ошибка веб-инструмента ({type(exc).__name__}).'
+                            elif kind == 'extra':
+                                if not self.extra_handler:
+                                    output = 'Локальный инструмент недоступен.'
+                                else:
+                                    try:
+                                        output = await asyncio.to_thread(self.extra_handler, tool_name, args)
+                                    except Exception as exc:
+                                        output = f'Ошибка локального инструмента ({type(exc).__name__}).'
                             else:
-                                payload = {'tool_name': f'mcp__{server["name"]}__{tool_name}',
-                                           'input': _safe_args(args), '_origin': 'mcp'}
-                                decision = await asyncio.to_thread(approve, payload) or {}
-                                if not decision.get('allow'):
-                                    output = decision.get('message') or 'Пользователь отклонил действие.'
-                        if not output:
-                            try:
-                                result = await asyncio.wait_for(session.call_tool(
-                                    tool_name, arguments=args, read_timeout_seconds=45), timeout=50)
-                                output = _result_text(result)
-                                if getattr(result, 'isError', False):
-                                    output = 'Ошибка MCP: ' + output
-                            except Exception as exc:
-                                output = f'Ошибка MCP ({type(exc).__name__}).'
+                                if not readonly:
+                                    if not approve:
+                                        output = 'Действие остановлено: нет окна Mike для подтверждения.'
+                                        approval_denied = True
+                                    else:
+                                        payload = {'tool_name': f'mcp__{server["name"]}__{tool_name}',
+                                                   'input': _safe_args(args), '_origin': 'mcp'}
+                                        decision = await asyncio.to_thread(approve, payload) or {}
+                                        if not decision.get('allow'):
+                                            output = decision.get('message') or 'Пользователь отклонил действие.'
+                                            approval_denied = True
+                                if not output:
+                                    try:
+                                        result = await asyncio.wait_for(session.call_tool(
+                                            tool_name, arguments=args, read_timeout_seconds=45), timeout=50)
+                                        output = _result_text(result)
+                                        if getattr(result, 'isError', False):
+                                            output = 'Ошибка MCP: ' + output
+                                    except Exception as exc:
+                                        output = f'Ошибка MCP ({type(exc).__name__}).'
                 messages.append({"role": "tool", "tool_name": function_name, "content": _wrap_tool_output(function_name, output)})
-            response = await generate(use_tools=turn < 5 and calls_used < 8)
+            response = await generate(use_tools=turn < 5 and calls_used < 8 and not approval_denied)
         return response
 
     async def close(self):
