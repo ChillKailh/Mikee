@@ -16,7 +16,7 @@ def main():
         payload = json.load(sys.stdin)
         path = os.path.abspath(str(payload["path"]))
         text = str(payload.get("text", ""))
-        plugins_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), "plugins"))
+        plugins_dir = os.path.realpath(str(payload["root"]))
         real_path = os.path.realpath(path)
         if os.path.islink(path) or not os.path.isfile(path) or os.path.commonpath([plugins_dir, real_path]) != plugins_dir:
             raise ValueError("plugin path is outside the configured folder")
