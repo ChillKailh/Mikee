@@ -4,7 +4,7 @@
 - приложение на планшете (Noteshelf и т. п.) само сохраняет тетради в PDF в OneDrive, OneDrive переносит их на ПК;
 - Mike раз в несколько минут смотрит в папку; изменился файл — перерисовывает страницы в картинки (локально,
   pypdfium2) и сравнивает «отпечатки»: распознаются ТОЛЬКО новые и изменённые страницы;
-- страницу распознаёт Claude (почерк → Markdown, формулы — LaTeX, схемы — описанием), не больше N страниц в день;
+- страницу распознаёт подключённая модель Vision Ollama (почерк → Markdown, формулы — LaTeX, схемы — описанием), не больше N страниц в день;
 - текст тетради — в mike\\конспекты\\<тетрадь>.md (можно читать и править), оттуда — в базу знаний.
 Распознанные тексты страниц хранятся в cache\\handnotes — при сбое или лимите Mike продолжит с того же места.
 """
@@ -22,7 +22,7 @@ CACHE_DIR = os.path.join(HERE, "cache", "handnotes")
 STATE_FILE = os.path.join(CACHE_DIR, "state.json")
 SETTINGS_FILE = os.path.join(HERE, "handnotes.json")
 FILE_TYPES = (".pdf", ".png", ".jpg", ".jpeg")
-OCR_WIDTH = 1100        # ширина картинки страницы для Claude: почерк читается, токенов немного (~1,5 тыс.)
+OCR_WIDTH = 1100        # ширина картинки для локальной Vision-модели: почерк читается, контекст ограничен
 EMPTY = "ПУСТО"
 
 PROMPT = ("Это страница рукописного конспекта пользователя.\n"
@@ -235,7 +235,7 @@ class Service:
                 img.save(os.path.join(page_dir, img_name), quality=88)
                 try:
                     text = self.ocr(os.path.join(page_dir, img_name), page_dir).strip()
-                except Exception as e:     # лимит Claude, нет сети — продолжим позже с этой же страницы
+                except Exception as e:     # модель недоступна или произошёл сбой — повторим позже с этой же страницы
                     self.error = str(e)[:200]
                     self.paused_until = time.time() + 1800
                     incomplete, stopped = True, True
