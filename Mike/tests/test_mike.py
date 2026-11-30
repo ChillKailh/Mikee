@@ -1281,6 +1281,86 @@ class TestSkills(unittest.TestCase):
         self.assertFalse(skills.validate({"name": "x", "triggers": ["x"], "steps": [{"type": "rm"}]})[0])
 
 
+class TestLectureRecorderLifecycle(unittest.TestCase):
+    def test_stop_waits_for_recording_workers_and_prevents_overlapping_start(self):
+        import sys
+        import threading
+        import lecture
+        import numpy as np
+        from types import SimpleNamespace
+
+        entered, release = threading.Event(), threading.Event()
+
+        class FakeRecorder:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def record(self, numframes):
+                entered.set()
+                release.wait(2)
+                return np.zeros((numframes, 1), dtype=np.float32)
+
+        class FakeDevice:
+            def recorder(self, **_kwargs):
+                return FakeRecorder()
+
+        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        root = tempfile.mkdtemp()
+        recorder = lecture.Recorder()
+        with mock.patch.object(lecture, "DATA_DIR", root), \
+                mock.patch.dict(sys.modules, {"soundcard": fake_soundcard}):
+            self.assertEqual(recorder.start("тестовая запись", use_system=False), ["mic"])
+            self.assertTrue(entered.wait(1))
+            with self.assertRaises(TimeoutError):
+                recorder.stop(timeout=0.01)
+            self.assertTrue(recorder.running)
+            with self.assertRaises(RuntimeError):
+                recorder.start("вторая запись", use_mic=True, use_system=False)
+            release.set()
+            output = recorder.stop(timeout=2)
+
+        self.assertTrue(os.path.isfile(output))
+        self.assertFalse(recorder.running)
+        self.assertFalse(any(thread.is_alive() for thread in recorder._threads))
+        self.assertEqual(recorder.stop(), output)
+
+    def test_start_rejects_second_session_while_workers_are_active(self):
+        import sys
+        import threading
+        import lecture
+        import numpy as np
+        from types import SimpleNamespace
+
+        entered, release = threading.Event(), threading.Event()
+
+        class FakeRecorder:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def record(self, numframes):
+                entered.set()
+                release.wait(2)
+                return np.zeros((numframes, 1), dtype=np.float32)
+
+        class FakeDevice:
+            def recorder(self, **_kwargs):
+                return FakeRecorder()
+
+        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        root = tempfile.mkdtemp()
+        recorder = lecture.Recorder()
+        with mock.patch.object(lecture, "DATA_DIR", root), \
+                mock.patch.dict(sys.modules, {"soundcard": fake_soundcard}):
+            recorder.start("первая", use_system=False)
+            self.assertTrue(entered.wait(1))
+            with self.assertRaises(RuntimeError):
+                recorder.start("вторая", use_system=False)
+            release.set()
+            recorder.stop(timeout=2)
+
+
 class TestUsage(unittest.TestCase):
     def test_status_reports_installed_and_missing_local_models(self):
         models = [

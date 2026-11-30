@@ -113,7 +113,7 @@ from ui import UI, HISTORY_FILE  # noqa: F401 — UI: старые ссылки 
 
 from core import ui  # общее состояние Mike — в core.py
 
-from voice import (BLOCK, SAMPLE_RATE, Mic, SpeechStream, _listen_cancel, _rejects, _rejects_since, _speak_worker, _speaking, _vad, _wake_whisper, barge_transcribe, capture_utterance, clean_for_speech, flush_rejects, is_speaking, is_stop_phrase, looks_like_loop, mic, mic_watchdog, note_reject, open_followup_window, set_wake, speak, split_wake, stop_speaking, tiny_transcribe, transcribe, wake_dropped, own_words)  # noqa: E402,F401 — голос и распознавание: voice.py
+from voice import (BLOCK, SAMPLE_RATE, Mic, SpeechStream, _listen_cancel, _rejects, _rejects_since, _speak_worker, _speaking, _vad, _wake_whisper, barge_transcribe, capture_utterance, clean_for_speech, flush_rejects, is_speaking, is_stop_phrase, looks_like_loop, mic, mic_watchdog, note_reject, open_followup_window, request_voice_shutdown, resume_voice_services, set_wake, speak, split_wake, stop_speaking, stop_voice_services, tiny_transcribe, transcribe, voice_shutdown_requested, wake_dropped, own_words)  # noqa: E402,F401 — голос и распознавание: voice.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -247,10 +247,13 @@ def handle_followup_audio(audio: np.ndarray):
         busy.release()
 
 
-def wake_loop():
-    while True:
+def wake_loop(stop_event=None):
+    stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
+    while not stop_event.is_set() and not voice_shutdown_requested():
         try:
             audio = capture_utterance(gated=True)
+            if stop_event.is_set() or voice_shutdown_requested():
+                break
             if audio is not None:
                 if state.pop("barge", False):
                     handle_barge_audio(audio)
@@ -261,7 +264,8 @@ def wake_loop():
                 mic.drain()
         except Exception as e:
             print("wake:", e)
-            time.sleep(1)
+            if stop_event.wait(1):
+                break
 
 
 # ---------- Локальные команды (без нейросети) ----------
@@ -2501,11 +2505,17 @@ def ui_stop():
     ui.status("idle")
 
 
-def show_window_listener():
+def show_window_listener(stop_event=None):
     """Ярлык «Mike» при уже запущенном Mike подаёт сигнал — открываем окно."""
-    while True:
-        _k32.WaitForSingleObject(_show_event, 0xFFFFFFFF)
-        ui.show()
+    stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
+    while not stop_event.is_set():
+        result = _k32.WaitForSingleObject(_show_event, 500)
+        if result == 0:  # WAIT_OBJECT_0
+            if not stop_event.is_set():
+                ui.show()
+        elif result == 0xFFFFFFFF:  # WAIT_FAILED
+            print("окно: WaitForSingleObject завершился с WAIT_FAILED")
+            break
 
 
 def on_press(_):
@@ -2602,6 +2612,71 @@ _CORE_SERVICES_LOCK = threading.RLock()
 _CORE_SERVICES_STOP = threading.Event()
 _CORE_SERVICES_STOP.set()
 _CORE_SERVICES_THREADS = []
+_APP_SERVICES_LOCK = threading.RLock()
+_APP_SERVICES_STOP = threading.Event()
+_APP_SERVICES_THREADS = []
+
+
+def _start_app_services():
+    """Запустить голосовой цикл, watchdog микрофона и сигнал открытия окна."""
+    global _APP_SERVICES_STOP, _APP_SERVICES_THREADS
+    targets = (
+        (wake_loop, "Mike-wake"),
+        (mic_watchdog, "Mike-mic-watchdog"),
+        (show_window_listener, "Mike-window-listener"),
+    )
+    with _APP_SERVICES_LOCK:
+        stop_event = _APP_SERVICES_STOP
+        if stop_event.is_set():
+            stop_event = threading.Event()
+            _APP_SERVICES_STOP = stop_event
+        existing = {thread.name: thread for thread in _APP_SERVICES_THREADS if thread.is_alive()}
+        threads = list(existing.values())
+        try:
+            for target, name in targets:
+                if name in existing:
+                    continue
+                thread = threading.Thread(target=target, args=(stop_event,), name=name, daemon=True)
+                thread.start()
+                threads.append(thread)
+            _APP_SERVICES_THREADS = threads
+        except Exception as exc:
+            stop_event.set()
+            for thread in threads:
+                thread.join(timeout=0.5)
+            _APP_SERVICES_THREADS = [thread for thread in threads if thread.is_alive()]
+            print(f"[голосовые службы] не удалось запустить: {type(exc).__name__}: {exc}")
+            return False
+        return True
+
+
+def _stop_app_services(timeout=5.0):
+    """Разбудить захват речи и остановить app-worker; при отмене выхода восстановить их."""
+    with _APP_SERVICES_LOCK:
+        stop_event = _APP_SERVICES_STOP
+        threads = list(_APP_SERVICES_THREADS)
+        stop_event.set()
+    request_voice_shutdown()
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    current = threading.current_thread()
+    for thread in threads:
+        if thread is current:
+            continue
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    alive = [thread for thread in threads if thread is not current and thread.is_alive()]
+    if alive:
+        with _APP_SERVICES_LOCK:
+            stop_event.clear()
+        resume_voice_services()
+        _start_app_services()  # восстановить только те worker, которые уже успели завершиться
+        print("[голосовые службы] выход отменён, работа продолжается: "
+              + ", ".join(thread.name for thread in alive))
+        return False
+    if not stop_voice_services():
+        return False
+    with _APP_SERVICES_LOCK:
+        _APP_SERVICES_THREADS = []
+    return True
 
 
 def _start_core_services():
@@ -2660,7 +2735,15 @@ def _stop_core_services(timeout=5.0):
 
 
 def _stop_background_services(timeout=5.0):
-    """Сначала остановить планировщики, затем службы, которыми они могут пользоваться."""
+    """Сохранить активную запись, затем остановить планировщики и зависимые ресурсы."""
+    active_recorder = globals().get("recorder")
+    if active_recorder is not None and active_recorder.running:
+        try:
+            saved = active_recorder.stop(timeout=timeout)
+            print(f"[запись] аудио сохранено перед закрытием: {saved}")
+        except Exception as exc:
+            print(f"[запись] не удалось безопасно завершить запись: {type(exc).__name__}: {exc}")
+            return False
     if not _stop_core_services(timeout=timeout):
         print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
         return False
@@ -2676,7 +2759,13 @@ def _stop_background_services(timeout=5.0):
         except Exception as exc:
             print(f"[{label}] ошибка остановки: {type(exc).__name__}: {exc}")
             stopped = False
-    return stopped
+    if not stopped:
+        _start_core_services()
+        return False
+    if not _stop_app_services(timeout=timeout):
+        _start_core_services()
+        return False
+    return True
 
 
 def restart_mike():
@@ -4176,14 +4265,11 @@ def mike_main():
     tray_icon.start()
     ui.on_status = tray_icon.status
     ui.info(mode=state["level"] or "auto", effort=config.ASSIST_EFFORT)
-    threading.Thread(target=show_window_listener, daemon=True).start()
     if "--show" in sys.argv:
         ui.show()
     ui.info(skills=len(skills.load_all()), hotkey=key_names(), talk=_key(config.HOTKEY), stt=stt.NAME)
-    threading.Thread(target=mic_watchdog, daemon=True).start()
     ui.info(mic=audio_devices.name_of(mic.device))
     set_wake(bool(config.WAKE_ENABLED))
-    threading.Thread(target=wake_loop, daemon=True).start()  # сам ждёт, пока слово «Майк» включено
     try:
         keyboard.add_hotkey(config.WINDOW_HOTKEY, lambda: ui.hide() if ui.visible else ui.show())
     except Exception as e:
@@ -4192,6 +4278,8 @@ def mike_main():
     register_skill_hotkeys()
     if not _start_core_services():
         print("[службы] периодические циклы не удалось запустить.")
+    if not _start_app_services():
+        print("[голосовые службы] не удалось запустить рабочие потоки.")
     try:
         desktop.start_snippets(features.type_text)                       # «;почта» + пробел → текст
     except Exception as e:

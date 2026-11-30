@@ -26,41 +26,63 @@ class Recorder:
         self.errors = []
         self._threads = []
         self._stop = threading.Event()
+        self._stop.set()
+        self._lock = threading.RLock()
+        self._stop_lock = threading.Lock()
+        self.output_path = ""
 
     def seconds(self) -> int:
         return int(time.time() - self.started) if self.running else 0
 
     def start(self, title: str, use_mic: bool = True, use_system: bool = True) -> list:
-        """Начать запись. Возвращает список источников, которые удалось открыть."""
-        import soundcard as sc
-        os.makedirs(DATA_DIR, exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        sources = []
-        if use_mic:
-            try:
-                sources.append(("mic", sc.default_microphone()))
-            except Exception as e:
-                self.errors.append(f"микрофон: {e}")
-        if use_system:
-            try:
-                spk = sc.default_speaker()
-                sources.append(("system", sc.get_microphone(id=str(spk.name), include_loopback=True)))
-            except Exception as e:
-                self.errors.append(f"звук компьютера: {e}")
-        if not sources:
-            raise RuntimeError("не открылся ни микрофон, ни звук компьютера")
-        self._stop.clear()
-        self.paths, self._threads = {}, []
-        self.title, self.started, self.running = title, time.time(), True
-        for name, dev in sources:
-            path = os.path.join(DATA_DIR, f"{stamp}-{name}.wav")
-            self.paths[name] = path
-            th = threading.Thread(target=self._record, args=(dev, path, name), daemon=True)
-            th.start()
-            self._threads.append(th)
-        return [n for n, _ in sources]
+        """Начать запись. Нельзя запускать новый сеанс поверх незавершённых потоков."""
+        with self._lock:
+            if self.running or any(thread.is_alive() for thread in self._threads):
+                raise RuntimeError("Предыдущая запись ещё не завершена.")
+            import soundcard as sc
+            os.makedirs(DATA_DIR, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            sources = []
+            if use_mic:
+                try:
+                    sources.append(("mic", sc.default_microphone()))
+                except Exception as e:
+                    self.errors.append(f"микрофон: {e}")
+            if use_system:
+                try:
+                    spk = sc.default_speaker()
+                    sources.append(("system", sc.get_microphone(id=str(spk.name), include_loopback=True)))
+                except Exception as e:
+                    self.errors.append(f"звук компьютера: {e}")
+            if not sources:
+                raise RuntimeError("не открылся ни микрофон, ни звук компьютера")
 
-    def _record(self, dev, path: str, name: str):
+            stop_event = threading.Event()
+            self._stop = stop_event
+            self.paths, self._threads = {}, []
+            self.output_path = ""
+            self.title, self.started, self.running = title, time.time(), True
+            started = []
+            try:
+                for name, dev in sources:
+                    path = os.path.join(DATA_DIR, f"{stamp}-{name}.wav")
+                    self.paths[name] = path
+                    thread = threading.Thread(
+                        target=self._record, args=(dev, path, name, stop_event),
+                        name=f"Mike-record-{name}", daemon=True)
+                    thread.start()
+                    started.append(thread)
+                self._threads = started
+            except Exception:
+                stop_event.set()
+                for thread in started:
+                    thread.join(timeout=1)
+                self._threads = [thread for thread in started if thread.is_alive()]
+                self.running = bool(self._threads)
+                raise
+            return [name for name, _ in sources]
+
+    def _record(self, dev, path: str, name: str, stop_event):
         with wave.open(path, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
@@ -69,20 +91,48 @@ class Recorder:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")      # «data discontinuity» при нагрузке — не страшно
                     with dev.recorder(samplerate=SR, channels=1, blocksize=BLOCK) as rec:
-                        while not self._stop.is_set():
+                        while not stop_event.is_set():
                             data = rec.record(numframes=BLOCK)
                             mono = data.mean(axis=1) if data.ndim > 1 else data
                             w.writeframes((np.clip(mono, -1, 1) * 32767).astype(np.int16).tobytes())
             except Exception as e:
                 self.errors.append(f"{name}: {type(e).__name__}: {e}")
 
-    def stop(self) -> str:
-        """Остановить и свести источники в один файл. Возвращает путь к нему."""
-        self._stop.set()
-        for th in self._threads:
-            th.join(5)
-        self.running = False
-        return mix(list(self.paths.values()))
+    def stop(self, timeout: float = 5.0) -> str:
+        """Остановить все дорожки; смешивать их только после реального выхода worker."""
+        with self._stop_lock:
+            with self._lock:
+                if not self._threads:
+                    if self.output_path:
+                        return self.output_path
+                    raise RuntimeError("Сейчас запись не выполняется.")
+                stop_event = self._stop
+                threads = list(self._threads)
+                paths = list(self.paths.values())
+                stop_event.set()
+
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            for thread in threads:
+                thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            alive = [thread for thread in threads if thread.is_alive()]
+            if alive:
+                names = ", ".join(thread.name for thread in alive)
+                raise TimeoutError(f"Не удалось остановить аудиопотоки: {names}")
+
+            with self._lock:
+                if self._threads == threads:
+                    self._threads = []
+                    self.running = False
+            try:
+                output = mix(paths)
+            except Exception:
+                # Исходные дорожки остаются на диске даже если сведение не получилось.
+                with self._lock:
+                    self.output_path = next((path for path in paths if os.path.isfile(path)), "")
+                raise
+            with self._lock:
+                self.output_path = output
+            return output
 
 
 def _read(path: str) -> np.ndarray:

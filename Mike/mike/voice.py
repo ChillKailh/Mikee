@@ -44,6 +44,7 @@ _sd_lock = threading.Lock()
 
 
 _listen_cancel = threading.Event()  # кнопка «отмена» на плашке «СЛУШАЮ»: бросить запись, ничего не выполнять
+_voice_shutdown = threading.Event()  # закрытие Mike: остановить захват и не открывать микрофон повторно
 
 
 def clean_for_speech(text: str) -> str:
@@ -218,6 +219,7 @@ class Mic:
         self.q = queue.Queue(maxsize=3000)
         self.rec = None
         self.stream = None
+        self._stream_lock = threading.RLock()
         self.device = audio_devices.pick(config.MIC_DEVICE)
         self.silent_blocks = 0   # подряд идущие блоки «цифровой тишины»
         self.rms_sum, self.rms_n = 0.0, 0   # средняя громкость фона за последнюю минуту
@@ -249,8 +251,11 @@ class Mic:
     def check_alive(self):
         """Если микрофон 20 секунд передаёт идеальную тишину — Windows, скорее всего, сменила
         устройство или оно отключилось. Ищем живой микрофон и переоткрываем поток."""
-        if self.stream is None:
+        if _voice_shutdown.is_set():
             return
+        with self._stream_lock:
+            if self.stream is None:
+                return
         dead = self.silent_blocks >= int(20 * SAMPLE_RATE / BLOCK)
         # раз в минуту: подозрительно тихий фон (пустое гнездо даёт ~0.001) — проверить другие микрофоны
         quiet = False
@@ -281,15 +286,33 @@ class Mic:
         self.start()
 
     def start(self):
-        if self.stream is None:
-            self.stream = self._open()
-            self.stream.start()
+        """Открыть микрофон один раз; после завершения приложения повторно не запускать."""
+        with self._stream_lock:
+            if _voice_shutdown.is_set():
+                return False
+            if self.stream is not None:
+                return True
+            stream = self._open()
+            try:
+                stream.start()
+            except Exception:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+                raise
+            self.stream = stream
+            return True
 
     def stop(self):
-        if self.stream is not None:
-            self.stream.stop()
-            self.stream.close()
-            self.stream = None
+        """Безопасно закрыть текущий поток и очистить очередь захвата."""
+        with self._stream_lock:
+            stream, self.stream = self.stream, None
+            if stream is not None:
+                try:
+                    stream.stop()
+                finally:
+                    stream.close()
         self.drain()
 
     def drain(self):
@@ -301,16 +324,28 @@ class Mic:
 
     def record_while_held(self, hotkey: str) -> np.ndarray:
         temp = None
+        chunks = []
+        if _voice_shutdown.is_set():
+            return np.zeros(0, dtype="float32")
         if self.stream is None:  # прослушивание выключено: открываем микрофон только на время записи
             temp = self._open()
-            temp.start()
-        self.rec = []
-        while keyboard.is_pressed(hotkey) and not _listen_cancel.is_set():
-            time.sleep(0.03)
-        chunks, self.rec = self.rec, None
-        if temp is not None:
-            temp.stop()
-            temp.close()
+            try:
+                temp.start()
+            except Exception:
+                temp.close()
+                raise
+        self.rec = chunks
+        try:
+            while (keyboard.is_pressed(hotkey) and not _listen_cancel.is_set()
+                   and not _voice_shutdown.is_set()):
+                _voice_shutdown.wait(0.03)
+        finally:
+            self.rec = None
+            if temp is not None:
+                try:
+                    temp.stop()
+                finally:
+                    temp.close()
         return np.concatenate(chunks) if chunks else np.zeros(0, dtype="float32")
 
 
@@ -349,6 +384,8 @@ def capture_utterance(start_timeout=None, gated=False, max_sec=None, silence_sec
     was_busy = False
     barge = False
     while True:
+        if _voice_shutdown.is_set():
+            return None
         if not gated and _listen_cancel.is_set():
             return None   # «отмена» на плашке: запись бросаем
         if gated and busy.locked():
@@ -505,22 +542,57 @@ def barge_transcribe(audio: np.ndarray) -> str:
     return " ".join(s.text.strip() for s in segments).strip()
 
 
-def mic_watchdog():
-    while True:
-        time.sleep(5)
+def mic_watchdog(stop_event=None):
+    """Проверять микрофон, пока живёт владелец фоновых потоков."""
+    stop_event = stop_event if stop_event is not None else _voice_shutdown
+    while not stop_event.wait(5):
+        if _voice_shutdown.is_set():
+            break
         try:
             mic.check_alive()
         except Exception as e:
             print("микрофон:", e)
 
 
+def request_voice_shutdown():
+    """Разбудить захват речи, не закрывая устройство до завершения слушателя."""
+    _voice_shutdown.set()
+    _listen_cancel.set()
+
+
+def resume_voice_services():
+    """Отменить неудачную попытку выхода и восстановить прослушивание."""
+    _voice_shutdown.clear()
+    _listen_cancel.clear()
+    if state.get("wake"):
+        mic.start()
+
+
+def stop_voice_services():
+    """Закрыть микрофон после остановки потоков, читающих его очередь."""
+    request_voice_shutdown()
+    try:
+        mic.stop()
+        return True
+    except Exception as exc:
+        print(f"микрофон: не удалось закрыть поток: {type(exc).__name__}: {exc}")
+        return False
+
+
+def voice_shutdown_requested() -> bool:
+    return _voice_shutdown.is_set()
+
+
 def set_wake(on: bool):
+    if on and _voice_shutdown.is_set():
+        return False
     state["wake"] = on
     if on:
         mic.start()
     else:
         mic.stop()
     ui.info(wake=on)
+    return True
 
 
 def transcribe(audio: np.ndarray, hint: bool = True) -> str:
