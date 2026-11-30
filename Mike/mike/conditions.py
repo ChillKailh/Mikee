@@ -6,6 +6,7 @@
 """
 import datetime as dt
 import json
+import math
 import os
 import re
 import time
@@ -69,9 +70,47 @@ def load() -> list:
     try:
         with open(FILE, encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, list) else []
     except (OSError, UnicodeError, json.JSONDecodeError):
         return []
+    if not isinstance(data, list):
+        return []
+    valid = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        what, cond = item.get("what"), item.get("cond")
+        if not isinstance(what, str) or not what.strip() or len(what) > 500:
+            continue
+        if not isinstance(cond, dict) or cond.get("type") not in {"rain", "snow", "tmin", "tmax", "wind"}:
+            continue
+        label = cond.get("label")
+        if not isinstance(label, str) or not label.strip():
+            continue
+        if cond["type"] in ("tmin", "tmax"):
+            value = cond.get("value")
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                continue
+        repeat = item.get("repeat", False)
+        if not isinstance(repeat, bool):
+            continue
+        day = item.get("day")
+        if not repeat:
+            try:
+                dt.date.fromisoformat(day)
+            except (TypeError, ValueError):
+                continue
+        checked, fired = item.get("checked", []), item.get("fired", [])
+        if (not isinstance(checked, list) or not isinstance(fired, list)
+                or any(not isinstance(value, str) for value in checked + fired)):
+            checked, fired = [], []
+        clean = dict(item)
+        clean.update(what=what.strip(), cond=dict(cond), repeat=repeat,
+                     checked=checked[-20:], fired=fired[-20:])
+        clean["cond"]["label"] = label.strip()[:100]
+        if not repeat:
+            clean["day"] = day
+        valid.append(clean)
+    return valid
 
 
 def save(items: list):
