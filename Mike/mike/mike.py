@@ -351,7 +351,7 @@ def cancel_thinking() -> bool:
 def ask_vision(question: str, text_mode: bool = False) -> str:
     """«Что у меня на экране?» — передать снимок выбранной модели и сразу удалить его."""
     path = features.screenshot()
-    system = (config.TEXT_PROMPT if text_mode else config.SYSTEM_PROMPT) + features.memory_prompt() + learning.context()
+    system = (config.TEXT_PROMPT if text_mode else config.SYSTEM_PROMPT) + features.memory_prompt() + learning.context() + learning.context()
     if state.get("critic"):
         system += config.CRITIC_PROMPT
     prompt = (f"Это снимок экрана пользователя прямо сейчас. "
