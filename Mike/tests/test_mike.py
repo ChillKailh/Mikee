@@ -1474,6 +1474,15 @@ class TestLocalVision(unittest.TestCase):
         self.assertEqual(messages[1]["content"], "Что на экране?")
         self.assertEqual(messages[1]["images"], [base64.b64encode(b"local screenshot bytes").decode("ascii")])
 
+    def test_vision_messages_rejects_oversized_image(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image_path = os.path.join(temp, "large.png")
+            with open(image_path, "wb") as f:
+                f.seek(local_code.local_llm.MAX_IMAGE_BYTES)
+                f.write(b"x")
+            with self.assertRaises(local_code.local_llm.LocalModelError):
+                local_code.local_llm.vision_messages("prompt", "system", image_path)
+
     def test_vision_chat_returns_local_model_text(self):
         with tempfile.TemporaryDirectory() as temp:
             image_path = os.path.join(temp, "screen.png")
