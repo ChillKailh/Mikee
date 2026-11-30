@@ -196,6 +196,8 @@ def validate_config(value):
             if not isinstance(raw_url, str):
                 raise ValueError(f"{name}: URL должен быть строкой.")
             url = raw_url.strip()
+            if not url or len(url) > 2048 or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+                raise ValueError(f"{name}: URL пустой, слишком длинный или содержит управляющие символы.")
             try:
                 parts = urlsplit(url)
                 host = (parts.hostname or "").lower()
