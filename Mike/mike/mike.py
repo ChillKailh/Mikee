@@ -2024,6 +2024,8 @@ def lecture_command(t: str, text: str):
         return None
     if recorder.running:
         return f"Уже записываю «{recorder.title}». Скажите «останови запись»."
+    if lecture_job.running:
+        return "Предыдущая запись ещё расшифровывается. Дождитесь готового конспекта, затем начните новую запись."
     noun = m.group(1) or "запись"
     rest = re.sub(r"\s*(только (с )?микрофон\w*|без звука компьютера|только звук (компьютера|пк))\s*", " ", m.group(3)).strip()
     kind = "созвон" if re.match(r"(созвон|звонок|разговор|совещани|собрани|встреч)", noun) else "лекция"
@@ -2784,8 +2786,8 @@ def _restore_background_services():
     _start_app_services()
     if config.TG_ENABLED:
         try:
-            if not tg.start():
-                print("[telegram] не удалось восстановить worker после отмены выхода.")
+            if not tg.restart_when_idle():
+                print("[telegram] восстановление отложено: старые worker ещё завершаются.")
         except Exception as exc:
             print(f"[telegram] восстановление не удалось: {type(exc).__name__}: {exc}")
 

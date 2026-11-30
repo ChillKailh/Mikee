@@ -141,6 +141,30 @@ class TestTelegramWorkerQueues(unittest.TestCase):
         self.assertTrue(self.bot.stop(timeout=1))
         self.assertEqual(self.bot._threads, [])
 
+    def test_restart_when_idle_waits_for_old_worker_before_new_generation(self):
+        import threading
+
+        entered, release = threading.Event(), threading.Event()
+        worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
+        self.bot._threads = [worker]
+        self.bot._started = True
+        self.bot.running = True
+        self.bot._stop_event.clear()
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        self.assertFalse(self.bot.stop(timeout=0.01))
+
+        launched = threading.Event()
+        with mock.patch.object(self.bot, "_launch_worker", side_effect=lambda *_a, **_k: launched.set()):
+            self.assertTrue(self.bot.restart_when_idle())
+            reaper = self.bot._restart_thread
+            release.set()
+            reaper.join(1)
+            self.assertFalse(reaper.is_alive())
+            self.assertTrue(launched.is_set())
+            self.assertTrue(self.bot._started)
+            self.bot.stop(timeout=1)
+
     def test_old_generation_cannot_resume_after_stop_and_restart(self):
         created = []
 
@@ -1542,6 +1566,42 @@ class TestHomeRefreshLifecycle(unittest.TestCase):
 
 
 class TestTTSWarmCache(unittest.TestCase):
+    def test_resume_during_stop_restarts_after_current_worker_exits(self):
+        import threading
+        import tts
+
+        old_engine = tts.config.TTS_ENGINE
+        entered_first, release_first = threading.Event(), threading.Event()
+        entered_second, release_second = threading.Event(), threading.Event()
+        calls = []
+
+        def synth(_phrase):
+            calls.append(_phrase)
+            if len(calls) == 1:
+                entered_first.set()
+                release_first.wait(2)
+            elif len(calls) == 2:
+                entered_second.set()
+                release_second.wait(2)
+
+        tts.config.TTS_ENGINE = "edge"
+        try:
+            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+                self.assertTrue(tts.start_warm_cache())
+                self.assertTrue(entered_first.wait(1))
+                self.assertFalse(tts.stop_warm_cache(timeout=0.01))
+                self.assertTrue(tts.start_warm_cache())
+                release_first.set()
+                self.assertTrue(entered_second.wait(1))
+                self.assertFalse(tts.stop_warm_cache(timeout=0.01))
+                release_second.set()
+                self.assertTrue(tts.stop_warm_cache(timeout=1))
+        finally:
+            release_first.set()
+            release_second.set()
+            tts.stop_warm_cache(timeout=1)
+            tts.config.TTS_ENGINE = old_engine
+
     def test_warm_cache_checks_stop_between_phrases(self):
         import threading
         import tts

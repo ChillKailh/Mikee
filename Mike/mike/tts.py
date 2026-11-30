@@ -23,6 +23,7 @@ _cache = {}  # готовый звук частых коротких фраз (�
 _WARM_LOCK = threading.RLock()
 _WARM_THREAD = None
 _WARM_STOP = None
+_WARM_RESTART = False
 
 
 def _get_piper():
@@ -112,21 +113,43 @@ def warm_cache(stop_event=None):
 
 
 def _warm_worker(stop_event):
-    global _WARM_THREAD
+    global _WARM_THREAD, _WARM_RESTART
     try:
         warm_cache(stop_event)
     finally:
+        current = threading.current_thread()
         with _WARM_LOCK:
-            if _WARM_THREAD is threading.current_thread():
+            restart = _WARM_THREAD is current and _WARM_RESTART
+            if restart:
+                _WARM_RESTART = False
+
+                def restart_after_exit():
+                    current.join()
+                    with _WARM_LOCK:
+                        if _WARM_THREAD is current:
+                            _WARM_THREAD = None
+                            start_warm_cache()
+
+                helper = threading.Thread(target=restart_after_exit,
+                                          name="Mike-TTS-warm-restart", daemon=True)
+                try:
+                    helper.start()
+                except Exception:
+                    _WARM_THREAD = None
+                    _WARM_RESTART = False
+                    raise
+            elif _WARM_THREAD is current:
                 _WARM_THREAD = None
 
 
 def start_warm_cache() -> bool:
     """Запустить не более одного потока прогрева TTS."""
-    global _WARM_THREAD, _WARM_STOP
+    global _WARM_THREAD, _WARM_STOP, _WARM_RESTART
     with _WARM_LOCK:
         if _WARM_THREAD is not None and _WARM_THREAD.is_alive():
-            return not (_WARM_STOP and _WARM_STOP.is_set())
+            if _WARM_STOP and _WARM_STOP.is_set():
+                _WARM_RESTART = True
+            return True
         stop_event = threading.Event()
         thread = threading.Thread(target=_warm_worker, args=(stop_event,),
                                   name="Mike-TTS-warm-cache", daemon=True)
@@ -142,7 +165,9 @@ def start_warm_cache() -> bool:
 
 def stop_warm_cache(timeout=1.0) -> bool:
     """Попросить прогрев завершиться и дождаться его в пределах тайм-аута."""
+    global _WARM_RESTART
     with _WARM_LOCK:
+        _WARM_RESTART = False
         stop_event, thread = _WARM_STOP, _WARM_THREAD
         if stop_event is not None:
             stop_event.set()

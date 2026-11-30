@@ -79,6 +79,8 @@ class Bot:
         self._generation = 0
         self._worker_context = threading.local()
         self._threads = []
+        self._restart_thread = None
+        self._restart_requested = False
         self._message_queue = queue.Queue(maxsize=MESSAGE_QUEUE_SIZE)
         self._callback_queue = queue.Queue(maxsize=CALLBACK_QUEUE_SIZE)
         self._background_queue = queue.Queue(maxsize=BACKGROUND_QUEUE_SIZE)
@@ -246,6 +248,7 @@ class Bot:
         with self._lifecycle_lock:
             if self._stopping:
                 return False
+            self._restart_requested = False
             self._stopping = True
             stop_event = self._stop_event
             generation = self._generation
@@ -272,6 +275,45 @@ class Bot:
             return False
         return True
 
+    def restart_when_idle(self) -> bool:
+        """Восстановить пул после отменённого выхода только после завершения старых worker."""
+        with self._lifecycle_lock:
+            if self._started:
+                return True
+            if self._stopping:
+                return False
+            alive = [thread for thread in self._threads if thread.is_alive()]
+            self._threads = alive
+            if not alive:
+                return self.start()
+            self._restart_requested = True
+            if self._restart_thread is not None and self._restart_thread.is_alive():
+                return True
+
+            def wait_and_restart():
+                current = threading.current_thread()
+                for old_thread in alive:
+                    if old_thread is not current:
+                        old_thread.join()
+                with self._lifecycle_lock:
+                    should_start = (self._restart_requested and not self._stopping
+                                    and not self._started)
+                    self._restart_requested = False
+                    if self._restart_thread is current:
+                        self._restart_thread = None
+                    if should_start:
+                        self.start()
+
+            thread = threading.Thread(target=wait_and_restart,
+                                      name="Mike-TG-restart", daemon=True)
+            self._restart_thread = thread
+            try:
+                thread.start()
+            except Exception:
+                self._restart_thread = None
+                self._restart_requested = False
+                raise
+            return True
     def is_worker_thread(self) -> bool:
         """True, если вызов пришёл из собственного обработчика Telegram."""
         return getattr(self._worker_context, "generation", None) is not None
