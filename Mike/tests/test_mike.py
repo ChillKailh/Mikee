@@ -351,6 +351,7 @@ class TestMCPConfig(unittest.TestCase):
     def test_remote_mcp_dns_check_runs_before_http_client_creation(self):
         import inspect
         source = inspect.getsource(mcp_connectors._Hub._connect)
+        self.assertIn("if parts.scheme == \"https\":", source)
         self.assertIn("_validate_public_host, parts.hostname, parts.port or 443)", source)
 
     def test_http_localhost_is_allowed_for_local_mcp(self):
