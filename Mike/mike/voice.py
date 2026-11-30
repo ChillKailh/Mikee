@@ -361,46 +361,47 @@ class Mic:
                               blocksize=BLOCK, callback=self._cb, device=self.device)
 
     def check_alive(self):
-        """Если микрофон 20 секунд передаёт идеальную тишину — Windows, скорее всего, сменила
-        устройство или оно отключилось. Ищем живой микрофон и переоткрываем поток."""
-        if _voice_shutdown.is_set():
+        """Переподключать микрофон только пока режим пробуждения включён."""
+        if _voice_shutdown.is_set() or not state.get("wake"):
             return
+        # Сериализуем восстановление с ручным включением/выключением микрофона.
+        # Иначе watchdog мог бы заново открыть устройство уже после команды «выключи прослушивание».
         with self._stream_lock:
-            if self.stream is None:
+            if _voice_shutdown.is_set() or not state.get("wake") or self.stream is None:
                 return
-        dead = self.silent_blocks >= int(20 * SAMPLE_RATE / BLOCK)
-        # раз в минуту: подозрительно тихий фон (пустое гнездо даёт ~0.001) — проверить другие микрофоны
-        quiet = False
-        if time.time() - self.last_check > 60 and self.rms_n:
-            quiet = self.rms_sum / self.rms_n < 0.002 and config.MIC_DEVICE == "auto"
-            self.rms_sum, self.rms_n, self.last_check = 0.0, 0, time.time()
-        if not dead and not quiet:
-            return
-        if dead and time.time() < self.dead_backoff_until:
+            dead = self.silent_blocks >= int(20 * SAMPLE_RATE / BLOCK)
+            quiet = False
+            if time.time() - self.last_check > 60 and self.rms_n:
+                quiet = self.rms_sum / self.rms_n < 0.002 and config.MIC_DEVICE == "auto"
+                self.rms_sum, self.rms_n, self.last_check = 0.0, 0, time.time()
+            if not dead and not quiet:
+                return
+            if dead and time.time() < self.dead_backoff_until:
+                self.silent_blocks = 0
+                return  # этот микрофон в тишине отдаёт ровный ноль — не дёргаем его каждые 20 с
+            if busy.locked() or _speaking.is_set():
+                return  # не мешаем записи и речи — проверим в следующий раз
+            print("микрофон молчит — ищу работающий" if dead else "микрофон подозрительно тихий — сравниваю с другими")
+            old = self.device
+            self.stop()
+            if _voice_shutdown.is_set() or not state.get("wake"):
+                return
+            self.device = audio_devices.pick("auto" if config.MIC_DEVICE == "auto" else config.MIC_DEVICE)
             self.silent_blocks = 0
-            return  # этот микрофон в тишине отдаёт ровный ноль (шумоподавление) — не дёргаем его каждые 20 с
-        if busy.locked() or _speaking.is_set():
-            return  # не мешаем записи и речи — проверим в следующий раз
-        print("микрофон молчит — ищу работающий" if dead else "микрофон подозрительно тихий — сравниваю с другими")
-        old = self.device
-        self.stop()
-        self.device = audio_devices.pick("auto" if config.MIC_DEVICE == "auto" else config.MIC_DEVICE)
-        self.silent_blocks = 0
-        if dead and self.device == old:
-            # другого рабочего нет (или микрофон выбран вручную): тишина — свойство устройства, а не поломка
-            self.dead_backoff_until = time.time() + 15 * 60
-            print("  тот же микрофон; следующая такая проверка — через 15 минут")
-        if quiet and self.device == old:
+            if dead and self.device == old:
+                self.dead_backoff_until = time.time() + 15 * 60
+                print("  тот же микрофон; следующая такая проверка — через 15 минут")
+            if quiet and self.device == old:
+                self.start()
+                return
+            print(f"Микрофон: {audio_devices.name_of(self.device)}")
+            ui.info(mic=audio_devices.name_of(self.device))
             self.start()
-            return
-        print(f"Микрофон: {audio_devices.name_of(self.device)}")
-        ui.info(mic=audio_devices.name_of(self.device))
-        self.start()
 
     def start(self):
         """Открыть микрофон один раз; после завершения приложения повторно не запускать."""
         with self._stream_lock:
-            if _voice_shutdown.is_set():
+            if _voice_shutdown.is_set() or not state.get("wake"):
                 return False
             if self.stream is not None:
                 return True
