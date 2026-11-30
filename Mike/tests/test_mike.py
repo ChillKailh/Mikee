@@ -3166,6 +3166,18 @@ class TestPendingConfirmation(unittest.TestCase):
 
 
 class TestSelfBuildEnvironment(unittest.TestCase):
+    def test_sandbox_test_rejects_malformed_test_entries(self):
+        import selfbuild
+        class Completed:
+            returncode = 0
+            stdout = '@@RESULT@@{"ok":true,"tests":[{}],"triggers":["demo"]}'
+            stderr = ""
+        with mock.patch.object(selfbuild.subprocess, "run", return_value=Completed()):
+            result = selfbuild.sandbox_test("TRIGGERS = ['demo']")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["tests"], [])
+        self.assertIn("неверной структуры", result["error"])
+
     def test_sandbox_test_rejects_non_object_worker_protocol(self):
         import selfbuild
         class Completed:
