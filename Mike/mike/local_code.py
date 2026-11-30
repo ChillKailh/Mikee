@@ -528,22 +528,22 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     model = model or config.OLLAMA_MODELS.get("deep", config.OLLAMA_MODEL)
     level = next((key for key, value in config.OLLAMA_MODELS.items() if value == model), "deep")
     edited, answer = set(), ""
-    command_declined = False
+    approval_denied = False
     start = time.monotonic()
 
     def handle_local_tool(name, args):
-        nonlocal command_declined
+        nonlocal approval_denied
         tid = "local-" + str(time.monotonic_ns())
         title = _tool_title(name, args)
         detail = json.dumps(args, ensure_ascii=False, indent=2)[:3000]
         emit({"t": "tool", "id": tid, "name": name, "title": title, "detail": detail})
         result, ok = "", True
         try:
-            if command_declined:
+            if approval_denied:
                 raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
             if name == "run_command":
                 if not writable:
-                    command_declined = True
+                    approval_denied = True
                     raise ProjectPathError("В режиме «только план» команды запрещены.")
                 if not approve:
                     command_declined = True
@@ -556,12 +556,13 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
             if name in ("write_file", "edit_file", "remember_project", "write_skill"):
                 if not writable:
                     raise ProjectPathError("В режиме «только план» правки запрещены.")
-                if mode != "acceptEdits":
+                if mode != "acceptEdits" or name == "remember_project":
                     if not approve:
                         raise ProjectPathError("Нет подключённого окна для одобрения правки.")
                     tool_name, inp = _approval_input(project, name, args)
                     decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
                     if not decision.get("allow"):
+                        approval_denied = True
                         raise ProjectPathError(decision.get("message") or "Пользователь отклонил правку.")
             result = _execute(project, name, args, cancel=cancel)
             if name in ("write_file", "edit_file"):
@@ -582,8 +583,8 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
         cancel=cancel, timeout=config.OLLAMA_TIMEOUT,
         extra_tools=tools, extra_handler=handle_local_tool,
     )
-    if command_declined:
-        answer = "Остановился: команда или правка не получила подтверждение и не выполнялась."
+    if approval_denied:
+        answer = "Остановился: действие не получило подтверждение и не выполнялось."
     else:
         answer = str((response.get("message") or {}).get("content") or "").strip()
     if not answer:
