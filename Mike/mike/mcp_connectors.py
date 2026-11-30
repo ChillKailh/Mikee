@@ -158,7 +158,7 @@ def validate_config(value):
             args = item.get("args", [])
             cwd = item.get("cwd", "")
             env = item.get("env", {})
-            if not command or len(command) > 500 or any(ord(ch) < 32 for ch in command) or "${" in command:
+            if not command or len(command) > 500 or any(ord(ch) < 32 or ord(ch) == 127 for ch in command) or "${" in command:
                 raise ValueError(f"{name}: укажите исполняемую команду без секретов.")
             if not isinstance(args, list) or len(args) > 50 or any(
                     not isinstance(x, str) or len(x) > 2000 or any(ord(ch) < 32 or ord(ch) == 127 for ch in x) for x in args):
