@@ -790,6 +790,13 @@ class TestLearningStore(unittest.TestCase):
         self.assertTrue(self.l.remove(approved["id"]))
         self.assertEqual(self.l.context(), "")
 
+    def test_rejects_secret_and_contact_details_in_lessons(self):
+        for text in ("password: abc123", "мой token = xyz", "me@example.com", "+1 (555) 123-4567"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.l.propose(text)
+        safe = self.l.propose("Сверяй утверждения с независимыми источниками.")
+        self.assertIsNotNone(safe)
+
     def test_bounds_and_backup(self):
         with self.assertRaises(ValueError):
             self.l.propose("")
