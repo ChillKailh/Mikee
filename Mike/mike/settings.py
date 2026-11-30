@@ -5,6 +5,7 @@
 import json
 import os
 import sys
+import tempfile
 
 import config
 
@@ -81,18 +82,60 @@ def _load():
         return {}
 
 
+def _atomic_save(data):
+    """Записать settings.json атомарно: при сбое не оставить обрезанный файл."""
+    directory = os.path.dirname(os.path.abspath(SETTINGS_FILE))
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".mike-settings-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, SETTINGS_FILE)
+    except Exception:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _normalize_loaded(key, value):
+    """Reject malformed persisted values instead of applying them to runtime config."""
+    kind, options = SCHEMA[key][1], SCHEMA[key][2]
+    if kind == "bool":
+        return _parse_bool(value)
+    if kind == "choice":
+        if options:
+            for option in options:
+                if value == option or str(value) == str(option):
+                    return option
+            raise ValueError("Недопустимый вариант")
+    if kind == "text":
+        if not isinstance(value, str):
+            raise ValueError("Ожидалась строка")
+        return value.strip()[:80]
+    if kind == "secret":
+        if not isinstance(value, str):
+            raise ValueError("Ожидалась строка секрета")
+        return value[:600]
+    if kind == "json":
+        return value
+    return value
+
+
 def apply():
     """Подставить сохранённые настройки в config при запуске."""
     import secret_store
     data, migrate = _load(), False
     for key, value in data.items():
         if key in SCHEMA and key != "AUTOSTART":
-            if SCHEMA[key][1] == "bool":
-                try:
-                    value = _parse_bool(value)
-                except ValueError:
-                    print(f"настройка {key}: некорректное логическое значение; пропущена")
-                    continue
+            try:
+                value = _normalize_loaded(key, value)
+            except (ValueError, TypeError):
+                print(f"настройка {key}: некорректное значение; пропущена")
+                continue
             if key == "MCP_SERVERS":
                 try:
                     from mcp_connectors import validate_config
@@ -106,8 +149,7 @@ def apply():
                 value = secret_store.unprotect(data[key])
             setattr(config, key, value)
     if migrate:
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_save(data)
 
 
 def current() -> dict:
@@ -181,8 +223,7 @@ def save(changes: dict) -> bool:
         else:
             data[key] = value
         setattr(config, key, value)
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    _atomic_save(data)
     return need_restart
 
 
