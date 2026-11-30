@@ -61,6 +61,16 @@ class TaskRegistry:
         return not alive
 
 
+def run_exclusive(lock, target):
+    """Выполнить операцию только если её эксклюзивный замок свободен."""
+    if not lock.acquire(blocking=False):
+        return False, None
+    try:
+        return True, target()
+    finally:
+        lock.release()
+
+
 def launch_replacement(start, release, reacquire, restore):
     """Передать singleton новой копии; при ошибке запуска восстановить текущую."""
     release()
