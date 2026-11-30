@@ -82,7 +82,7 @@ def load() -> list:
                 item["keywords"] = [str(x)[:100] for x in item["keywords"] if str(x).strip()][:15]
                 valid.append(item)
             return valid
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeError, json.JSONDecodeError):
             return []
 
 def save(items: list):
