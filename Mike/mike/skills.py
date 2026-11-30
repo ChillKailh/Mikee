@@ -98,32 +98,69 @@ def find_by_name(name: str):
 def validate(spec) -> tuple:
     if not isinstance(spec, dict):
         return False, "ответ не является объектом"
-    if not str(spec.get("name", "")).strip():
-        return False, "нет названия"
+    name = str(spec.get("name", "")).strip()
+    if not name or len(name) > 80:
+        return False, "название навыка должно быть от 1 до 80 символов"
     trig = spec.get("triggers")
-    if not isinstance(trig, list) or not [t for t in trig if str(t).strip()]:
-        return False, "нет фраз-триггеров"
+    if not isinstance(trig, list) or not trig or len(trig) > 20:
+        return False, "нужно от 1 до 20 фраз-триггеров"
+    if any(not isinstance(t, str) or not t.strip() or len(t) > 100 for t in trig):
+        return False, "триггеры должны быть непустыми строками до 100 символов"
     steps = spec.get("steps")
-    if not isinstance(steps, list) or not steps:
-        return False, "нет шагов"
-    for st in steps:
+    if not isinstance(steps, list) or not steps or len(steps) > 30:
+        return False, "нужно от 1 до 30 шагов"
+    for index, st in enumerate(steps, 1):
         if not isinstance(st, dict) or st.get("type") not in STEP_TYPES:
-            return False, f"неизвестный шаг: {st}"
+            return False, f"шаг {index}: неизвестный тип"
+        t = st["type"]
+        text_fields = {
+            "open": ("target", 300), "url": ("url", 2000), "keys": ("keys", 80),
+            "text": ("text", 2000), "say": ("text", 2000), "ask": ("prompt", 2000),
+            "task": ("prompt", 2000), "command": ("text", 300), "plugin": ("name", 80),
+        }
+        if t in text_fields:
+            field, limit = text_fields[t]
+            value = st.get(field, "")
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                return False, f"шаг {index}: поле {field} должно быть непустой строкой до {limit} символов"
+        if t == "url":
+            from urllib.parse import urlsplit
+            parts = urlsplit(st["url"])
+            if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+                return False, f"шаг {index}: разрешена только публичная ссылка HTTP/HTTPS без логина"
+        if t == "keys":
+            keys = st["keys"].lower().replace(" ", "")
+            if not re.fullmatch(r"[a-z0-9_+]{1,80}", keys):
+                return False, f"шаг {index}: неверный формат клавиш"
+            times = st.get("times", 1)
+            if isinstance(times, bool) or not isinstance(times, int) or not 1 <= times <= 20:
+                return False, f"шаг {index}: число нажатий должно быть от 1 до 20"
+        if t == "wait":
+            seconds = st.get("seconds", 1)
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= 10:
+                return False, f"шаг {index}: ожидание должно быть от 0 до 10 секунд"
+        if t == "volume":
+            level = st.get("level", 50)
+            if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 100:
+                return False, f"шаг {index}: громкость должна быть от 0 до 100"
+        if t == "powershell":
+            script = st.get("script")
+            if not isinstance(script, str) or not script.strip() or len(script) > 10000:
+                return False, f"шаг {index}: скрипт PowerShell должен быть от 1 до 10000 символов"
     dl = spec.get("deliver")
-    if dl is not None and (not isinstance(dl, list) or any(d not in DELIVER for d in dl)):
+    if dl is not None and (not isinstance(dl, list) or len(dl) > 3 or any(d not in DELIVER for d in dl)):
         return False, "непонятно, куда отдавать результат"
     hk = spec.get("hotkey")
-    if hk not in (None, "") and not re.fullmatch(r"[\w +]+", str(hk)):
+    if hk not in (None, "") and (not isinstance(hk, str) or len(hk) > 50 or not re.fullmatch(r"[\\w +]+", hk)):
         return False, "непонятная клавиша запуска"
     sch = spec.get("schedule")
     if sch:
-        if not isinstance(sch, dict) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(sch.get("time", ""))):
+        if not isinstance(sch, dict) or not re.fullmatch(r"([01]\\d|2[0-3]):[0-5]\\d", str(sch.get("time", ""))):
             return False, "время расписания должно быть в виде ЧЧ:ММ"
         days = sch.get("days")
-        if not isinstance(days, list) or not days or any(d not in range(7) for d in days):
+        if not isinstance(days, list) or not days or len(days) > 7 or any(isinstance(d, bool) or not isinstance(d, int) or d not in range(7) for d in days):
             return False, "выберите дни недели для расписания"
     return True, ""
-
 
 def due(spec: dict, now) -> bool:
     """Пора ли запустить сценарий по расписанию (now — datetime)."""
