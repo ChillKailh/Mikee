@@ -612,7 +612,7 @@ def ask_task(prompt: str) -> str:
     system = config.TASK_PROMPT + features.memory_prompt()
     try:
         return claude_oneshot(prompt, system, config.MODELS.get(config.TASK_MODEL, config.TASK_MODEL), tools=tools,
-                              effort=config.TASK_EFFORT, status=False, timeout=config.CLAUDE_TIMEOUT * 3,
+                              effort=config.TASK_EFFORT, status=False, timeout=config.OLLAMA_TIMEOUT * 3,
                               foreground=False).strip() \
             or "Пустой ответ."
     except Exception as e:
@@ -1217,7 +1217,7 @@ def try_local_command(text: str):
     return None
 
 
-# ---------- Claude Code CLI ----------
+# ---------- локальный кодовый агент CLI ----------
 from core import state  # noqa: E402
 
 
@@ -2291,9 +2291,9 @@ def process_text(text: str, voice: bool = True):
         else:
             state["last_kind"] = "ai"
         if reply is None and state.get("code_voice") and voice:
-            # режим «Код»: всё, что не обычная команда, — задача для Claude Code в текущем проекте
+            # режим «Код»: всё, что не обычная команда, — задача для локальный кодовый агент в текущем проекте
             ui.code_event({"t": "user", "text": text})
-            reply, model, reason = code_task(text, voice=True), ("Qwen3.5 4B" if code.model == config.OLLAMA_MODEL else "Claude Code"), "задача в режиме «Код»"
+            reply, model, reason = code_task(text, voice=True), ("Qwen3.5 4B" if code.model == config.OLLAMA_MODEL else "локальный кодовый агент"), "задача в режиме «Код»"
         if reply is None:
             if voice and config.STREAM_SPEECH:
                 speech = SpeechStream()
@@ -2619,7 +2619,7 @@ def toggle_wake():
              (f" — зажмите {_key(config.HOTKEY)}" if _key(config.HOTKEY) else ""))
 
 
-# ---------- режим «Код»: Mike — окно и голос для Claude Code ----------
+# ---------- режим «Код»: Mike — окно и голос для локальный кодовый агент ----------
 pending_approvals = {}          # id -> {"ev", "res", "key", "title"}
 session_allow = set()           # «разрешить всегда» до конца сессии проекта
 
@@ -2674,7 +2674,7 @@ def session_allow_applies(tool: str, inp: dict) -> bool:
 
 
 def approval_request(payload: dict) -> dict:
-    """Claude Code просит разрешение (через mike_mcp.py → мост). Ждём ответа в окне или голосом."""
+    """локальный кодовый агент просит разрешение (через общий MCP-контур → мост). Ждём ответа в окне или голосом."""
     tool, inp = payload.get("tool_name", ""), payload.get("input", {}) or {}
     origin = payload.get("_origin") or ("assistant" if state.get("integration_active") else "code")
     if origin == "assistant" and tool.startswith("mcp__"):
@@ -2739,7 +2739,7 @@ def code_emit(evt: dict):
 
 
 def code_task(prompt: str, voice: bool = False):
-    """Задача для Claude Code в текущем проекте (в фоне). По голосу — итог тоже голосом."""
+    """Задача для локальный кодовый агент в текущем проекте (в фоне). По голосу — итог тоже голосом."""
     if code.busy:
         ui.toast("Режим кода ещё занят прошлой задачей")
         return "Я ещё работаю над прошлой задачей, сэр."
@@ -2840,7 +2840,7 @@ def run_preset(name: str, voice: bool):
 
 
 def code_dictate():
-    """Кнопка микрофона в режиме «Код»: задача голосом, отправляется в Claude Code."""
+    """Кнопка микрофона в режиме «Код»: задача голосом, отправляется в локальный кодовый агент."""
     if not busy.acquire(blocking=False):
         return
     temp = mic.stream is None
@@ -2917,7 +2917,7 @@ def code_voice_command(t: str, text: str):
     if re.fullmatch(r"(останови задачу|прерви задачу|стоп задача|отмени задачу)", t) and code.busy:
         ui_code_action("stop")
         return "Остановил задачу."
-    # память проекта: пожелания — в CLAUDE.md, дневник ошибок — LESSONS.md (его ведёт сам Claude Code)
+    # память проекта: пожелания — в .mike-ai/RULES.md, дневник ошибок — LESSONS.md (его ведёт сам локальный кодовый агент)
     if re.match(r"^(запомни|запиши|сохрани) (для|в) (этого |этом |текущего )?проект\w*", t):
         rule = text_after(text, r"(?:запомни|запиши|сохрани)\s+(?:для|в)\s+(?:этого |этом |текущего )?проект\w*")
         if not code.project:
@@ -3152,7 +3152,7 @@ def tg_photo_callback(key: str, action: str) -> str:
 
 
 def tg_callback(data: str) -> str:
-    """Кнопки в Telegram: разрешения Claude Code, правки эксперта, действия с фото."""
+    """Кнопки в Telegram: разрешения локальный кодовый агент, правки эксперта, действия с фото."""
     m = re.fullmatch(r"p:(\d+):(rem|no|ocr|check)", data)
     if m:
         return tg_photo_callback(m.group(1), m.group(2))
@@ -3474,7 +3474,7 @@ def weekly_review(auto: bool = False) -> str:
     try:
         review = claude_oneshot(prompt, config.TASK_PROMPT + features.memory_prompt(),
                                 config.MODELS.get(config.REVIEW_MODEL, config.REVIEW_MODEL), effort="low",
-                                status=not auto, timeout=config.CLAUDE_TIMEOUT * 2)
+                                status=not auto, timeout=config.OLLAMA_TIMEOUT * 2)
     except Exception as e:
         return f"Не получилось сделать разбор: {e}"
     diary.add_review(review)
