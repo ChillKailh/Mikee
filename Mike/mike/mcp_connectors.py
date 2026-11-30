@@ -88,12 +88,18 @@ def validate_config(value):
             parts = urlsplit(url)
             host = (parts.hostname or "").lower()
             local = host in ("localhost", "127.0.0.1", "::1")
+            ip_literal = None
             try:
-                local = local or ipaddress.ip_address(host).is_loopback
+                ip_literal = ipaddress.ip_address(host)
+                local = local or ip_literal.is_loopback
             except ValueError:
                 pass
+            local_name = (host.endswith((".localhost", ".local", ".internal", ".lan", ".home"))
+                          or host in ("localhost", "local", "internal"))
             if parts.scheme != "https" and not (parts.scheme == "http" and local):
                 raise ValueError(f"{name}: удалённый MCP должен использовать HTTPS; HTTP разрешён только для localhost.")
+            if parts.scheme == "https" and (local_name or (ip_literal is not None and not ip_literal.is_global)):
+                raise ValueError(f"{name}: удалённый MCP не может использовать локальный или непубличный адрес.")
             if not host or parts.username or parts.password or parts.query or parts.fragment:
                 raise ValueError(f"{name}: URL не должен содержать логин, пароль, query или fragment.")
             headers = item.get("headers", {})
