@@ -575,6 +575,14 @@ class TestAgentExtensions(unittest.TestCase):
                 os.replace(backup_dir, brain_dir)
         finally:
             outside.cleanup()
+    def test_project_skills_reject_windows_junctions(self):
+        brain_dir = os.path.join(self.project, ".mike-ai")
+        with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == brain_dir, create=True):
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "missing-global-skills")}):
+                self.assertFalse(any(item["id"].startswith("project:") for item in agent_extensions.list_skills(self.project)))
+            with self.assertRaises(ValueError):
+                agent_extensions.save_project_skill(self.project, "junctioned", "Junction", "Test", "Body")
+
     def test_skill_is_loaded_only_for_its_trigger_and_listed_for_code_agent(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "local")}):
             skills_found = agent_extensions.list_skills(self.project)
