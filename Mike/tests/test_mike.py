@@ -3077,7 +3077,9 @@ class TestKnowledge(unittest.TestCase):
             self.kb.embed = old_embed
         row = self.kb.db.execute("SELECT hash FROM docs WHERE source='files' AND ref='doc'").fetchone()
         self.assertEqual(row[0], "hash-old")
-        self.assertIn("Old indexed content", [r["text"] for r in self.kb.search("Old indexed content", k=5)])
+        indexed = self.kb.db.execute(
+            "SELECT text FROM items WHERE source='files' AND ref='doc'").fetchall()
+        self.assertEqual([r[0] for r in indexed], ["Old indexed content"])
 
     def test_files_and_context(self):
         folder = os.path.join(self.dir, "docs")
