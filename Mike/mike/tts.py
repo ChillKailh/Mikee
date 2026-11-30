@@ -123,6 +123,7 @@ def _warm_worker(stop_event):
             if restart:
 
                 def restart_after_exit():
+                    global _WARM_THREAD, _WARM_RESTART
                     current.join()
                     with _WARM_LOCK:
                         if _WARM_THREAD is current:
