@@ -767,19 +767,23 @@ def register_skill_hotkeys():
             print(f"сценарий «{spec['name']}»: клавиши «{hk}» не подошли: {e}")
 
 
-def skill_schedule_loop():
+def skill_schedule_loop(stop_event=None):
     """Сценарии по расписанию: раз в 20 секунд сверяем день недели и время."""
+    stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
     done = set()
-    while True:
+    while not stop_event.is_set():
         now = datetime.datetime.now()
         for spec in skills.load_all():
+            if stop_event.is_set():
+                break
             key = (spec["name"], now.strftime("%Y-%m-%d %H:%M"))
             if key not in done and skills.due(spec, now):
                 done.add(key)
                 run_skill_background(spec, "по расписанию")
         if len(done) > 500:
             done.clear()
-        time.sleep(20)
+        if stop_event.wait(20):
+            break
 
 
 def compose_skill(desc: str) -> tuple:
@@ -2594,8 +2598,72 @@ from core import busy  # noqa: E402
 
 
 # ---------- приложение: трей, настройки, перезапуск, выход ----------
+_CORE_SERVICES_LOCK = threading.RLock()
+_CORE_SERVICES_STOP = threading.Event()
+_CORE_SERVICES_STOP.set()
+_CORE_SERVICES_THREADS = []
+
+
+def _start_core_services():
+    """Запустить монитор Ollama и периодические циклы Mike одним управляемым набором."""
+    global _CORE_SERVICES_STOP, _CORE_SERVICES_THREADS
+    with _CORE_SERVICES_LOCK:
+        alive = [thread for thread in _CORE_SERVICES_THREADS if thread.is_alive()]
+        if alive:
+            return not _CORE_SERVICES_STOP.is_set()
+
+        stop_event = threading.Event()
+        targets = (
+            (usage_monitor.loop, "Mike-Ollama-monitor"),
+            (skill_schedule_loop, "Mike-skill-scheduler"),
+            (housekeeping_loop, "Mike-housekeeping"),
+        )
+        threads = [threading.Thread(target=target, args=(stop_event,), name=name, daemon=True)
+                   for target, name in targets]
+        _CORE_SERVICES_STOP = stop_event
+        _CORE_SERVICES_THREADS = threads
+        started = []
+        try:
+            for thread in threads:
+                thread.start()
+                started.append(thread)
+        except Exception as exc:
+            stop_event.set()
+            for thread in started:
+                thread.join(timeout=0.5)
+            _CORE_SERVICES_THREADS = [thread for thread in started if thread.is_alive()]
+            print(f"[службы] не удалось запустить периодические циклы: {type(exc).__name__}: {exc}")
+            return False
+        return True
+
+
+def _stop_core_services(timeout=5.0):
+    """Остановить периодические циклы и дождаться их выхода."""
+    with _CORE_SERVICES_LOCK:
+        stop_event = _CORE_SERVICES_STOP
+        threads = list(_CORE_SERVICES_THREADS)
+        stop_event.set()
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    current = threading.current_thread()
+    for thread in threads:
+        if thread is current:
+            continue
+        remaining = max(0.0, deadline - time.monotonic())
+        thread.join(timeout=remaining)
+    alive = [thread for thread in threads if thread is not current and thread.is_alive()]
+    with _CORE_SERVICES_LOCK:
+        _CORE_SERVICES_THREADS[:] = alive
+    if alive:
+        print("[службы] не завершились: " + ", ".join(thread.name for thread in alive))
+        return False
+    return True
+
+
 def _stop_background_services(timeout=5.0):
-    """Остановить индексатор базы знаний и сканер конспектов до закрытия/перезапуска."""
+    """Сначала остановить планировщики, затем службы, которыми они могут пользоваться."""
+    if not _stop_core_services(timeout=timeout):
+        print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
+        return False
     stopped = True
     for label, service in (("конспекты", globals().get("notes_hw")),
                            ("база знаний", globals().get("kb"))):
@@ -3622,18 +3690,22 @@ def memory_cleanup() -> str:
     return f"Предлагаю: было {len(items)} фактов, станет {len(keep)}. Подробности в окне. Применить? Скажите да или нет."
 
 
-def housekeeping_loop():
+def housekeeping_loop(stop_event=None):
     """По расписанию: разбор недели (воскресенье, REVIEW_TIME) и напоминание о порядке в памяти (1-го числа)."""
-    time.sleep(90)
-    while True:
+    stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
+    if stop_event.wait(90):
+        return
+    while not stop_event.is_set():
         now = datetime.datetime.now()
         try:
             if config.WEEKLY_REVIEW and diary.due("review", now, config.REVIEW_DAY, config.REVIEW_TIME):
                 print("[разбор недели — по расписанию]")
                 weekly_review(auto=True)
-            conditions_due_check()
-            experts_due_check()
-            if diary.due("memory", now):
+            if not stop_event.is_set():
+                conditions_due_check()
+            if not stop_event.is_set():
+                experts_due_check()
+            if not stop_event.is_set() and diary.due("memory", now):
                 diary.mark("memory")
                 if len(features.memory_list()) >= 8:
                     msg = "Новый месяц — пора навести порядок в памяти. Скажите «наведи порядок в памяти»."
@@ -3641,7 +3713,8 @@ def housekeeping_loop():
                     tg_notify("🧹 " + msg)
         except Exception as e:
             print("регулярное обслуживание:", e)
-        time.sleep(300)
+        if stop_event.wait(300):
+            break
 
 
 # --- агент, работающий с экраном ---
@@ -4102,8 +4175,6 @@ def mike_main():
         state_getters={"wake": lambda: bool(state.get("wake")), "mode": lambda: state["level"] or "auto"})
     tray_icon.start()
     ui.on_status = tray_icon.status
-    usage_monitor.check_soon()
-    threading.Thread(target=usage_monitor.loop, daemon=True).start()
     ui.info(mode=state["level"] or "auto", effort=config.ASSIST_EFFORT)
     threading.Thread(target=show_window_listener, daemon=True).start()
     if "--show" in sys.argv:
@@ -4119,8 +4190,8 @@ def mike_main():
         print("клавиша окна:", e)
     # клавиши сценариев, быстрый чат, «что на экране» — до приветствия (утренняя сводка может идти долго)
     register_skill_hotkeys()
-    threading.Thread(target=skill_schedule_loop, daemon=True).start()
-    threading.Thread(target=housekeeping_loop, daemon=True).start()     # разбор недели, порядок в памяти
+    if not _start_core_services():
+        print("[службы] периодические циклы не удалось запустить.")
     try:
         desktop.start_snippets(features.type_text)                       # «;почта» + пробел → текст
     except Exception as e:

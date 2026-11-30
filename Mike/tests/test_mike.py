@@ -1303,6 +1303,24 @@ class TestUsage(unittest.TestCase):
         self.assertFalse(monitor.available)
         self.assertIn("Ollama недоступна", monitor.summary())
 
+    def test_monitor_loop_stops_promptly_when_event_is_set(self):
+        import threading
+
+        monitor = usage.Monitor()
+        stop_event = threading.Event()
+        checked = threading.Event()
+
+        def check():
+            checked.set()
+
+        with mock.patch.object(monitor, "check", side_effect=check):
+            worker = threading.Thread(target=monitor.loop, args=(stop_event, 300), daemon=True)
+            worker.start()
+            self.assertTrue(checked.wait(1))
+            stop_event.set()
+            worker.join(1)
+            self.assertFalse(worker.is_alive())
+
 
 class TestLearningStore(unittest.TestCase):
     def setUp(self):

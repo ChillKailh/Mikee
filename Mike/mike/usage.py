@@ -50,10 +50,14 @@ class Monitor:
     def check_soon(self):
         threading.Thread(target=self.check, daemon=True).start()
 
-    def loop(self):
-        while True:
+    def loop(self, stop_event=None, every=300):
+        """Периодически проверять Ollama; внешний владелец может остановить цикл через Event."""
+        stop_event = stop_event if stop_event is not None else threading.Event()
+        interval = max(0.1, float(every))
+        while not stop_event.is_set():
             self.check()
-            time.sleep(300)
+            if stop_event.wait(interval):
+                break
 
     def summary(self) -> str:
         if not self.checked:
