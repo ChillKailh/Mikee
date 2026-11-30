@@ -2600,6 +2600,10 @@ def restart_mike():
     if not _stop_code_worker():
         ui.toast("Не удалось дождаться завершения задачи Code Agent. Перезапуск отменён.")
         return False
+    try:
+        tg.stop()
+    except Exception as exc:
+        print("telegram: не удалось остановить фоновые потоки:", type(exc).__name__)
     _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
         if ui.visible:

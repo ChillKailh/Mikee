@@ -198,9 +198,9 @@ class Bot:
 
     def stop(self):
         """Остановить приём и разбудить очереди; все потоки — daemon, сетевой long poll не блокирует выход."""
-        self._stop_event.set()
-        self.running = False
         with self._lifecycle_lock:
+            self._stop_event.set()
+            self.running = False
             threads = list(self._threads)
             self._threads = []
             self._started = False

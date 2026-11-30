@@ -38,6 +38,35 @@ class TestTelegramWorkerQueues(unittest.TestCase):
                                         lambda _data: "", log=self.logs.append)
         self.bot.owner = 12345
 
+    def test_start_uses_fixed_worker_pool_and_is_idempotent(self):
+        created = []
+
+        class FakeThread:
+            def __init__(self, target, args=(), name=None, daemon=None):
+                self.target, self.args, self.name = target, args, name
+                self.daemon = daemon
+                self.started = False
+
+            def start(self):
+                self.started = True
+                created.append(self)
+
+            def join(self, timeout=None):
+                return None
+
+        with mock.patch.object(telegram_bot.threading, "Thread", FakeThread):
+            self.assertTrue(self.bot.start())
+            first_count = len(created)
+            self.assertEqual(first_count, (telegram_bot.MESSAGE_WORKERS
+                                           + telegram_bot.CALLBACK_WORKERS
+                                           + telegram_bot.BACKGROUND_WORKERS + 2))
+            self.assertTrue(all(thread.started and thread.daemon for thread in created))
+            self.assertTrue(self.bot.start())
+            self.assertEqual(len(created), first_count)
+            self.bot.stop()
+            self.assertTrue(self.bot._stop_event.is_set())
+            self.assertFalse(self.bot.running)
+
     def test_messages_and_callbacks_use_separate_queues(self):
         message = {"update_id": 1, "message": {"chat": {"id": 12345, "type": "private"}}}
         callback = {"update_id": 2, "callback_query": {"id": "cb-1", "data": "a:x:allow"}}
