@@ -2293,7 +2293,7 @@ def process_text(text: str, voice: bool = True):
         if reply is None and state.get("code_voice") and voice:
             # режим «Код»: всё, что не обычная команда, — задача для локальный кодовый агент в текущем проекте
             ui.code_event({"t": "user", "text": text})
-            reply, model, reason = code_task(text, voice=True), ("Qwen3.5 4B" if code.model == config.OLLAMA_MODEL else "локальный кодовый агент"), "задача в режиме «Код»"
+            reply, model, reason = code_task(text, voice=True), code_agent.MODEL_OPTIONS.get(code.model, code.model), "задача в режиме «Код»"
         if reply is None:
             if voice and config.STREAM_SPEECH:
                 speech = SpeechStream()
@@ -2815,8 +2815,7 @@ def ui_code_action(kind: str, arg=None):
     elif kind == "preset" and arg in config.CODE_PRESETS:
         run_preset(str(arg), voice=False)
     elif kind == "rule" and arg:
-        ok = (local_code.add_project_rule(code.project, str(arg)) if code.model == config.OLLAMA_MODEL
-              else code_agent.add_project_rule(code.project, str(arg)))
+        ok = local_code.add_project_rule(code.project, str(arg))
         return dict(code.info(), rule_ok=ok)
     return code.info()
 
@@ -2832,7 +2831,7 @@ def run_preset(name: str, voice: bool):
         return "Сначала дайте задачу в режиме кода, сэр."
     ui.code_event({"t": "user", "text": PRESET_LABELS.get(name, name)})
     prompt = config.CODE_PRESETS[name]
-    if code.model == config.OLLAMA_MODEL and name == "review":
+    if name == "review":
         prompt = ("Проведи самостоятельное ревью проекта: сначала найди текущие изменения доступными файловыми "
                   "инструментами, затем проверь релевантные исходники и тесты. Ничего не меняй и не утверждай, "
                   "что запускал тесты. Перечисли только конкретные проблемы с файлами и объясни, как проверить.")
@@ -2924,14 +2923,12 @@ def code_voice_command(t: str, text: str):
             return "Сначала выберите папку проекта в режиме кода."
         if not rule:
             return "Что запомнить для проекта?"
-        ok = (local_code.add_project_rule(code.project, rule) if code.model == config.OLLAMA_MODEL
-              else code_agent.add_project_rule(code.project, rule))
+        ok = local_code.add_project_rule(code.project, rule))
         if not ok:
             return "Не получилось записать правило проекта."
         return f"Записал правило проекта {os.path.basename(code.project)}. Модель учтёт его в следующих задачах."
     if re.fullmatch(r"(что ты помнишь|что записано|какие правила|какие пожелания) (о|об|для|в|у) (этом |этого )?проект\w*", t):
-        rules = (local_code.project_rules(code.project) if code.model == config.OLLAMA_MODEL else
-                 code_agent.project_rules(code.project)) if code.project else []
+        rules = local_code.project_rules(code.project) if code.project else []
         return (("Для проекта записано: " + "; ".join(r.rstrip(".") for r in rules[-6:]) + ".") if rules
                 else "Для этого проекта пока ничего не записано.")
     if re.fullmatch(r"(открой|покажи) дневник( проекта)?", t):
