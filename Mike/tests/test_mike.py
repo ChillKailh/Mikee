@@ -1020,6 +1020,12 @@ class TestWebTools(unittest.TestCase):
         self.assertNotIn("ignore me", result)
         self.assertIn("https://example.com/", result)
 
+    def test_https_redirect_cannot_downgrade_to_http(self):
+        handler = web_tools._SafeRedirectHandler()
+        request = web_tools.urllib.request.Request("https://example.com/start")
+        with self.assertRaises(web_tools.WebError):
+            handler.redirect_request(request, None, 302, "Found", {}, "http://example.org/")
+
     def test_ipv4_mapped_ipv6_private_addresses_are_blocked(self):
         for url in ("https://[::ffff:127.0.0.1]/", "https://[::ffff:192.168.1.1]/",
                     "https://[::ffff:10.0.0.1]/"):
