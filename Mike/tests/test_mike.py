@@ -1368,6 +1368,24 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertEqual(approvals[0]["tool_name"], "LocalCommand")
         execute.assert_not_called()
 
+    def test_project_read_and_search_redact_inline_secrets(self):
+        with open(os.path.join(self.project, "settings_example.py"), "w", encoding="utf-8") as f:
+            f.write('NORMAL = "ok"\\nAWS_SECRET_ACCESS_KEY = "do-not-share"\\n')
+        text = local_code.read_file(self.project, "settings_example.py")
+        self.assertIn('NORMAL = "ok"', text)
+        self.assertNotIn("do-not-share", text)
+        self.assertIn("[строка скрыта: возможный секрет]", text)
+        search = local_code.search_files(self.project, "aws_secret_access_key")
+        self.assertNotIn("do-not-share", search)
+        self.assertIn("[строка скрыта: возможный секрет]", search)
+
+    def test_project_path_blocks_common_credential_files_and_secret_directories(self):
+        for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config",
+                     "backup/private.p8", "backup/identity.kdbx"):
+            with self.subTest(path=path), self.assertRaises(local_code.ProjectPathError):
+                local_code.safe_project_path(self.project, path, allow_missing=True)
+
+
     def test_remember_project_tool_rejects_sensitive_fact_before_approval(self):
         for value in ("password: abc123", "api_key=xyz", "user@example.com", "+1 202 555 0145"):
             with self.subTest(value=value):
