@@ -13,6 +13,7 @@
 """
 import datetime as dt
 import hashlib
+import math
 import json
 import os
 import re
@@ -44,6 +45,9 @@ SOURCE_RU = {"memory": "память", "notes": "заметка", "history": "р
 # ---------- текст → куски ----------
 def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list:
     """Куски ~size символов с перекрытием; режем по абзацам и предложениям, а не посреди слова."""
+    if (isinstance(size, bool) or not isinstance(size, int) or size < 1 or
+            isinstance(overlap, bool) or not isinstance(overlap, int) or overlap < 0 or overlap >= size):
+        raise ValueError("size должен быть положительным, overlap — от 0 до size-1.")
     text = re.sub(r"[ \t]+", " ", text.replace("\r", "")).strip()
     if len(text) <= size:
         return [text] if text else []
@@ -331,9 +335,11 @@ class KB:
         k = min(k, 100)
         try:
             min_score = float(min_score)
-        except (TypeError, ValueError):
+            if not math.isfinite(min_score):
+                min_score = 0.0
+        except (TypeError, ValueError, OverflowError):
             min_score = 0.0
-        min_score = max(0.0, min(1.0, min_score))
+        min_score = max(0.0, min(1.0, min_score)
         qv = self.embed([query], query=True)[0]
         with self.lock:
             n_items = self.db.execute("SELECT count(*) FROM items").fetchone()[0]
