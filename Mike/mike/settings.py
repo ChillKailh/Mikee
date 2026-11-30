@@ -55,7 +55,7 @@ SCHEMA = {
     "CODE_ALL_TOOLS": ("Код: все доступные инструменты", "bool", None, False),
     "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
 }
-LABELS = {"ollama": "Qwen3.5 4B · локально", "claude": "Claude · облако", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
+LABELS = {"ollama": "Qwen3.5 · локально", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
           "whisper-cpu": "Whisper small (процессор)", "fish": "Джарвис (Fish Audio)",
           "edge": "Microsoft (Edge)", "piper": "Офлайн (Piper)", "s2.1-pro-free": "бесплатная",
           "s2.1-pro": "платная, качественнее", "f9": "F9", "f8": "F8", "f7": "F7", "f10": "F10", "f12": "F12",
