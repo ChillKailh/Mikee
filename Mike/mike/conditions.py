@@ -81,14 +81,22 @@ def load() -> list:
         what, cond = item.get("what"), item.get("cond")
         if not isinstance(what, str) or not what.strip() or len(what) > 500:
             continue
-        if not isinstance(cond, dict) or cond.get("type") not in {"rain", "snow", "tmin", "tmax", "wind"}:
+        if not isinstance(cond, dict):
+            continue
+        cond_type = cond.get("type")
+        if not isinstance(cond_type, str) or cond_type not in {"rain", "snow", "tmin", "tmax", "wind"}:
             continue
         label = cond.get("label")
         if not isinstance(label, str) or not label.strip():
             continue
         if cond["type"] in ("tmin", "tmax"):
             value = cond.get("value")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            try:
+                if not math.isfinite(float(value)):
+                    continue
+            except (TypeError, ValueError, OverflowError):
                 continue
         repeat = item.get("repeat", False)
         if not isinstance(repeat, bool):
