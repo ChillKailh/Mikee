@@ -225,7 +225,10 @@ def memory_list() -> list:
     try:
         with open(MEMORY_FILE, encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, list) else []
+        if not isinstance(data, list):
+            return []
+        return [item.strip()[:500] for item in data
+                if isinstance(item, str) and item.strip()][:100]
     except (OSError, UnicodeError, json.JSONDecodeError):
         return []
 
@@ -251,7 +254,17 @@ def _memory_norm(fact: str) -> str:
 
 
 def remember(fact: str) -> str:
+    if not isinstance(fact, str):
+        return "Не получилось сохранить: ожидался текст."
     fact = fact.strip().rstrip(".")
+    if not fact or len(fact) > 500:
+        return "Не получилось сохранить: запись пустая или слишком длинная."
+    try:
+        import local_code
+        if local_code.SENSITIVE_TEXT.search(fact) or "[строка скрыта:" in local_code._redact_sensitive_lines(fact):
+            return "Не сохраняю возможные секреты или контактные данные в памяти."
+    except Exception:
+        return "Не получилось проверить запись на секретные данные."
     items = memory_list()
     normalized = _memory_norm(fact)
     if fact and not any(_memory_norm(x) == normalized for x in items):
@@ -280,6 +293,12 @@ def forget_all() -> str:
 
 def memory_prompt() -> str:
     items = memory_list()
+    try:
+        import local_code
+        items = [safe for item in items
+                 if "[строка скрыта:" not in (safe := local_code._redact_sensitive_lines(item))]
+    except Exception:
+        return ""
     if not items:
         return ""
     return "Что ты знаешь о пользователе (учитывай, но не пересказывай без повода): " + "; ".join(items) + ". "
