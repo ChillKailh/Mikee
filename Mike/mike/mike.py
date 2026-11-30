@@ -2766,6 +2766,7 @@ def _stop_core_services(timeout=5.0):
 
 def _restore_background_services():
     """Вернуть периодические службы, если закрытие Mike было отменено."""
+    _LONG_TASKS.resume()
     if config.KB_ENABLED:
         try:
             kb.start(delay=20)
@@ -2803,6 +2804,7 @@ def _stop_background_services(timeout=5.0):
     if research_cancel is not None:
         research_cancel.set()
     if not _LONG_TASKS.wait(timeout=timeout):
+        _LONG_TASKS.resume()
         print("[фоновые задачи] исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
         return False
     if not lecture_job.wait(timeout=timeout):
