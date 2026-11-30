@@ -130,10 +130,19 @@ def load_skill(project, skill_id):
     item = next((s for s in list_skills(project) if s["id"] == skill_id), None)
     if not item:
         return "Навык не найден. Проверьте ID из списка skills."
-    with open(item["path"], encoding="utf-8", errors="replace") as f:
-        text = f.read(MAX_SKILL_BYTES)
+    path = item.get("path", "")
+    try:
+        if not path or _has_link_component(path) or os.path.getsize(path) > MAX_SKILL_BYTES:
+            return "Навык недоступен: путь изменился или файл слишком большой."
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(MAX_SKILL_BYTES + 1)
+        if len(text.encode("utf-8", errors="replace")) > MAX_SKILL_BYTES:
+            return "Навык недоступен: файл слишком большой."
+    except OSError:
+        return "Навык недоступен: файл не удалось прочитать."
     body = text.split("---", 2)[-1].strip() if text.startswith("---") else text.strip()
-    return f"Навык {item['name']} ({item['id']}):\n{body}"
+    return f"Навык {item['name']} ({item['id']}):\\n{body}"
+
 
 
 def matching_skill_context(project, prompt, max_skills=2, max_chars=7000):
