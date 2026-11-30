@@ -105,8 +105,8 @@ def open_found(path: str) -> str:
     from ui import RUNNABLE_EXT
     if not isinstance(path, str) or not path:
         return "Не получилось открыть: путь пустой."
-    if pc._is_link_or_junction(path):
-        return "Не открыл: файл или папка теперь является символической ссылкой или junction."
+    if pc._has_link_component(path):
+        return "Не открыл: путь содержит символическую ссылку или junction."
     name = os.path.basename(path.rstrip("\\/")) or path
     if os.path.isfile(path) and os.path.splitext(path)[1].lower() in RUNNABLE_EXT:
         subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])   # программы не запускаем — показываем в папке
