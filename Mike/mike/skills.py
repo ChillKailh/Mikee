@@ -171,9 +171,15 @@ def find_by_name(name: str):
 def validate(spec) -> tuple:
     if not isinstance(spec, dict):
         return False, "ответ не является объектом"
-    name = str(spec.get("name", "")).strip()
+    raw_name = spec.get("name", "")
+    if not isinstance(raw_name, str):
+        return False, "название навыка должно быть строкой"
+    name = raw_name.strip()
     if not name or len(name) > 80:
         return False, "название навыка должно быть от 1 до 80 символов"
+    reply = spec.get("reply", "")
+    if not isinstance(reply, str) or len(reply) > 2000:
+        return False, "ответ навыка должен быть строкой до 2000 символов"
     trig = spec.get("triggers")
     if not isinstance(trig, list) or not trig or len(trig) > 20:
         return False, "нужно от 1 до 20 фраз-триггеров"
