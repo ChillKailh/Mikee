@@ -65,7 +65,7 @@ def _safe_skill_dir(create=False):
 
 
 def _path(name: str) -> str:
-    slug = re.sub(r"[^\\w\\-]+", "_", str(name or "").strip().lower()) or "skill"
+    slug = re.sub(r"[^\w-]+", "_", str(name or "").strip().lower()) or "skill"
     directory = _safe_skill_dir()
     target = os.path.abspath(os.path.join(directory, slug + ".json"))
     if os.path.commonpath([directory, target]) != directory:
