@@ -272,6 +272,24 @@ class TestLocalCodeSafety(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(local_code.ProjectPathError):
                 local_code.safe_project_path(self.project, path, allow_missing=True)
 
+    def test_symlink_paths_are_rejected(self):
+        outside = os.path.join(self.temp.name, "outside")
+        project = os.path.join(self.temp.name, "project")
+        os.makedirs(outside)
+        os.makedirs(project)
+        target = os.path.join(outside, "file.txt")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("safe")
+        link = os.path.join(project, "linked")
+        try:
+            os.symlink(outside, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символьных ссылок недоступно в этой среде.")
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code.safe_project_path(project, "linked/file.txt", allow_missing=True)
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code.safe_project_path(project, "linked/new.txt", allow_missing=True)
+
     def test_local_models_are_defaults(self):
         self.assertEqual(config.ASSISTANT_BACKEND, "ollama")
         self.assertEqual(config.CODE_MODEL, config.OLLAMA_MODELS["deep"])
