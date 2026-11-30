@@ -1607,7 +1607,7 @@ class TestPlugins(unittest.TestCase):
     def test_symlinked_plugin_is_not_loaded(self):
         outside = os.path.join(self.dir, "outside.py")
         with open(outside, "w", encoding="utf-8") as f:
-            f.write('TRIGGERS = ["linked trigger"]\\ndef run(text):\\n    return "linked"\\n')
+            f.write('TRIGGERS = ["linked trigger"]\ndef run(text):\n    return "linked"\n')
         link = os.path.join(self.dir, "linked.py")
         try:
             os.symlink(outside, link)
