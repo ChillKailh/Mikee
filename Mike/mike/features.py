@@ -241,7 +241,7 @@ def _memory_save(items: list):
             backup = MEMORY_FILE + ".bak"
             with open(MEMORY_FILE, encoding="utf-8") as src, open(backup, "w", encoding="utf-8") as dst:
                 dst.write(src.read())
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         print("резервная копия памяти:", e)
     tmp = MEMORY_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
