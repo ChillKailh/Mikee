@@ -8,10 +8,20 @@ import base64
 import ctypes
 import ctypes.wintypes as wt
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREFIX = "dpapi:"
 _ENTROPY = b"Mike voice assistant"
+_NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
+
+
+def _safe_name(name: str) -> str:
+    name = str(name or "")
+    if not _NAME.fullmatch(name):
+        raise ValueError("Недопустимое имя секрета.")
+    return name
+
 
 
 class _Blob(ctypes.Structure):
@@ -57,13 +67,17 @@ def unprotect(value: str) -> str:
 
 def read(name: str) -> str:
     """Ключ из name.secret; если есть старый открытый name.txt — переносим в зашифрованный и удаляем."""
+    name = _safe_name(name)
     enc, plain = os.path.join(HERE, name + ".secret"), os.path.join(HERE, name + ".txt")
     if os.path.exists(plain):
         try:
             with open(plain, encoding="utf-8") as f:
                 value = f.read().strip()
             if value:
-                write(name, value)
+                try:
+                    write(name, value)
+                except (OSError, ValueError):
+                    return value  # Не терять доступ к старому ключу, если DPAPI временно недоступен.
                 if read_encrypted(enc) == value:
                     os.remove(plain)
             return value
@@ -81,6 +95,7 @@ def read_encrypted(path: str) -> str:
 
 
 def write(name: str, value: str):
+    name = _safe_name(name)
     path = os.path.join(HERE, name + ".secret")
     if not value:
         if os.path.exists(path):
@@ -91,4 +106,5 @@ def write(name: str, value: str):
 
 
 def exists(name: str) -> bool:
+    name = _safe_name(name)
     return any(os.path.exists(os.path.join(HERE, name + ext)) for ext in (".secret", ".txt"))
