@@ -45,7 +45,7 @@ jobs:
                           except (SyntaxError, UnicodeDecodeError) as exc:
                               failures.append(f"{path}: {exc}")
           if failures:
-              print("\\n".join(failures))
+              print("\n".join(failures))
               sys.exit(1)
           print("Python syntax: OK")
           PY
