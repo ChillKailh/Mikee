@@ -82,18 +82,24 @@ VOICE_SPEED = 1.0             # скорость Piper: 1.2 = быстрее, 0.
 # Все текстовые и визуальные запросы обрабатываются локальной Ollama.
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = {
-    "fast": "qwen3.5:4b-q4km",
-    "default": "qwen3.5:4b",
+    "fast": "qwen3.5:2b-q4_K_M",
+    "default": "qwen3.5:4b-q4_K_M",
     "deep": "qwen3.5:9b-q4_K_M",
 }
 OLLAMA_CONTEXT_BY_LEVEL = {"fast": 12288, "default": 12288, "deep": 8192}
-OLLAMA_MODEL = "qwen3.5:4b-q4km"
-OLLAMA_VISION_MODEL = "qwen3.5:4b"
+OLLAMA_MODEL = OLLAMA_MODELS["default"]
+OLLAMA_VISION_MODEL = OLLAMA_MODELS["default"]
 OLLAMA_TIMEOUT = 300
 OLLAMA_CONTEXT = 12288
 CODE_OLLAMA_CONTEXT = 8192
 OLLAMA_KEEP_ALIVE = "2m"
 MCP_SERVERS = {"servers": []}
+ASSISTANT_BACKEND = "ollama"
+MODELS = dict(OLLAMA_MODELS)
+WORKDIR = os.path.expanduser("~")
+CLAUDE_TIMEOUT = OLLAMA_TIMEOUT
+USAGE_ALERTS = False
+USAGE_SPEAK = False
 
 # ----- Экономия токенов -----
 # Веб-поиск подключается к вопросу, только если в нём есть эти слова (иначе ответ без инструментов —
