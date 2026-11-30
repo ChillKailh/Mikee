@@ -1619,5 +1619,25 @@ class TestPlugins(unittest.TestCase):
         self.assertIsNone(plugins.match("брось кубик", exclude=("кубик",)))
 
 
+class TestLocalCommandValidation(unittest.TestCase):
+    def test_command_is_argv_and_shells_are_blocked(self):
+        self.assertEqual(local_code._command_argv({"command": ["python", "-V"]}), ["python", "-V"])
+        for executable in ("cmd.exe", "powershell.exe", "pwsh", "bash", "sh", "wsl", "script.cmd", "script.ps1"):
+            with self.subTest(executable=executable), self.assertRaises(local_code.ProjectPathError):
+                local_code._command_argv({"command": [executable]})
+
+    def test_command_limits_and_invalid_arguments(self):
+        invalid = (None, [], [" "], ["python", "\\x00bad"], ["python"] * (local_code.MAX_COMMAND_ARGS + 1))
+        for command in invalid:
+            with self.subTest(command=command), self.assertRaises(local_code.ProjectPathError):
+                local_code._command_argv({"command": command})
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code._command_argv({"command": ["python", "x" * local_code.MAX_COMMAND_CHARS]})
+
+    def test_command_arguments_are_not_shell_parsed(self):
+        args = ["python", "-c", "print('ok'); print('literal | and &')"]
+        self.assertEqual(local_code._command_argv({"command": args}), args)
+
+
 if __name__ == "__main__":
     unittest.main()
