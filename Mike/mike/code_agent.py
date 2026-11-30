@@ -110,6 +110,8 @@ class CodeSession:
         self.edited = set()
         self._state_lock = threading.RLock()
         self._run_token = 0
+        self._worker = None
+        self._worker_token = None
 
     def set_project(self, path: str) -> bool:
         if not path or not os.path.isdir(path):
@@ -125,8 +127,20 @@ class CodeSession:
             save_projects(self.projects)
         return True
 
+    def set_options(self, *, mode=None, model=None, effort=None):
+        """Обновить настройки режима одним синхронизированным снимком."""
+        with self._state_lock:
+            if mode is not None:
+                self.mode = mode
+            if model is not None:
+                self.model = model
+            if effort is not None:
+                self.effort = effort
+
     def effort_for(self, prompt: str) -> tuple:
-        return (self.effort, "вручную") if self.effort != "auto" else router.route_effort(prompt)
+        with self._state_lock:
+            effort = self.effort
+        return (effort, "вручную") if effort != "auto" else router.route_effort(prompt)
 
     def session_id(self):
         return None
@@ -142,6 +156,42 @@ class CodeSession:
             self._run_token += 1
             return self._run_token
 
+    def start_worker(self, token, worker):
+        """Зарегистрировать и запустить фоновый поток, не оставляя гонки с закрытием Mike."""
+        with self._state_lock:
+            if (not self.busy or token != self._run_token or self.cancel_event.is_set()
+                    or self._worker_token is not None):
+                return False
+            self._worker = worker
+            self._worker_token = token
+            try:
+                worker.start()
+            except Exception:
+                self._worker = None
+                self._worker_token = None
+                raise
+            return True
+
+    def clear_worker(self, token):
+        """Убрать ссылку только на поток соответствующего запуска."""
+        with self._state_lock:
+            if self._worker_token == token:
+                self._worker = None
+                self._worker_token = None
+                return True
+        return False
+
+    def wait_for_worker(self, token, timeout=10.0):
+        """Подождать завершения конкретного запуска; не блокировать сам рабочий поток."""
+        with self._state_lock:
+            if self._worker_token != token:
+                return True
+            worker = self._worker
+        if worker is None or worker is threading.current_thread():
+            return True
+        worker.join(timeout=max(0.0, float(timeout)))
+        return not worker.is_alive()
+
     def release_reservation(self, token):
         """Освободить только свою задачу; чужую или более новую не затрагивать."""
         with self._state_lock:
@@ -156,6 +206,9 @@ class CodeSession:
             if self.busy and token == self._run_token:
                 self.cancel_event.set()
                 self.busy = False
+                if self._worker_token == token:
+                    self._worker = None
+                    self._worker_token = None
                 return True
         return False
 
@@ -173,19 +226,28 @@ class CodeSession:
             return bool(self.local_history.get(self.project))
 
     def info(self) -> dict:
-        rules = local_code.project_rules(self.project) if self.project else []
+        # Сначала берём согласованный снимок состояния, затем читаем файлы без блокировки UI.
+        with self._state_lock:
+            project = self.project
+            recent = list(self.projects["recent"])
+            mode = self.mode
+            model = self.model
+            effort = self.effort
+            busy = self.busy
+            has_session = bool(self.local_history.get(project)) if project else False
+        rules = local_code.project_rules(project) if project else []
         return {
-            "project": self.project,
-            "recent": [p for p in self.projects["recent"] if os.path.isdir(p)],
-            "mode": self.mode,
+            "project": project,
+            "recent": [p for p in recent if os.path.isdir(p)],
+            "mode": mode,
             "modes": MODES,
-            "model": self.model,
+            "model": model,
             "model_options": MODEL_OPTIONS,
-            "busy": self.busy,
-            "effort": self.effort,
+            "busy": busy,
+            "effort": effort,
             "efforts": EFFORTS,
-            "has_session": self.has_session(),
-            "has_lessons": bool(self.project) and os.path.exists(lessons_path(self.project)),
+            "has_session": has_session,
+            "has_lessons": bool(project) and os.path.exists(lessons_path(project)),
             "rules": rules,
         }
 
