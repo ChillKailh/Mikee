@@ -115,6 +115,31 @@ class TestAgentExtensions(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent_extensions.save_project_skill(self.project, "linked", "Link", "Link", "Body")
 
+    def test_project_skills_are_not_loaded_through_symlinked_brain_directory(self):
+        outside = tempfile.TemporaryDirectory()
+        try:
+            skill_dir = os.path.join(outside.name, "skills", "external-skill")
+            os.makedirs(skill_dir)
+            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+                f.write("---\\nname: External\\ndescription: External instructions\\n---\\nDo not load me.\\n")
+
+            brain_dir = os.path.join(self.project, ".mike-ai")
+            backup_dir = brain_dir + "-backup"
+            os.replace(brain_dir, backup_dir)
+            try:
+                os.symlink(outside.name, brain_dir, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                os.replace(backup_dir, brain_dir)
+                self.skipTest("Создание символьных ссылок недоступно в этой системе.")
+
+            try:
+                ids = {item["id"] for item in agent_extensions.list_skills(self.project)}
+                self.assertNotIn("project:external-skill", ids)
+            finally:
+                os.unlink(brain_dir)
+                os.replace(backup_dir, brain_dir)
+        finally:
+            outside.cleanup()
     def test_skill_is_loaded_only_for_its_trigger_and_listed_for_code_agent(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "local")}):
             skills_found = agent_extensions.list_skills(self.project)
