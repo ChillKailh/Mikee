@@ -2828,7 +2828,6 @@ def code_task(prompt: str, voice: bool = False):
         finally:
             code.origin = None
             code.release_reservation(reservation)
-            code.clear_worker(reservation)
 
     worker = threading.Thread(target=run, daemon=True)
     try:
