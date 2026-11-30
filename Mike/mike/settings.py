@@ -304,7 +304,11 @@ def set_autostart(on: bool):
 
 def ensure_autostart() -> str:
     """При запуске Mike: если автозапуск включён, а запись пропала или указывает на старый путь — вернуть."""
-    if not _load().get("AUTOSTART", False):
+    try:
+        enabled = _parse_bool(_load().get("AUTOSTART", False))
+    except ValueError:
+        enabled = False
+    if not enabled:
         return ""
     if _run_value() == autostart_command():
         return ""
