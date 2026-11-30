@@ -252,7 +252,8 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
         else:
             enum = schema.get("enum")
             if isinstance(enum, list) and enum:
-                if all(isinstance(item, str) for item in enum):
+                if all(isinstance(item, str) and
+                       re.fullmatch(r"[A-Za-z0-9_.:/+-]{1,80}", item) for item in enum):
                     schema_type = "string"
                 elif all(isinstance(item, bool) for item in enum):
                     schema_type = "boolean"
@@ -305,23 +306,28 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
             return None
         result["items"] = items
 
-    enum = schema.get("enum")
-    if isinstance(enum, list):
+    if "enum" in schema:
+        enum = schema["enum"]
+        if not isinstance(enum, list) or not 1 <= len(enum) <= 50:
+            return None
         safe_enum = []
-        for value in enum[:50]:
+        for value in enum:
             if value is None or isinstance(value, (bool, int, float)):
                 safe_enum.append(value)
-            elif isinstance(value, str) and len(value) <= 200:
+            elif isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/+-]{1,80}", value):
                 safe_enum.append(value)
-        if safe_enum:
-            result["enum"] = safe_enum
+            else:
+                return None
+        result["enum"] = safe_enum
 
     if "const" in schema:
         value = schema["const"]
         if value is None or isinstance(value, (bool, int, float)):
             result["const"] = value
-        elif isinstance(value, str) and len(value) <= 200:
+        elif isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/+-]{1,80}", value):
             result["const"] = value
+        else:
+            return None
 
     for key in ("minLength", "maxLength", "minItems", "maxItems"):
         value = schema.get(key)
