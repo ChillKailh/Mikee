@@ -25,8 +25,10 @@ def _load():
         with open(DATA_FILE, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            return {"pending": list(data.get("pending", []))[-MAX_PENDING:],
-                    "accepted": list(data.get("accepted", []))[-MAX_ACCEPTED:]}
+            pending_items = [x for x in data.get("pending", []) if isinstance(x, dict) and x.get("id") and x.get("text")]
+            accepted_items = [x for x in data.get("accepted", []) if isinstance(x, dict) and x.get("id") and x.get("text")]
+            return {"pending": pending_items[-MAX_PENDING:],
+                    "accepted": accepted_items[-MAX_ACCEPTED:]}
     except (OSError, ValueError, TypeError):
         pass
     return {"pending": [], "accepted": []}
