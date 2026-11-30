@@ -607,6 +607,18 @@ class TestMCPConfig(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mcp_connectors.validate_config({"servers": [raw]})
 
+    def test_mcp_rejects_tabs_and_del_in_command_and_env(self):
+        base = {"name": "demo", "transport": "stdio", "command": "node"}
+        for field, value in (("command", "node\\tbad"),
+                             ("command", "node\\x7fbad"),
+                             ("env", {"API_TOKEN": "secret\\tvalue"}),
+                             ("env", {"API_TOKEN": "secret\\x7fvalue"})):
+            with self.subTest(field=field, value=value):
+                raw = dict(base)
+                raw[field] = value
+                with self.assertRaises(ValueError):
+                    mcp_connectors.validate_config({"servers": [raw]})
+
     def test_mcp_rejects_control_chars_in_http_headers_and_malformed_urls(self):
         base = {"name": "demo", "transport": "http", "url": "https://example.com/mcp"}
         raw = dict(base, headers={"X-Test": "value\r\nInjected: yes"})
