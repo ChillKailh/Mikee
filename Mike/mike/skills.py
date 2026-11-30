@@ -116,7 +116,7 @@ def load_all() -> list:
                 ok, _ = validate(s)
                 if ok:
                     skills.append(s)
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
                 pass
         _cache["key"], _cache["skills"] = key, skills
     return copy.deepcopy(_cache["skills"])
