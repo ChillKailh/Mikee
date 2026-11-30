@@ -136,9 +136,13 @@ class Scheduler:
                 continue
             when, text, kind = item.get("when"), item.get("text"), item.get("kind")
             if (isinstance(when, bool) or not isinstance(when, (int, float))
-                    or not math.isfinite(when) or not isinstance(text, str)
-                    or not text.strip() or len(text) > 2000
+                    or not isinstance(text, str) or not text.strip() or len(text) > 2000
                     or not isinstance(kind, str) or not kind.strip() or len(kind) > 40):
+                continue
+            try:
+                if not math.isfinite(float(when)):
+                    continue
+            except (TypeError, ValueError, OverflowError):
                 continue
             valid.append({"when": float(when), "text": text, "kind": kind})
         return valid
