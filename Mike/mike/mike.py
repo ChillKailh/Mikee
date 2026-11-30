@@ -576,10 +576,10 @@ def feature_command(t: str, text: str):
     if re.fullmatch(r"(вставь|вставь текст|вставь результат)", t):
         keyboard.send("ctrl+v")
         return ""
-    # последний ответ — в приложение Claude
+    # Последний ответ можно повторно проверить локальной моделью Mike.
     if re.search(r"отправь (это|ответ|последний ответ|результат) в (клод|claude)", t):
         last = ui.last_answer()
-        return claude_app.send(last, autosend=config.CLAUDE_APP_AUTOSEND) if last else "Пока нечего отправлять."
+        return ask_ollama("Проверь последний ответ и предложи улучшения: " + last, text_mode=True) if last else "Пока нечего проверять."
     # голосовой набор
     if re.fullmatch(r"(диктовка|начни диктовку|режим диктовки|печатай под диктовку|печатай за мной|голосовой ввод)", t):
         return dictation()
