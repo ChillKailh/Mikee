@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 MAX_SERVERS = 20
 MAX_TOOLS = 16
 MAX_RESULT_CHARS = 6000
+DNS_TIMEOUT = 10
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _SECRET_REF = re.compile(r"^\$\{secret:(mcp_[a-z0-9_]{1,48})\}$")
@@ -279,7 +280,8 @@ class _Hub:
                 self.stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
             parts = urlsplit(server["url"])
-            _validate_public_host(parts.hostname, parts.port or 443)
+            await asyncio.wait_for(asyncio.to_thread(
+                _validate_public_host, parts.hostname, parts.port or 443), timeout=DNS_TIMEOUT)
             import httpx
             headers = {key: _expand(val) for key, val in server["headers"].items()}
             client = await self.stack.enter_async_context(httpx.AsyncClient(
