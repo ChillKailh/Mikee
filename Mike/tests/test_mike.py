@@ -2350,7 +2350,7 @@ class TestCodeAgentConcurrency(unittest.TestCase):
             self.assertFalse(self.session.new_session())
 
             cancel_event = self.session.cancel_event
-            self.session.stop()
+            self.assertEqual(self.session.stop(), token)
             self.assertIs(self.session.cancel_event, cancel_event)
             self.assertTrue(cancel_event.is_set())
 
@@ -2394,6 +2394,29 @@ class TestCodeAgentConcurrency(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["ok"])
         self.assertFalse(self.session.busy)
+
+    def test_approval_callback_carries_only_its_run_token(self):
+        import code_agent
+
+        approvals = []
+        self.session.approve = lambda payload: approvals.append(payload) or {"allow": True}
+        token = self.session.reserve_run()
+
+        def fake_local_run(prompt, project, mode, history, **kwargs):
+            decision = kwargs["approve"]({
+                "tool_name": "mcp__demo__write", "input": {"value": "ok"}, "_origin": "mcp"
+            })
+            self.assertTrue(decision["allow"])
+            return {"text": "Готово.", "ok": True, "edited": []}
+
+        with mock.patch.object(code_agent.local_code, "run", side_effect=fake_local_run):
+            result = self.session.run("задача", _reservation=token)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(approvals[0]["tool_name"], "mcp__demo__write")
+        self.assertEqual(approvals[0]["_code_run_token"], token)
+        self.assertEqual(approvals[0]["_origin"], "mcp")
+        self.assertTrue(self.session.release_reservation(token))
 
     def test_reserved_run_keeps_slot_until_background_owner_releases_it(self):
         import code_agent
