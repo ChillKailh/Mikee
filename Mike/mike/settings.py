@@ -182,8 +182,9 @@ def audio_devices_list():
 
 
 def save(changes: dict) -> bool:
-    """Сохранить изменения. Возвращает True, если нужен перезапуск."""
-    data = _load()
+    """Сохранить изменения; сначала надёжно записать, затем менять runtime config."""
+    original = _load()
+    data = dict(original)
     changes = dict(changes)
     if "MCP_SERVERS" in changes:
         try:
@@ -193,6 +194,8 @@ def save(changes: dict) -> bool:
         except (ValueError, json.JSONDecodeError) as exc:
             raise ValueError(f"Настройки MCP: {exc}") from exc
     need_restart = False
+    updates = {}
+    autostart_change = None
     for key, value in changes.items():
         if key not in SCHEMA:
             continue
@@ -212,24 +215,41 @@ def save(changes: dict) -> bool:
             if not value:
                 continue
             value = "" if value == "-" else value[:600]
-        elif options and value not in options:
-            matched = [o for o in options if str(o) == str(value)]
+        elif options:
+            matched = [o for o in options if value == o or str(o) == str(value)]
             if not matched:
                 continue
             value = matched[0]
         if key == "AUTOSTART":
-            set_autostart(value)
-            data[key] = value          # запоминаем выбор: Mike сам восстановит пропавшую запись
+            autostart_change = value
+            data[key] = value
             continue
         if getattr(config, key, None) != value and restart:
             need_restart = True
         if kind == "secret":
             import secret_store
-            data[key] = secret_store.protect(value) if value else ""   # в файле — только зашифрованное
+            data[key] = secret_store.protect(value) if value else ""
         else:
             data[key] = value
-        setattr(config, key, value)
+        updates[key] = value
+
     _atomic_save(data)
+    if autostart_change is not None:
+        try:
+            set_autostart(autostart_change)
+        except Exception:
+            # Settings file is rolled back; try to restore registry state as well.
+            try:
+                set_autostart(_parse_bool(original.get("AUTOSTART", False)))
+            except Exception:
+                pass
+            try:
+                _atomic_save(original)
+            except OSError:
+                pass
+            raise
+    for key, value in updates.items():
+        setattr(config, key, value)
     return need_restart
 
 
