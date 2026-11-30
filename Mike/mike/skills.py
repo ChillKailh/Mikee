@@ -109,7 +109,7 @@ def load_all() -> list:
         for fn, _mtime, _size in items:
             path = os.path.join(directory, fn)
             try:
-                if _has_link_component(path) or os.path.getsize(path) > 100_000:
+                if _has_link_component(path) or os.path.getsize(path) > MAX_SKILL_FILE_BYTES:
                     continue
                 with open(path, encoding="utf-8") as f:
                     s = json.load(f)
