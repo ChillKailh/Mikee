@@ -529,6 +529,51 @@ def _result_text(result):
     output = "".join(chunks)
     return output + marker if truncated else output
 
+async def _call_tool_cancellable(session, tool_name, args, cancel=None, *, timeout=50):
+    """Ожидать MCP-ответ с проверкой отмены; отменять незавершённый запрос при остановке."""
+    from local_llm import LocalCancelled
+
+    task = asyncio.create_task(session.call_tool(
+        tool_name, arguments=args, read_timeout_seconds=45
+    ))
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.1, float(timeout))
+
+    def consume_result(done_task):
+        try:
+            done_task.result()
+        except BaseException:
+            pass
+
+    async def cancel_pending():
+        task.cancel()
+        done, _pending = await asyncio.wait({task}, timeout=1.0)
+        if done:
+            consume_result(task)
+        else:
+            task.add_done_callback(consume_result)
+
+    try:
+        while True:
+            if cancel and cancel():
+                await cancel_pending()
+                raise LocalCancelled()
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                await cancel_pending()
+                raise asyncio.TimeoutError("Превышено время ожидания ответа MCP.")
+            done, _pending = await asyncio.wait({task}, timeout=min(0.1, remaining))
+            if done:
+                if cancel and cancel():
+                    await cancel_pending()
+                    raise LocalCancelled()
+                return task.result()
+    except BaseException:
+        if not task.done():
+            await cancel_pending()
+        raise
+
+
 class _Hub:
     def __init__(self, servers, *, web_enabled=False, extra_tools=None, extra_handler=None):
         self.servers = servers
@@ -730,12 +775,15 @@ class _Hub:
                                         from local_llm import LocalCancelled
                                         raise LocalCancelled()
                                     try:
-                                        result = await asyncio.wait_for(session.call_tool(
-                                            tool_name, arguments=args, read_timeout_seconds=45), timeout=50)
+                                        result = await _call_tool_cancellable(
+                                            session, tool_name, args, cancel=cancel, timeout=50)
                                         output = _result_text(result)
                                         if getattr(result, 'isError', False):
                                             output = 'Ошибка MCP: ' + output
                                     except Exception as exc:
+                                        from local_llm import LocalCancelled
+                                        if isinstance(exc, LocalCancelled):
+                                            raise
                                         output = f'Ошибка MCP ({type(exc).__name__}).'
                 messages.append({"role": "tool", "tool_name": function_name, "content": _wrap_tool_output(function_name, output)})
             response = await generate(use_tools=turn < 5 and calls_used < 8 and not approval_denied)
