@@ -6,6 +6,7 @@
   Свою папку можно задать в config.DOCS_DIR.
 • Журнал mike.log — в %LOCALAPPDATA%\\Mike: он не синхронизируется с облаком.
 """
+import json
 import os
 import shutil
 
@@ -77,6 +78,58 @@ def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> i
     return copied
 
 
+
+def _merge_bundled_experts(source: str, destination: str) -> bool:
+    """Добавить новые стартовые записи экспертов, сохраняя существующий пользовательский реестр."""
+    try:
+        with open(source, encoding="utf-8") as f:
+            bundled = json.load(f)
+        with open(destination, encoding="utf-8") as f:
+            current = json.load(f)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"не удалось прочитать реестр экспертов: {exc}") from exc
+    if not isinstance(bundled, list) or not isinstance(current, list):
+        raise ValueError("реестр экспертов должен содержать JSON-список")
+
+    known = set()
+    for item in current:
+        if isinstance(item, dict):
+            for key in ("id", "slug"):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip():
+                    known.add(value.strip())
+
+    additions = []
+    for item in bundled:
+        if not isinstance(item, dict):
+            continue
+        if not all(isinstance(item.get(key), str) and item[key].strip()
+                   for key in ("id", "slug", "topic")):
+            continue
+        identifiers = {item["id"].strip(), item["slug"].strip()}
+        if identifiers & known:
+            continue
+        additions.append(item)
+        known.update(identifiers)
+
+    if not additions:
+        return False
+
+    current.extend(additions)
+    tmp = destination + f".{os.getpid()}.seed.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(current, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, destination)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+    return True
+
+
 def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) -> int:
     """Импортировать стартовые данные из комплекта проекта, не перезаписывая данные пользователя.
 
@@ -117,6 +170,11 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
             rel = os.path.relpath(src, source)
             dst = os.path.join(new, rel)
             if os.path.exists(dst):
+                experts_index = os.path.normcase(os.path.normpath(
+                    os.path.join("Эксперты", "experts.json")))
+                if (os.path.normcase(os.path.normpath(rel)) == experts_index
+                        and not os.path.islink(dst)):
+                    copied += int(_merge_bundled_experts(src, dst))
                 continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)

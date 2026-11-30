@@ -4444,7 +4444,7 @@ def mike_main():
         seeded = paths.seed_bundled_data(paths.docs_mike())
         if seeded:
             print(f"[папки] добавлено стартовых файлов Mike: {seeded}")
-    except OSError as e:
+    except (OSError, ValueError) as e:
         print("папки: не импортировал стартовые материалы:", e)
     # одиночные клавиши: окно (F8), диктовка (F9), «говорить с Mike» (F10). Их нажатия не доходят до программ.
     used = set()

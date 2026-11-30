@@ -2852,10 +2852,11 @@ class TestPrivacyAndFolders(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(old, "a.txt")))    # оригиналы на месте
         self.assertEqual(paths.migrate_old_docs(new, old, st), 0)      # второй раз не копирует
 
-    def test_seed_bundled_data_copies_only_missing_files_and_skips_developer_config(self):
+    def test_seed_bundled_data_copies_files_and_merges_experts_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
-        expert = os.path.join(source, "Эксперты", "Веб-исследования")
+        experts_source = os.path.join(source, "Эксперты")
+        expert = os.path.join(experts_source, "Веб-исследования")
         os.makedirs(expert)
         os.makedirs(os.path.join(source, ".mike-ai"))
         with open(os.path.join(source, "README.md"), "w", encoding="utf-8") as f:
@@ -2866,18 +2867,29 @@ class TestPrivacyAndFolders(unittest.TestCase):
             f.write("стартовая версия")
         with open(os.path.join(expert, "источники.md"), "w", encoding="utf-8") as f:
             f.write("источники")
-        with open(os.path.join(expert, "experts.json"), "w", encoding="utf-8") as f:
-            f.write("индекс")
-        target_expert = os.path.join(destination, "Эксперты", "Веб-исследования")
+        bundled_item = {"id": "Веб-исследования", "slug": "Веб-исследования",
+                        "topic": "Веб-исследования и проверка источников",
+                        "period_days": 7, "next_check": 0, "checks": 0}
+        with open(os.path.join(experts_source, "experts.json"), "w", encoding="utf-8") as f:
+            json.dump([bundled_item], f, ensure_ascii=False)
+
+        target_experts = os.path.join(destination, "Эксперты")
+        target_expert = os.path.join(target_experts, "Веб-исследования")
         os.makedirs(target_expert)
         with open(os.path.join(target_expert, "знания.md"), "w", encoding="utf-8") as f:
             f.write("пользовательская версия")
+        personal_item = {"id": "Мой эксперт", "slug": "Мой эксперт", "topic": "Личная тема", "custom": True}
+        with open(os.path.join(target_experts, "experts.json"), "w", encoding="utf-8") as f:
+            json.dump([personal_item], f, ensure_ascii=False)
 
         self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 2)
         with open(os.path.join(target_expert, "знания.md"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "пользовательская версия")
         self.assertTrue(os.path.isfile(os.path.join(target_expert, "источники.md")))
-        self.assertTrue(os.path.isfile(os.path.join(target_expert, "experts.json")))
+        with open(os.path.join(target_experts, "experts.json"), encoding="utf-8") as f:
+            merged = json.load(f)
+        self.assertEqual([x["id"] for x in merged], ["Мой эксперт", "Веб-исследования"])
+        self.assertTrue(merged[0]["custom"])
         self.assertFalse(os.path.exists(os.path.join(destination, "README.md")))
         self.assertFalse(os.path.exists(os.path.join(destination, ".mike-ai")))
 
@@ -2885,6 +2897,25 @@ class TestPrivacyAndFolders(unittest.TestCase):
             f.write("новый файл после первичного импорта")
         self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 0)
         self.assertFalse(os.path.exists(os.path.join(target_expert, "позже.md")))
+
+    def test_seed_bundled_data_rejects_malformed_existing_expert_index_without_overwrite(self):
+        import paths
+        source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
+        experts_source = os.path.join(source, "Эксперты")
+        os.makedirs(experts_source)
+        with open(os.path.join(experts_source, "experts.json"), "w", encoding="utf-8") as f:
+            json.dump([], f)
+        target_experts = os.path.join(destination, "Эксперты")
+        os.makedirs(target_experts)
+        target_index = os.path.join(target_experts, "experts.json")
+        with open(target_index, "w", encoding="utf-8") as f:
+            f.write("{ broken user file")
+
+        with self.assertRaises(ValueError):
+            paths.seed_bundled_data(destination, source, stamp)
+        with open(target_index, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{ broken user file")
+        self.assertFalse(os.path.exists(stamp))
 
     def test_seed_bundled_data_ignores_missing_source(self):
         import paths
