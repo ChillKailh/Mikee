@@ -24,18 +24,22 @@ MAX_IMAGE_BYTES = 15 * 1024 * 1024
 
 def vision_messages(prompt, system, image_path):
     """Build a local Ollama vision request from a bounded-size image."""
-    if os.path.getsize(image_path) > MAX_IMAGE_BYTES:
-        raise LocalModelError(f"Изображение слишком большое (лимит {MAX_IMAGE_BYTES // (1024 * 1024)} МБ).")
-    with open(image_path, "rb") as image_file:
-        raw = image_file.read(MAX_IMAGE_BYTES + 1)
+    try:
+        if os.path.getsize(image_path) > MAX_IMAGE_BYTES:
+            raise LocalModelError(f"Изображение слишком большое (лимит {MAX_IMAGE_BYTES // (1024 * 1024)} МБ).")
+        with open(image_path, "rb") as image_file:
+            raw = image_file.read(MAX_IMAGE_BYTES + 1)
+    except OSError as exc:
+        raise LocalModelError("Не удалось прочитать изображение для Vision.") from exc
     if len(raw) > MAX_IMAGE_BYTES:
         raise LocalModelError("Изображение слишком большое.")
+    if not raw:
+        raise LocalModelError("Файл изображения пуст.")
     image = base64.b64encode(raw).decode("ascii")
     return [
         {"role": "system", "content": str(system or "")},
         {"role": "user", "content": str(prompt or ""), "images": [image]},
     ]
-
 
 def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model=None):
     """Send an image and prompt to the configured local Ollama model."""
