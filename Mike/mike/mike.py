@@ -2750,6 +2750,14 @@ def _restore_background_services():
         except Exception as exc:
             print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
     _start_core_services()
+    resume_voice_services()
+    _start_app_services()
+    if config.TG_ENABLED:
+        try:
+            if not tg.start():
+                print("[telegram] не удалось восстановить worker после отмены выхода.")
+        except Exception as exc:
+            print(f"[telegram] восстановление не удалось: {type(exc).__name__}: {exc}")
 
 
 def _stop_background_services(timeout=5.0):
@@ -2765,6 +2773,23 @@ def _stop_background_services(timeout=5.0):
     if not _stop_core_services(timeout=timeout):
         print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
         return False
+    if not _stop_app_services(timeout=timeout):
+        _restore_background_services()
+        return False
+    if config.TG_ENABLED:
+        if tg.is_worker_thread():
+            print("[telegram] выход из обработчика Telegram отменён; повторите из окна Mike.")
+            _restore_background_services()
+            return False
+        try:
+            if not tg.stop(timeout=timeout):
+                print("[telegram] обработчики ещё выполняются; закрытие отменено.")
+                _restore_background_services()
+                return False
+        except Exception as exc:
+            print(f"[telegram] не удалось дождаться остановки: {type(exc).__name__}: {exc}")
+            _restore_background_services()
+            return False
     stopped = True
     for label, service in (("конспекты", globals().get("notes_hw")),
                            ("база знаний", globals().get("kb"))):
@@ -2780,9 +2805,6 @@ def _stop_background_services(timeout=5.0):
     if not stopped:
         _restore_background_services()
         return False
-    if not _stop_app_services(timeout=timeout):
-        _restore_background_services()
-        return False
     return True
 
 
@@ -2795,10 +2817,6 @@ def restart_mike():
     if not _stop_background_services():
         ui.toast("Фоновые службы ещё работают. Перезапуск отменён; попробуйте позже.")
         return False
-    try:
-        tg.stop()
-    except Exception as exc:
-        print("telegram: не удалось остановить фоновые потоки:", type(exc).__name__)
     _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
         if ui.visible:
@@ -2827,10 +2845,6 @@ def quit_mike(silent: bool = False, *, code_stopped: bool = False, services_stop
     if not services_stopped and not _stop_background_services():
         ui.toast("Фоновые службы ещё работают. Mike останется открыт; повторите выход позже.")
         return False
-    try:
-        tg.stop()
-    except Exception as exc:
-        print("telegram: не удалось остановить фоновые потоки:", type(exc).__name__)
     if ui.visible:
         ui.save_geometry()
     try:

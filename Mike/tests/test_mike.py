@@ -67,6 +67,30 @@ class TestTelegramWorkerQueues(unittest.TestCase):
             self.assertTrue(self.bot._stop_event.is_set())
             self.assertFalse(self.bot.running)
 
+    def test_stop_waits_for_active_handler_and_prevents_overlapping_start(self):
+        import threading
+
+        entered, release = threading.Event(), threading.Event()
+
+        def active_handler():
+            entered.set()
+            release.wait(2)
+
+        worker = threading.Thread(target=active_handler, name="Mike-TG-test-handler", daemon=True)
+        self.bot._threads = [worker]
+        self.bot._started = True
+        self.bot._stop_event.clear()
+        worker.start()
+        self.assertTrue(entered.wait(1))
+
+        self.assertFalse(self.bot.stop(timeout=0.01))
+        self.assertIn(worker, self.bot._threads)
+        self.assertFalse(self.bot.start())
+
+        release.set()
+        self.assertTrue(self.bot.stop(timeout=1))
+        self.assertEqual(self.bot._threads, [])
+
     def test_old_generation_cannot_resume_after_stop_and_restart(self):
         created = []
 

@@ -75,6 +75,7 @@ class Bot:
         self._stop_event.set()
         self._lifecycle_lock = threading.RLock()
         self._started = False
+        self._stopping = False
         self._generation = 0
         self._worker_context = threading.local()
         self._threads = []
@@ -200,6 +201,11 @@ class Bot:
         with self._lifecycle_lock:
             if self._started:
                 return True
+            alive = [thread for thread in self._threads if thread.is_alive()]
+            self._threads = alive
+            if self._stopping or alive:
+                self.error = "предыдущие потоки Telegram ещё завершаются"
+                return False
             self._generation += 1
             generation = self._generation
             stop_event = threading.Event()
@@ -235,21 +241,40 @@ class Bot:
                 return False
             return True
 
-    def stop(self):
-        """Остановить текущее поколение; следующий запуск получит новый Event и новые очереди."""
+    def stop(self, timeout: float = 5.0) -> bool:
+        """Остановить worker и дождаться активных обработчиков перед закрытием зависимых служб."""
         with self._lifecycle_lock:
-            self._stop_event.set()
+            if self._stopping:
+                return False
+            self._stopping = True
+            stop_event = self._stop_event
+            generation = self._generation
+            stop_event.set()
             self.running = False
-            threads = list(self._threads)
-            self._threads = []
             self._started = False
+            threads = list(self._threads)
+
+        deadline = time.monotonic() + max(0.0, float(timeout))
         current = threading.current_thread()
         for thread in threads:
             if thread is not current:
                 try:
-                    thread.join(timeout=0.1)
+                    thread.join(timeout=max(0.0, deadline - time.monotonic()))
                 except RuntimeError:
                     pass
+        alive = [thread for thread in threads if thread.is_alive()]
+        with self._lifecycle_lock:
+            if generation == self._generation:
+                self._threads = alive
+            self._stopping = False
+        if alive:
+            self.log("telegram: ещё выполняются потоки: " + ", ".join(t.name for t in alive))
+            return False
+        return True
+
+    def is_worker_thread(self) -> bool:
+        """True, если вызов пришёл из собственного обработчика Telegram."""
+        return getattr(self._worker_context, "generation", None) is not None
 
     def _dispatch_update(self, update, *, message_queue=None, callback_queue=None):
         """Развести сообщения и кнопки по отдельным ограниченным очередям."""
@@ -348,9 +373,13 @@ class Bot:
     def _loop(self, stop_event, message_queue, callback_queue, generation):
         offset, delay = None, 5
         try:
-            me = self.call("getMe")
+            if stop_event.is_set():
+                return
+            me = self.call("getMe", _timeout=5)
             self.username = me.get("username", "")
-            self.call("setMyCommands", commands=[
+            if stop_event.is_set():
+                return
+            self.call("setMyCommands", _timeout=5, commands=[
                 {"command": "status", "description": "Состояние Mike и локальных моделей Ollama"},
                 {"command": "tasks", "description": "Регулярные задачи по расписанию"},
                 {"command": "help", "description": "Что умеет Mike"}])
@@ -362,10 +391,10 @@ class Bot:
                 self.running = not stop_event.is_set()
         while not stop_event.is_set():
             try:
-                params = {"timeout": 50, "allowed_updates": ["message", "callback_query"]}
+                params = {"timeout": 2, "allowed_updates": ["message", "callback_query"]}
                 if offset is not None:
                     params["offset"] = offset
-                updates = self.call("getUpdates", _timeout=65, **params)
+                updates = self.call("getUpdates", _timeout=4, **params)
                 self.error, delay = "", 5
                 for u in updates:
                     offset = u["update_id"] + 1
