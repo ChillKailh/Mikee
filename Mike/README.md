@@ -6,7 +6,7 @@ Mike работает как настольный голосовой ассис�
 
 ## Установка
 
-1. Установите Python 3.13+ с сайта https://www.python.org/downloads/windows/ (при установке включите Add Python to PATH). Используется проверенный файл зависимостей requirements.lock.
+1. Установите Python 3.13 с сайта https://www.python.org/downloads/windows/ (при установке включите Add Python to PATH). Используется проверенный файл зависимостей requirements.lock.
 2. Установите Ollama для Windows: https://ollama.com/download/windows. Запустите Ollama.
 3. Запустите install.ps1 через PowerShell. Установщик поставит Python-зависимости, проверит Ollama и последовательно загрузит три профиля Qwen3.5.
 4. Запустите Mike ярлыком на рабочем столе или из меню «Пуск».
