@@ -2802,6 +2802,7 @@ def _stop_background_services(timeout=5.0):
         except Exception as exc:
             print(f"[запись] не удалось безопасно завершить запись: {type(exc).__name__}: {exc}")
             return False
+    screen_agent.stop()
     research_cancel = _research.get("cancel")
     if research_cancel is not None:
         research_cancel.set()
@@ -2965,7 +2966,7 @@ def session_allow_applies(tool: str, inp: dict) -> bool:
     return True
 
 
-def approval_request(payload: dict) -> dict:
+def approval_request(payload: dict, cancel_event=None) -> dict:
     """локальный кодовый агент просит разрешение (через общий MCP-контур → мост). Ждём ответа в окне или голосом."""
     tool, inp = payload.get("tool_name", ""), payload.get("input", {}) or {}
     origin = payload.get("_origin") or ("assistant" if state.get("integration_active") else "code")
@@ -3012,7 +3013,15 @@ def approval_request(payload: dict) -> dict:
             tray_icon.notify(f"Нужно разрешение: {title}")
         if state.get("code_voice") or (origin == "assistant" and state.get("voice", True)):
             speak(f"Разрешить? {title}.")
-    pending_approvals[aid]["ev"].wait(1800)
+    approval_event = pending_approvals[aid]["ev"]
+    deadline = time.monotonic() + 1800
+    while not approval_event.wait(0.1):
+        if cancel_event is not None and cancel_event.is_set():
+            pending_approvals.pop(aid, None)
+            ui.code_event({"t": "approval_done", "id": aid, "allow": False})
+            return {"allow": False, "message": "Запрос подтверждения отменён вместе с задачей."}
+        if time.monotonic() >= deadline:
+            break
     item = pending_approvals.pop(aid, {})
     res = item.get("res") or {"allow": False, "message": "Пользователь не ответил."}
     ui.code_event({"t": "approval_done", "id": aid, "allow": res["allow"]})
@@ -3899,7 +3908,8 @@ def _agent_think(prompt: str, system: str, image_path: str) -> str:
 
 def _agent_confirm(title: str, detail: str) -> bool:
     res = approval_request({"tool_name": "ScreenAgent", "input": {"title": title, "detail": detail},
-                            "_origin": "assistant", "_from_tg": state.get("agent_origin") == "tg"})
+                            "_origin": "assistant", "_from_tg": state.get("agent_origin") == "tg"},
+                           cancel_event=screen_agent.cancel_event)
     if ui.visible:
         ui.hide()   # карточка разрешения открывала окно Mike — убираем, чтобы не мешало агенту
     return bool(res.get("allow"))
@@ -3943,21 +3953,23 @@ screen_agent = agent.Agent(_agent_think, _agent_confirm, _agent_progress, featur
 def start_agent(goal: str) -> str:
     if not goal:
         return "Что сделать на компьютере? Например: «агент: открой сайт погоды и найди прогноз на выходные»."
-    if screen_agent.running:
+    if not screen_agent.reserve():
         return "Агент уже работает над задачей. «Стоп агент» — прервать."
     origin = state.get("origin")
 
     def go():
         state["agent_origin"] = origin
-        if ui.visible:
-            ui.hide()          # окно Mike не должно закрывать экран
-        ui.status("idle")      # и плашка тоже
-        ui.add("user", f"Агент: {goal}")
         try:
+            if ui.visible:
+                ui.hide()          # окно Mike не должно закрывать экран
+            ui.status("idle")      # и плашка тоже
+            ui.add("user", f"Агент: {goal}")
             result = screen_agent.run(goal, config.AGENT_MAX_STEPS)
         except Exception as e:
             result = f"Агент остановился из-за ошибки: {e}"
-        state["agent_origin"] = None
+        finally:
+            screen_agent.release()
+            state["agent_origin"] = None
         if not is_speaking():
             ui.status("idle")
         print(f"[агент] итог: {result}")
@@ -3969,7 +3981,16 @@ def start_agent(goal: str) -> str:
         else:
             speak(result[:300])
 
-    threading.Thread(target=go, daemon=True).start()
+    try:
+        started = _LONG_TASKS.start(go, name="screen-agent")
+    except Exception as exc:
+        screen_agent.stop()
+        screen_agent.release()
+        return f"Не удалось запустить экранного агента ({type(exc).__name__})."
+    if not started:
+        screen_agent.stop()
+        screen_agent.release()
+        return "Не удалось запустить экранного агента: Mike завершает фоновые задачи."
     return ("Беру управление. Остановить — «стоп агент» или кнопка «Отмена». "
             "Важные действия — только с вашего «да».")
 
