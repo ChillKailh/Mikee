@@ -108,16 +108,21 @@ class CodeSession:
         self.effort = config.CODE_EFFORT if config.CODE_EFFORT in EFFORTS else "auto"
         self.busy = False
         self.edited = set()
+        self._state_lock = threading.RLock()
+        self._run_token = 0
 
     def set_project(self, path: str) -> bool:
         if not path or not os.path.isdir(path):
             return False
-        self.project = os.path.normpath(path)
-        recent = [p for p in self.projects["recent"]
-                  if os.path.normcase(p) != os.path.normcase(self.project)]
-        self.projects["recent"] = [self.project] + recent[:9]
-        self.projects["last"] = self.project
-        save_projects(self.projects)
+        with self._state_lock:
+            if self.busy:
+                return False
+            self.project = os.path.normpath(path)
+            recent = [p for p in self.projects["recent"]
+                      if os.path.normcase(p) != os.path.normcase(self.project)]
+            self.projects["recent"] = [self.project] + recent[:9]
+            self.projects["last"] = self.project
+            save_projects(self.projects)
         return True
 
     def effort_for(self, prompt: str) -> tuple:
@@ -126,13 +131,46 @@ class CodeSession:
     def session_id(self):
         return None
 
+    def reserve_run(self):
+        """Атомарно занять CodeSession до запуска фонового потока."""
+        with self._state_lock:
+            if self.busy or not self.project:
+                return None
+            self.busy = True
+            self.edited = set()
+            self.cancel_event = threading.Event()
+            self._run_token += 1
+            return self._run_token
+
+    def release_reservation(self, token):
+        """Освободить только свою задачу; чужую или более новую не затрагивать."""
+        with self._state_lock:
+            if self.busy and token == self._run_token:
+                self.busy = False
+                return True
+        return False
+
+    def cancel_reservation(self, token):
+        """Отменить и освободить резервирование, если поток не смог запуститься."""
+        with self._state_lock:
+            if self.busy and token == self._run_token:
+                self.cancel_event.set()
+                self.busy = False
+                return True
+        return False
+
     def new_session(self):
-        self.local_history.pop(self.project, None)
-        self.projects.setdefault("sessions", {}).pop(self.project, None)
-        save_projects(self.projects)
+        with self._state_lock:
+            if self.busy or not self.project:
+                return False
+            self.local_history.pop(self.project, None)
+            self.projects.setdefault("sessions", {}).pop(self.project, None)
+            save_projects(self.projects)
+            return True
 
     def has_session(self):
-        return bool(self.local_history.get(self.project))
+        with self._state_lock:
+            return bool(self.local_history.get(self.project))
 
     def info(self) -> dict:
         rules = local_code.project_rules(self.project) if self.project else []
@@ -151,43 +189,63 @@ class CodeSession:
             "rules": rules,
         }
 
-    def run(self, prompt: str, _mcp_config: str = "") -> dict:
-        """Выполнить задачу локально через Ollama и подключённые MCP-серверы."""
-        if not self.project:
-            return self._fail("Сначала выберите папку проекта.")
-        if self.busy:
-            return self._fail("Кодовый агент уже выполняет задачу.")
-        self.busy = True
-        self.edited = set()
-        self.cancel_event = threading.Event()
-        self.emit({"t": "start", "prompt": prompt, "project": self.project})
-        level, why = self.effort_for(prompt)
-        self.emit({"t": "effort", "level": level, "why": why})
+    def run(self, prompt: str, _mcp_config: str = "", *, _reservation=None) -> dict:
+        """Выполнить локальную задачу; внешний поток может передать заранее занятое место."""
+        owns_reservation = _reservation is None
+        token = self.reserve_run() if owns_reservation else _reservation
+        if token is None:
+            with self._state_lock:
+                missing_project = not bool(self.project)
+            return self._fail("Сначала выберите папку проекта." if missing_project
+                              else "Кодовый агент уже выполняет задачу.")
+
+        with self._state_lock:
+            if not self.busy or token != self._run_token:
+                return self._fail("Резервирование задачи устарело; запрос не запускался.")
+            project = self.project
+            mode = self.mode
+            model = self.model
+            effort_setting = self.effort
+            cancel_event = self.cancel_event
+            history = self.local_history.setdefault(project, [])
+            edited = self.edited
+
         started = time.time()
+        level = effort_setting
+        why = "вручную" if effort_setting != "auto" else "автоматически"
+        final = {"text": "Задача не выполнена.", "ok": False, "edited": []}
         try:
-            history = self.local_history.setdefault(self.project, [])
+            self.emit({"t": "start", "prompt": prompt, "project": project})
+            if effort_setting == "auto":
+                level, why = router.route_effort(prompt)
+            self.emit({"t": "effort", "level": level, "why": why})
             result = local_code.run(
-                prompt, self.project, self.mode, history,
-                approve=self.approve, emit=self.emit, cancel=self.cancel_event.is_set,
-                effort=level, model=self.model,
+                prompt, project, mode, history,
+                approve=self.approve, emit=self.emit, cancel=cancel_event.is_set,
+                effort=level, model=model,
             )
-            self.edited.update(result.get("edited", []))
+            edited.update(result.get("edited", []))
             final = {"text": result.get("text", ""), "ok": bool(result.get("ok")),
-                     "edited": sorted(self.edited)}
+                     "edited": sorted(edited)}
         except local_llm.LocalCancelled:
-            final = {"text": "Остановлено.", "ok": False, "edited": sorted(self.edited)}
+            final = {"text": "Остановлено.", "ok": False, "edited": sorted(edited)}
         except Exception as exc:
             final = self._fail(f"{type(exc).__name__}: {exc}", emit=False)
+            final["edited"] = sorted(edited)
         finally:
-            self.busy = False
+            if owns_reservation:
+                self.release_reservation(token)
+
         final["seconds"] = round(time.time() - started)
         final["effort"] = level
-        final["model"] = self.model
+        final["model"] = model
         self.emit({"t": "result", **final})
         return final
 
     def stop(self):
-        self.cancel_event.set()
+        with self._state_lock:
+            self.cancel_event.set()
+
 
     def _fail(self, message: str, emit: bool = True) -> dict:
         if emit:
