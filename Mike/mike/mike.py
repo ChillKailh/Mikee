@@ -458,7 +458,7 @@ def dictation() -> str:
 
 
 def briefing() -> str:
-    """Утренняя сводка: приветствие, время и дата, погода, напоминания на сегодня, лимит Claude."""
+    """Утренняя сводка: приветствие, время и дата, погода, напоминания и статус локальных моделей."""
     now = datetime.datetime.now()
     parts = [features.greeting(),
              f"Сейчас {now:%H:%M}, {builtin.WEEKDAYS[now.weekday()]}, {now.day} {builtin.MONTHS[now.month - 1]}."]
