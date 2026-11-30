@@ -59,6 +59,19 @@ EFFORT_LABELS = {"auto": "авто", "low": "низкое", "medium": "сред�
                  "xhigh": "очень высокое", "max": "максимум (дорого)"}
 
 
+def _parse_bool(value):
+    """Безопасно разобрать bool из JSON или интерфейса; не считать строку «false» истиной."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("true", "1", "yes", "on", "да"):
+            return True
+        if normalized in ("false", "0", "no", "off", "нет", ""):
+            return False
+    raise ValueError("Ожидалось логическое значение.")
+
+
 def _load():
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
@@ -74,6 +87,12 @@ def apply():
     data, migrate = _load(), False
     for key, value in data.items():
         if key in SCHEMA and key != "AUTOSTART":
+            if SCHEMA[key][1] == "bool":
+                try:
+                    value = _parse_bool(value)
+                except ValueError:
+                    print(f"настройка {key}: некорректное логическое значение; пропущена")
+                    continue
             if key == "MCP_SERVERS":
                 try:
                     from mcp_connectors import validate_config
@@ -133,7 +152,7 @@ def save(changes: dict) -> bool:
         if kind == "mic":
             options = ["auto"] + [name for _, name in audio_devices_list()]
         if kind == "bool":
-            value = bool(value)
+            value = _parse_bool(value)
         elif kind == "text":
             value = str(value).strip()[:80]
             if not value:
