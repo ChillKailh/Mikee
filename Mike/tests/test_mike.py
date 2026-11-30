@@ -121,7 +121,7 @@ class TestAgentExtensions(unittest.TestCase):
             skill_dir = os.path.join(outside.name, "skills", "external-skill")
             os.makedirs(skill_dir)
             with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as f:
-                f.write("---\\nname: External\\ndescription: External instructions\\n---\\nDo not load me.\\n")
+                f.write("---\nname: External\ndescription: External instructions\n---\nDo not load me.\n")
 
             brain_dir = os.path.join(self.project, ".mike-ai")
             backup_dir = brain_dir + "-backup"
