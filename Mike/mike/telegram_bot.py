@@ -133,6 +133,10 @@ class Bot:
             except OSError:
                 pass
 
+    def _redact(self, value) -> str:
+        text = str(value)
+        return text.replace(self.token, "[REDACTED]") if self.token else text
+
     @property
     def ready(self) -> bool:
         return bool(self.token and self.owner and self.running)
@@ -183,14 +187,14 @@ class Bot:
                 try:
                     ids.append(self.call("sendMessage", **params)["message_id"])
                 except Exception as e:
-                    self.log(f"telegram: не отправил: {e}")
+                    self.log(f"telegram: не отправил: {self._redact(e)}")
         return ids
 
     def edit(self, message_id: int, text: str):
         try:
             self.call("editMessageText", chat_id=self.owner, message_id=message_id, text=to_html(text), parse_mode="HTML")
         except Exception as e:
-            self.log(f"telegram: не обновил сообщение: {type(e).__name__}: {e}")
+            self.log(f"telegram: не обновил сообщение: {type(e).__name__}: {self._redact(e)}")
 
     def typing(self, chat_id):
         if not self._worker_is_current():
@@ -515,7 +519,7 @@ class Bot:
                 self.typing(chat_id)
                 self.send(self.on_text(text) or "Готово.")
         except Exception as e:
-            self.log(f"telegram: ошибка обработки: {type(e).__name__}: {e}")
+            self.log(f"telegram: ошибка обработки: {type(e).__name__}: {self._redact(e)}")
             try:
                 self.send("Не получилось выполнить — подробности в журнале Mike.")
             except Exception:
@@ -572,7 +576,7 @@ class Bot:
         try:
             self.call("answerCallbackQuery", callback_query_id=q["id"], text=label[:190])
         except Exception as e:
-            self.log(f"telegram: не ответил на кнопку: {type(e).__name__}: {e}")
+            self.log(f"telegram: не ответил на кнопку: {type(e).__name__}: {self._redact(e)}")
         mid = (q.get("message") or {}).get("message_id")
         if mid and label:
             old = (q.get("message") or {}).get("text", "")
