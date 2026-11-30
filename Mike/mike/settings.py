@@ -14,7 +14,6 @@ STARTUP_FILE = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\S
 
 # key: (подпись, тип, варианты, нужен ли перезапуск)
 SCHEMA = {
-    "ASSISTANT_BACKEND": ("Движок ИИ", "choice", ["ollama"], False),
     "MCP_SERVERS": ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
     "WAKE_ENABLED":   ("Слушать слово «Майк»", "bool", None, False),
     "MIC_DEVICE":     ("Микрофон", "mic", None, True),
@@ -30,8 +29,6 @@ SCHEMA = {
     "FISH_SPEED":     ("Скорость речи", "choice", [0.9, 1.0, 1.1, 1.2], False),
     "SOUND_CUES":     ("Звук, когда Mike начинает слушать и принимает команду", "bool", None, False),
     "OVERLAY_ENABLED": ("Плашка «слушаю / говорю» на экране", "bool", None, False),
-    "USAGE_ALERTS":   ("Уведомления о расходе лимита", "bool", None, False),
-    "USAGE_SPEAK":    ("Говорить уведомления о лимите голосом", "bool", None, False),
     "STOP_BY_VOICE":  ("Останавливать речь словом «стоп» (экспериментально)", "bool", None, False),
     "FOLLOWUP_CONVERSATION": ("Слушать уточнение после ответа без «Майк»", "bool", None, False),
     "MORNING_BRIEFING": ("Утренняя сводка при первом запуске за день", "bool", None, False),
@@ -43,7 +40,7 @@ SCHEMA = {
                        ["auto", "low", "medium", "high", "xhigh", "max"], False),
     "TG_ENABLED":     ("Telegram: Mike отвечает в вашем боте (команды — только от привязанного владельца)", "bool", None, True),
     "TG_NOTIFY":      ("Telegram: присылать напоминания, лимит, разрешения, когда окна Mike не видно", "bool", None, False),
-    "TASK_MODEL":     ("Регулярные задачи ИИ: модель", "choice", ["fast", "default"], False),
+    "TASK_MODEL":     ("Регулярные задачи ИИ: профиль модели", "choice", ["fast", "default", "deep"], False),
     "HANDNOTES_ENABLED": ("Конспекты с планшета: распознавать рукописные тетради из папки в OneDrive", "bool", None, True),
     "HANDNOTES_MAX_PER_DAY": ("Конспекты: не больше страниц в день (~3 тыс. токенов каждая)", "choice",
                               [20, 40, 80, 150], False),
@@ -51,8 +48,6 @@ SCHEMA = {
     "KB_RAG":         ("Добавлять найденное из локальной базы знаний к ответу", "bool", None, False),
     "CODE_CONTEXT7":  ("Код: зарезервировано для дополнительного источника документации", "bool", None, False),
     "CODE_USER_MCP":  ("Код: использовать мои MCP-серверы", "bool", None, True),
-    "CODE_SKILLS":    ("Код: дополнительные навыки", "bool", None, False),
-    "CODE_ALL_TOOLS": ("Код: все доступные инструменты", "bool", None, False),
     "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
 }
 LABELS = {"ollama": "Qwen3.5 · локально", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
@@ -80,8 +75,6 @@ def apply():
     data, migrate = _load(), False
     for key, value in data.items():
         if key in SCHEMA and key != "AUTOSTART":
-            if key == "ASSISTANT_BACKEND":
-                value = "ollama"
             if key == "MCP_SERVERS":
                 try:
                     from mcp_connectors import validate_config
