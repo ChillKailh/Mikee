@@ -76,7 +76,7 @@ def read(name: str) -> str:
             if value:
                 try:
                     write(name, value)
-                except (OSError, ValueError):
+                except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
                     return value  # Не терять доступ к старому ключу, если DPAPI временно недоступен.
                 if read_encrypted(enc) == value:
                     os.remove(plain)
@@ -90,7 +90,7 @@ def read_encrypted(path: str) -> str:
     try:
         with open(path, encoding="ascii") as f:
             return unprotect(f.read().strip())
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
         return ""
 
 
