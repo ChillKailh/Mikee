@@ -202,6 +202,7 @@ class TestMCPConfig(unittest.TestCase):
                 approve=lambda payload: approvals.append(payload) or {"allow": False}))
         self.assertEqual(len(approvals), 1)
         self.assertEqual(session.calls, 0)
+        self.assertTrue(result.get("mcp_approval_denied"))
         self.assertIn("Остановил", result["message"]["content"])
 
     def test_mcp_invalid_arguments_do_not_execute_tool(self):
