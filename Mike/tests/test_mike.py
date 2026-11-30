@@ -331,6 +331,15 @@ class TestMCPConfig(unittest.TestCase):
             with self.assertRaises(mcp_connectors.MCPError):
                 mcp_connectors._validate_public_host("mcp.example.com", 443)
 
+    def test_remote_mcp_allows_public_dns_and_rejects_mapped_private_ip(self):
+        public = (mcp_connectors.socket.AF_INET, mcp_connectors.socket.SOCK_STREAM,
+                  mcp_connectors.socket.IPPROTO_TCP, "", ("8.8.8.8", 443))
+        with mock.patch.object(mcp_connectors.socket, "getaddrinfo", return_value=[public]):
+            addresses = mcp_connectors._validate_public_host("mcp.example.com", 443)
+        self.assertEqual([str(address) for address in addresses], ["8.8.8.8"])
+        with self.assertRaises(mcp_connectors.MCPError):
+            mcp_connectors._validate_public_host("::ffff:192.168.1.10", 443)
+
     def test_remote_mcp_rejects_dns_failure_and_empty_answers(self):
         with mock.patch.object(mcp_connectors.socket, "getaddrinfo", side_effect=OSError("DNS unavailable")):
             with self.assertRaises(mcp_connectors.MCPError):
@@ -342,7 +351,7 @@ class TestMCPConfig(unittest.TestCase):
     def test_remote_mcp_dns_check_runs_before_http_client_creation(self):
         import inspect
         source = inspect.getsource(mcp_connectors._Hub._connect)
-        self.assertIn("_validate_public_host(parts.hostname, parts.port or 443)", source)
+        self.assertIn("_validate_public_host, parts.hostname, parts.port or 443)", source)
 
     def test_http_localhost_is_allowed_for_local_mcp(self):
         cfg = mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
