@@ -47,8 +47,10 @@ def _load_py(path: str):
     """Read plugin metadata statically; do not execute plugin top-level code in Mike."""
     if os.path.getsize(path) > MAX_PLUGIN_BYTES:
         raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         source = f.read(MAX_PLUGIN_BYTES + 1)
+    if len(source.encode("utf-8")) > MAX_PLUGIN_BYTES:
+        raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
     tree = ast.parse(source, filename=path)
     triggers_value = None
     has_run = False
