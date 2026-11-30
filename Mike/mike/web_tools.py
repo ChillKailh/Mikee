@@ -163,6 +163,10 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urllib.parse.urljoin(req.full_url, newurl)
+        source_scheme = urllib.parse.urlsplit(req.full_url).scheme.lower()
+        target_scheme = urllib.parse.urlsplit(target).scheme.lower()
+        if source_scheme == "https" and target_scheme != "https":
+            raise WebError("Переход с HTTPS на незащищённый HTTP запрещён.")
         _validate_url(target, resolve=True)
         return super().redirect_request(req, fp, code, msg, headers, target)
 
