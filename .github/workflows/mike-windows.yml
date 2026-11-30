@@ -1,0 +1,32 @@
+name: Проверки Mike
+
+on:
+  push:
+    paths:
+      - "Mike/**"
+      - ".github/workflows/mike-windows.yml"
+  pull_request:
+    paths:
+      - "Mike/**"
+      - ".github/workflows/mike-windows.yml"
+
+jobs:
+  windows:
+    name: Windows · ruff и unittest
+    runs-on: windows-latest
+    steps:
+      - name: Получить исходники
+        uses: actions/checkout@v4
+      - name: Установить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Установить зависимости Mike
+        working-directory: Mike
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r mike/requirements.txt
+          python -m pip install ruff
+      - name: Запустить обязательные проверки
+        working-directory: Mike
+        run: python tests/run_checks.py
