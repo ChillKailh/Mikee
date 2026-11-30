@@ -2656,10 +2656,13 @@ def _stop_app_services(timeout=5.0):
     with _APP_SERVICES_LOCK:
         stop_event = _APP_SERVICES_STOP
         threads = list(_APP_SERVICES_THREADS)
+        current = threading.current_thread()
+        if current in threads:
+            print("[голосовые службы] команду завершения нельзя выполнять из самого голосового worker.")
+            return False
         stop_event.set()
     request_voice_shutdown()
     deadline = time.monotonic() + max(0.0, float(timeout))
-    current = threading.current_thread()
     for thread in threads:
         if thread is current:
             continue
