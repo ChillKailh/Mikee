@@ -3933,7 +3933,7 @@ class TestPlugins(unittest.TestCase):
         marker = os.path.join(self.dir, "side-effect.txt")
         plugin = os.path.join(self.dir, "side-effect.py")
         with open(plugin, "w", encoding="utf-8") as f:
-            f.write("from pathlib import Path\n"
+            f.write("\ufeff" + "from pathlib import Path\n"
                     + "Path(" + repr(marker) + ").write_text('ran')\n"
                     + "TRIGGERS = ['safe trigger']\n"
                     + "def run(text):\n    return 'ok'\n")
