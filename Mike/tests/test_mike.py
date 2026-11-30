@@ -701,6 +701,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             result = local_code.run("создай файл", self.project, "acceptEdits", [],
                                     cancel=lambda: True)
         self.assertFalse(result["ok"])
+        self.assertIn("отменена", result["text"].lower())
         self.assertFalse(os.path.exists(os.path.join(self.project, "cancelled.txt")))
 
     def test_cancel_during_file_approval_prevents_write(self):
@@ -720,6 +721,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             result = local_code.run("создай файл", self.project, "default", [],
                                     approve=approve, cancel=lambda: cancelled[0])
         self.assertFalse(result["ok"])
+        self.assertIn("отменена", result["text"].lower())
         self.assertEqual(len(approvals), 1)
         self.assertFalse(os.path.exists(os.path.join(self.project, "cancelled.txt")))
 
@@ -741,6 +743,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             result = local_code.run("проверь Python", self.project, "acceptEdits", [],
                                     approve=approve, cancel=lambda: cancelled[0])
         self.assertFalse(result["ok"])
+        self.assertIn("отменена", result["text"].lower())
         self.assertEqual(len(approvals), 1)
         self.assertEqual(approvals[0]["tool_name"], "LocalCommand")
         execute.assert_not_called()
