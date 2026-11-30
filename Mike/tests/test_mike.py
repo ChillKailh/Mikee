@@ -3562,6 +3562,19 @@ class TestCodeAgentProjectData(unittest.TestCase):
                 loaded = code_agent.load_projects()
             self.assertEqual(loaded, {"recent": [], "sessions": {}, "last": ""})
 
+    def test_load_projects_handles_non_object_json(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            data_dir = os.path.join(temp, "mike")
+            os.makedirs(data_dir)
+            with open(os.path.join(data_dir, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump(["unexpected", "array"], f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded, {"recent": [], "sessions": {}, "last": ""})
+
     def test_load_projects_keeps_valid_recent_and_limits_count(self):
         import code_agent
 
