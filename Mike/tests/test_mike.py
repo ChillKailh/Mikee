@@ -159,7 +159,7 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
             background_tasks.launch_replacement(
                 fail_start,
                 lambda: calls.append("release"),
-                lambda: calls.append("reacquire"),
+                lambda: (calls.append("reacquire"), True)[1],
                 lambda: calls.append("restore"),
             )
         self.assertEqual(calls, ["release", "start", "reacquire", "restore"])
