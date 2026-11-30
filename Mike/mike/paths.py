@@ -33,6 +33,7 @@ def _safe_destination(root: str, relative: str):
     root = os.path.abspath(root)
     if _is_link_or_junction(root):
         return None
+    os.makedirs(root, exist_ok=True)
     parts = os.path.normpath(relative).split(os.sep)
     if not parts or any(part in ("", ".", "..") for part in parts) or os.path.isabs(relative):
         return None
