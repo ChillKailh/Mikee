@@ -599,6 +599,31 @@ class TestLocalCodeSafety(unittest.TestCase):
         execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
         self.assertEqual(approved[0]["input"]["working_dir"], self.project)
 
+    def test_remember_project_tool_rejects_sensitive_fact_before_approval(self):
+        for value in ("password: abc123", "api_key=xyz", "user@example.com", "+1 202 555 0145"):
+            with self.subTest(value=value):
+                with self.assertRaises(local_code.ProjectPathError):
+                    local_code._approval_input(self.project, "remember_project", {"fact": value})
+                with self.assertRaises(local_code.ProjectPathError):
+                    local_code._execute(self.project, "remember_project", {"fact": value})
+        memory_path = os.path.join(self.project, ".mike-ai", "MEMORY.md")
+        with open(memory_path, encoding="utf-8") as f:
+            self.assertNotIn("abc123", f.read())
+
+    def test_project_context_filters_sensitive_legacy_memory_and_rules(self):
+        local_code.ensure_project_brain(self.project)
+        memory_path = os.path.join(self.project, ".mike-ai", "MEMORY.md")
+        rules_path = os.path.join(self.project, ".mike-ai", "RULES.md")
+        with open(memory_path, "w", encoding="utf-8") as f:
+            f.write("- Секрет: password: legacy123\\n- Нормальный факт\\n")
+        with open(rules_path, "w", encoding="utf-8") as f:
+            f.write("## Правила\\n- API key=oldsecret\\n- Используй unittest\\n")
+        context = local_code.project_context(self.project)
+        self.assertNotIn("legacy123", context)
+        self.assertNotIn("oldsecret", context)
+        self.assertIn("Нормальный факт", context)
+        self.assertIn("Используй unittest", context)
+
     def test_project_memory_and_rules_reject_sensitive_values(self):
         for value in ("password: abc123", "api_key=xyz", "user@example.com",
                       "+1 202 555 0145", "eyJabcdefghijkmnopqrstuvwxyz1234567890"):
