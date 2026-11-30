@@ -3963,6 +3963,22 @@ class TestPlugins(unittest.TestCase):
         self.assertEqual(plugins.run("привет", "скажи привет"), "Привет!")
         self.assertIn("Нет плагина", plugins.run("нет такого"))
 
+    def test_plugin_path_revalidated_before_execution(self):
+        marker = os.path.join(self.dir, "executed.txt")
+        outside = os.path.join(tempfile.mkdtemp(), "unsafe.ps1")
+        with open(outside, "w", encoding="utf-8") as f:
+            f.write("Set-Content -Path " + repr(marker) + " -Value executed\n")
+        target = os.path.join(self.dir, "почисти_temp.ps1")
+        try:
+            os.remove(target)
+            os.symlink(outside, target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символьных ссылок недоступно.")
+        plugins.reload()
+        result = plugins.run("почисти_temp", "почисти temp")
+        self.assertIn("не сработал", result)
+        self.assertFalse(os.path.exists(marker))
+
     def test_symlinked_plugin_is_not_loaded(self):
         external = tempfile.TemporaryDirectory()
         try:
