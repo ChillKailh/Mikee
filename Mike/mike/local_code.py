@@ -279,7 +279,7 @@ def _editable_text_file(path):
             data = file.read(MAX_FILE_CHARS * 4 + 1)
     except OSError as exc:
         raise ProjectPathError("Не удалось безопасно прочитать существующий файл.") from exc
-    if len(data) > MAX_FILE_CHARS * 4 or b"\\0" in data:
+    if len(data) > MAX_FILE_CHARS * 4 or b"\0" in data:
         raise ProjectPathError("Существующий файл двоичный или слишком большой для безопасного редактирования.")
     try:
         text = data.decode("utf-8")
@@ -569,7 +569,7 @@ def _approval_input(project, name, args):
             raise ProjectPathError("Факт слишком длинный или содержит секретные/контактные данные.")
         brain = ensure_project_brain(project)
         path = os.path.join(brain, "MEMORY.md")
-        old = _read_brain_file(project, "MEMORY.md")
+        old = _redact_sensitive_lines(_read_brain_file(project, "MEMORY.md"))
         new = old + f"- {fact[0].upper()}{fact[1:]}.\n"
         return "Edit", {"file_path": path, "old_string": old, "new_string": new}
     path = safe_project_path(project, args.get("path", ""), allow_missing=True)
