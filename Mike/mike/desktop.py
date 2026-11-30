@@ -252,9 +252,10 @@ def closable(keep=()) -> list:
 def _load(path, default):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return default
+    return data if type(data) is type(default) else default
 
 
 def _save(path, data):
