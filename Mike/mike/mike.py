@@ -2652,6 +2652,7 @@ def _start_app_services():
 
 def _stop_app_services(timeout=5.0):
     """Разбудить захват речи и остановить app-worker; при отмене выхода восстановить их."""
+    global _APP_SERVICES_THREADS
     with _APP_SERVICES_LOCK:
         stop_event = _APP_SERVICES_STOP
         threads = list(_APP_SERVICES_THREADS)
@@ -2673,6 +2674,8 @@ def _stop_app_services(timeout=5.0):
               + ", ".join(thread.name for thread in alive))
         return False
     if not stop_voice_services():
+        resume_voice_services()
+        _start_app_services()
         return False
     with _APP_SERVICES_LOCK:
         _APP_SERVICES_THREADS = []
@@ -2734,6 +2737,21 @@ def _stop_core_services(timeout=5.0):
     return True
 
 
+def _restore_background_services():
+    """Вернуть периодические службы, если закрытие Mike было отменено."""
+    if config.KB_ENABLED:
+        try:
+            kb.start(delay=20)
+        except Exception as exc:
+            print(f"[база знаний] восстановление не удалось: {type(exc).__name__}: {exc}")
+    if config.HANDNOTES_ENABLED:
+        try:
+            notes_hw.start(every=180)
+        except Exception as exc:
+            print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
+    _start_core_services()
+
+
 def _stop_background_services(timeout=5.0):
     """Сохранить активную запись, затем остановить планировщики и зависимые ресурсы."""
     active_recorder = globals().get("recorder")
@@ -2760,10 +2778,10 @@ def _stop_background_services(timeout=5.0):
             print(f"[{label}] ошибка остановки: {type(exc).__name__}: {exc}")
             stopped = False
     if not stopped:
-        _start_core_services()
+        _restore_background_services()
         return False
     if not _stop_app_services(timeout=timeout):
-        _start_core_services()
+        _restore_background_services()
         return False
     return True
 

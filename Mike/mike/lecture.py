@@ -29,6 +29,7 @@ class Recorder:
         self._stop.set()
         self._lock = threading.RLock()
         self._stop_lock = threading.Lock()
+        self._finalizing = False
         self.output_path = ""
 
     def seconds(self) -> int:
@@ -37,7 +38,7 @@ class Recorder:
     def start(self, title: str, use_mic: bool = True, use_system: bool = True) -> list:
         """Начать запись. Нельзя запускать новый сеанс поверх незавершённых потоков."""
         with self._lock:
-            if self.running or any(thread.is_alive() for thread in self._threads):
+            if self.running or self._finalizing or any(thread.is_alive() for thread in self._threads):
                 raise RuntimeError("Предыдущая запись ещё не завершена.")
             import soundcard as sc
             os.makedirs(DATA_DIR, exist_ok=True)
@@ -123,15 +124,18 @@ class Recorder:
                 if self._threads == threads:
                     self._threads = []
                     self.running = False
+                self._finalizing = True
             try:
                 output = mix(paths)
             except Exception:
                 # Исходные дорожки остаются на диске даже если сведение не получилось.
                 with self._lock:
                     self.output_path = next((path for path in paths if os.path.isfile(path)), "")
+                    self._finalizing = False
                 raise
             with self._lock:
                 self.output_path = output
+                self._finalizing = False
             return output
 
 

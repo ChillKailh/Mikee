@@ -1325,6 +1325,52 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         self.assertFalse(any(thread.is_alive() for thread in recorder._threads))
         self.assertEqual(recorder.stop(), output)
 
+    def test_start_rejects_new_session_while_previous_recording_is_being_mixed(self):
+        import sys
+        import threading
+        import lecture
+        import numpy as np
+        from types import SimpleNamespace
+
+        entered, release = threading.Event(), threading.Event()
+
+        class FakeRecorder:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def record(self, numframes):
+                return np.zeros((numframes, 1), dtype=np.float32)
+
+        class FakeDevice:
+            def recorder(self, **_kwargs):
+                return FakeRecorder()
+
+        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        root = tempfile.mkdtemp()
+        recorder = lecture.Recorder()
+        real_mix = lecture.mix
+
+        def slow_mix(paths):
+            entered.set()
+            release.wait(2)
+            return real_mix(paths)
+
+        with mock.patch.object(lecture, "DATA_DIR", root), \
+                mock.patch.object(lecture, "mix", side_effect=slow_mix), \
+                mock.patch.dict(sys.modules, {"soundcard": fake_soundcard}):
+            recorder.start("первая", use_system=False)
+            stopper = threading.Thread(target=lambda: recorder.stop(timeout=2), daemon=True)
+            stopper.start()
+            self.assertTrue(entered.wait(1))
+            with self.assertRaises(RuntimeError):
+                recorder.start("вторая", use_system=False)
+            release.set()
+            stopper.join(2)
+            self.assertFalse(stopper.is_alive())
+            self.assertFalse(recorder.running)
+            self.assertTrue(recorder.output_path)
+
     def test_start_rejects_second_session_while_workers_are_active(self):
         import sys
         import threading
