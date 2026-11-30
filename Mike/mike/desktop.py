@@ -141,7 +141,7 @@ def foreground() -> dict:
     if not hwnd:
         return {"hwnd": None, "title": "", "exe": "", "own": False}
     pid = _pid(hwnd)
-    return {"hwnd": hwnd, "title": _text(hwnd), "exe": _exe(pid), "own": pid == OWN_PID}
+    return {"hwnd": hwnd, "title": _text(hwnd), "exe": _exe(pid), "pid": pid, "own": pid == OWN_PID}
 
 
 # «Свернуть все» / «вернуть» — командой панели задач, без нажатия Win+M. Синтетическое Win+M при русской
@@ -188,10 +188,14 @@ def bring_to_front(hwnd):
     user32.SetForegroundWindow(hwnd)
 
 
-def close_window(hwnd) -> bool:
-    """Отправить WM_CLOSE; True только если Windows приняла сообщение."""
+def close_window(hwnd, expected_pid=None) -> bool:
+    """Отправить WM_CLOSE только если HWND всё ещё принадлежит ожидаемому процессу."""
     try:
-        return bool(user32.IsWindow(hwnd) and user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
+        if not user32.IsWindow(hwnd):
+            return False
+        if expected_pid is not None and _pid(hwnd) != expected_pid:
+            return False
+        return bool(user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
     except (OSError, TypeError, ValueError):
         return False
 
@@ -230,7 +234,7 @@ def close_windows_matching(snapshots: list) -> int:
             )
             if live.get("pid") != pid or live.get("title") != title or not same_exe:
                 continue
-            if close_window(hwnd):
+            if close_window(hwnd, expected_pid=pid):
                 closed += 1
         except (OSError, TypeError, ValueError):
             continue
