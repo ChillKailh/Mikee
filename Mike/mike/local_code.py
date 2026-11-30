@@ -62,7 +62,7 @@ def _root(project):
 
 def _is_link_or_junction(path):
     """Блокировать symlink и Windows junction, включая junction, созданные вручную."""
-    if _is_link_or_junction(path):
+    if os.path.islink(path):
         return True
     isjunction = getattr(os.path, "isjunction", None)
     return bool(isjunction and isjunction(path))
@@ -219,7 +219,7 @@ def _walk(project, directory=""):
             rel = os.path.relpath(path, _root(project))
             if is_sensitive_path(rel, project) or rel.replace("\\", "/").lower() == ".mike-ai/memory.md":
                 continue
-            if os.path.islink(path):
+            if _is_link_or_junction(path):
                 continue
             yield rel, path
 
