@@ -188,9 +188,12 @@ def bring_to_front(hwnd):
     user32.SetForegroundWindow(hwnd)
 
 
-def close_window(hwnd):
-    """Как крестик окна: программа сама спросит про несохранённое."""
-    user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+def close_window(hwnd) -> bool:
+    """Отправить WM_CLOSE; True только если Windows приняла сообщение."""
+    try:
+        return bool(user32.IsWindow(hwnd) and user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
+    except (OSError, TypeError, ValueError):
+        return False
 
 def close_windows_matching(snapshots: list) -> int:
     """Закрыть только окна, чьи HWND, PID, путь EXE и заголовок всё ещё совпадают."""
@@ -227,8 +230,8 @@ def close_windows_matching(snapshots: list) -> int:
             )
             if live.get("pid") != pid or live.get("title") != title or not same_exe:
                 continue
-            close_window(hwnd)
-            closed += 1
+            if close_window(hwnd):
+                closed += 1
         except (OSError, TypeError, ValueError):
             continue
     return closed
