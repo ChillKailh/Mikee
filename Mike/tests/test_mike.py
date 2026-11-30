@@ -2597,6 +2597,24 @@ class TestPCSafety(unittest.TestCase):
                 found = pc.find_files("report")
             self.assertEqual(found, [regular])
 
+    def test_search_roots_rejects_symlinked_user_folder(self):
+        import pc
+        with tempfile.TemporaryDirectory() as outside, tempfile.TemporaryDirectory() as parent:
+            link = os.path.join(parent, "redirected")
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"создание ссылок недоступно: {exc}")
+            with mock.patch.object(pc, "known_folder", return_value=link):
+                self.assertEqual(pc.search_roots(), [])
+
+    def test_file_search_rejects_invalid_limits(self):
+        import pc
+        with mock.patch.object(pc, "search_roots", return_value=[]):
+            self.assertEqual(pc.find_files("report", limit=True), [])
+            self.assertEqual(pc.find_files("report", budget=float("nan")), [])
+            self.assertEqual(pc.find_files("report", budget=10 ** 1000), [])
+
     def test_kill_checks_process_identity_and_protects_system_processes(self):
         import pc
         class FakeProcess:
@@ -2616,6 +2634,7 @@ class TestPCSafety(unittest.TestCase):
         psutil_stub = type("PsutilStub", (), {"Error": OSError, "Process": staticmethod(lambda _pid: current)})
         with mock.patch.dict(sys.modules, {"psutil": psutil_stub}):
             self.assertFalse(pc.kill(True))
+            self.assertFalse(pc.kill(123))  # без полного снимка процесса — никогда не завершать
             self.assertFalse(pc.kill(123, expected_exe=exe + ".other"))
             self.assertFalse(current.killed)
             self.assertFalse(pc.kill(123, expected_exe=exe, expected_create_time=122.0))
