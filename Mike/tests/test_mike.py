@@ -1537,6 +1537,40 @@ class TestExpertsUndo(unittest.TestCase):
         with open(experts.profile_path(loaded), encoding="utf-8") as f:
             self.assertIn("проверяемых примерах", f.read())
 
+    def test_apply_skips_malformed_pending_edits(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("Python", 7)
+        experts.write_knowledge(exp, ["Существующий факт"])
+        exp["pending"] = {"items": [
+            None,
+            {"confidence": "high", "edit": "bad"},
+            {"confidence": "high", "edit": {"action": "add", "new": ""}},
+            {"confidence": "high", "edit": {"action": "replace", "old": "x", "new": 123}},
+            {"confidence": "low", "edit": {"action": "add", "new": "ignored"}},
+        ]}
+        done, missing = experts.apply(exp)
+        self.assertEqual((done, missing), (0, 0))
+        self.assertEqual(experts.read_points(exp), ["Существующий факт"])
+        self.assertIsNone(experts.find("python")["pending"])
+
+    def test_apply_rejects_invalid_selection_and_sanitizes_metadata(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("Python", 7)
+        experts.write_knowledge(exp, ["Существующий факт"])
+        exp["pending"] = {"items": [
+            {"confidence": "high", "sources": [123], "date": 123,
+             "edit": {"action": "add", "new": "Новый проверяемый факт"}}
+        ]}
+        done, missing = experts.apply(exp, numbers="1")
+        self.assertEqual((done, missing), (0, 0))
+        self.assertEqual(experts.read_points(exp), ["Существующий факт"])
+        done, missing = experts.apply(experts.find("python"))
+        self.assertEqual((done, missing), (1, 0))
+        self.assertEqual(len(experts.read_points(exp)), 2)
+        self.assertNotIn("123", experts.read_points(exp)[-1])
+
     def test_apply_backup_dedup_undo(self):
         import experts
         experts.ROOT = tempfile.mkdtemp()
