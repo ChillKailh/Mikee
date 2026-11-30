@@ -39,7 +39,7 @@ def _clean_items(items):
                 or lesson_id in seen or not isinstance(text, str)):
             continue
         text = " ".join(text.split()).strip()
-        if not text or len(text) > MAX_LESSON_CHARS:
+        if not text or len(text) > MAX_LESSON_CHARS or _SENSITIVE_LESSON.search(text):
             continue
         category = item.get("category")
         category = category if isinstance(category, str) and category in _ALLOWED_CATEGORIES else "correction"

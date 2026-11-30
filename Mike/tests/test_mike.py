@@ -844,6 +844,24 @@ class TestLearningStore(unittest.TestCase):
         self.assertEqual(valid["category"], "workflow")
 
 
+    def test_load_rejects_legacy_lessons_with_secrets_or_contacts(self):
+        payload = {
+            "pending": [
+                {"id": "L-a1b2c3", "text": "мой token = old-secret"},
+                {"id": "L-a1b2c4", "text": "Контакт: me@example.com"},
+            ],
+            "accepted": [
+                {"id": "L-a1b2c5", "text": "пароль: old-password"},
+                {"id": "L-a1b2c6", "text": "Проверяй выводы по источникам."},
+            ],
+        }
+        with open(self.l.DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        self.assertEqual(self.l.pending(), [])
+        accepted = self.l.accepted()
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["text"], "Проверяй выводы по источникам.")
+
     def test_load_filters_corrupt_learning_records_and_sanitizes_metadata(self):
         payload = {
             "pending": [
