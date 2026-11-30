@@ -283,6 +283,8 @@ class KB:
             try:
                 chunks = [c for c in loader() if c.strip()]
                 vecs = self.embed(chunks) if chunks else []
+                if len(vecs) != len(chunks):
+                    raise ValueError("embedding count does not match chunk count")
             except Exception as e:
                 # Не фиксируем хеш: при следующей синхронизации источник будет повторен.
                 print(f"база знаний: не прочитал {title}: {type(e).__name__}")
