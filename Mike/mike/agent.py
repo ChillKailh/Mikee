@@ -189,7 +189,7 @@ class Agent:
         blob = " ".join(str(step.get(k, "")) for k in ("thought", "target", "text", "keys", "message", "name"))
         if step.get("action") in ("type", "key") and (self.terminal_open or self._terminal_is_foreground()):
             return True
-        if step.get("action") == "click" and re.search(
+        if step.get("action") in ("click", "double_click", "right_click") and re.search(
                 r"\b(?:sign\s?in|log\s?in|login)\b|войти(?:\s+в\s+аккаунт)?|авториз\w*",
                 str(step.get("target", "")), re.I):
             return True
