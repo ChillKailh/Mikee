@@ -2195,6 +2195,19 @@ class TestSettings(unittest.TestCase):
         finally:
             settings.SETTINGS_FILE, config.FISH_SPEED = old_file, old_speed
 
+    def test_autostart_registry_failure_rolls_back_settings(self):
+        old_file = settings.SETTINGS_FILE
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "autostart.json")
+        try:
+            settings._atomic_save({"stable": "old", "AUTOSTART": False})
+            with mock.patch.object(settings, "set_autostart", side_effect=OSError("registry denied")):
+                with self.assertRaises(OSError):
+                    settings.save({"AUTOSTART": True})
+            with open(settings.SETTINGS_FILE, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"stable": "old", "AUTOSTART": False})
+        finally:
+            settings.SETTINGS_FILE = old_file
+
     def test_apply_skips_invalid_persisted_choice(self):
         old_file, old_engine, old_wake = settings.SETTINGS_FILE, config.TTS_ENGINE, config.WAKE_ENABLED
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
