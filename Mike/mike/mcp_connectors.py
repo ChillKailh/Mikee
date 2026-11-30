@@ -166,9 +166,11 @@ def _result_text(result):
 
 
 class _Hub:
-    def __init__(self, servers, *, web_enabled=False):
+    def __init__(self, servers, *, web_enabled=False, extra_tools=None, extra_handler=None):
         self.servers = servers
         self.web_enabled = web_enabled
+        self.extra_tools = extra_tools or []
+        self.extra_handler = extra_handler
         self.stack = AsyncExitStack()
         self.sessions = {}
         self.tools = []
@@ -182,7 +184,17 @@ class _Hub:
             for definition in web_tools.tool_definitions():
                 function = definition["function"]
                 self.tools.append(definition)
-                self.tool_map[function["name"]] = (None, function["name"], None, True)
+                self.tool_map[function["name"]] = (None, function["name"], None, True, "web")
+        for definition in self.extra_tools:
+            try:
+                function = definition["function"]
+                name = str(function["name"])
+                if name in self.tool_map or len(self.tools) >= MAX_TOOLS:
+                    continue
+                self.tools.append(definition)
+                self.tool_map[name] = (None, name, None, True, "extra")
+            except (KeyError, TypeError):
+                continue
         for server in self.servers:
             try:
                 await self._connect(server)
@@ -241,7 +253,7 @@ class _Hub:
             self.tools.append({"type": "function", "function": {
                 "name": function_name, "description": f"[MCP {server['name']}] {description}",
                 "parameters": parameters}})
-            self.tool_map[function_name] = (server, name, session, name in server["readonly_tools"])
+            self.tool_map[function_name] = (server, name, session, name in server["readonly_tools"], "mcp")
 
     async def run(self, messages, *, options, on_text, cancel, timeout, approve, model=None, think=False):
         messages = list(messages)
@@ -306,35 +318,42 @@ class _Hub:
                 if not info:
                     output = "Инструмент MCP не найден."
                 else:
-                    server, tool_name, session, readonly = info
+                    server, tool_name, session, readonly, kind = info
                     calls_used += 1
-                    if server is None:
+                    if kind == 'web':
                         try:
                             import web_tools
                             output = await asyncio.to_thread(web_tools.call, tool_name, args)
                         except Exception as exc:
                             from web_tools import WebError
-                            output = f"Веб-инструмент: {exc}" if isinstance(exc, WebError) else \
-                                f"Ошибка веб-инструмента ({type(exc).__name__})."
+                            output = f'Веб-инструмент: {exc}' if isinstance(exc, WebError) else f'Ошибка веб-инструмента ({type(exc).__name__}).'
+                    elif kind == 'extra':
+                        if not self.extra_handler:
+                            output = 'Локальный инструмент недоступен.'
+                        else:
+                            try:
+                                output = await asyncio.to_thread(self.extra_handler, tool_name, args)
+                            except Exception as exc:
+                                output = f'Ошибка локального инструмента ({type(exc).__name__}).'
                     else:
                         if not readonly:
                             if not approve:
-                                output = "Действие остановлено: нет окна подтверждения Mike."
+                                output = 'Действие остановлено: нет окна подтверждения Mike.'
                             else:
-                                payload = {"tool_name": f"mcp__{server['name']}__{tool_name}",
-                                           "input": _safe_args(args), "_origin": "mcp"}
+                                payload = {'tool_name': f'mcp__{server["name"]}__{tool_name}',
+                                           'input': _safe_args(args), '_origin': 'mcp'}
                                 decision = await asyncio.to_thread(approve, payload) or {}
-                                if not decision.get("allow"):
-                                    output = decision.get("message") or "Пользователь отклонил действие."
+                                if not decision.get('allow'):
+                                    output = decision.get('message') or 'Пользователь отклонил действие.'
                         if not output:
                             try:
                                 result = await asyncio.wait_for(session.call_tool(
                                     tool_name, arguments=args, read_timeout_seconds=45), timeout=50)
                                 output = _result_text(result)
-                                if getattr(result, "isError", False):
-                                    output = "Ошибка MCP: " + output
+                                if getattr(result, 'isError', False):
+                                    output = 'Ошибка MCP: ' + output
                             except Exception as exc:
-                                output = f"Ошибка MCP ({type(exc).__name__})."
+                                output = f'Ошибка MCP ({type(exc).__name__}).'
                 messages.append({"role": "tool", "tool_name": function_name, "content": output[:MAX_RESULT_CHARS]})
             response = await generate(use_tools=turn < 5 and calls_used < 8)
         return response
@@ -350,15 +369,15 @@ def needs_web(prompt):
 
 
 def chat(messages, *, mcp_config, prompt, approve=None, options=None, on_text=None,
-         cancel=None, timeout=None, model=None, think=False):
+         cancel=None, timeout=None, model=None, think=False, extra_tools=None, extra_handler=None):
     """Local chat with keyword-matched MCP connectors and on-demand read-only web tools."""
     servers = matching_servers(mcp_config, prompt)
     web_enabled = needs_web(prompt)
-    if not servers and not web_enabled:
+    if not servers and not web_enabled and not extra_tools:
         import local_llm
         return local_llm.chat(messages, options=options, on_text=on_text, cancel=cancel, timeout=timeout,
                                model=model, think=think)
-    hub = _Hub(servers, web_enabled=web_enabled)
+    hub = _Hub(servers, web_enabled=web_enabled, extra_tools=extra_tools, extra_handler=extra_handler)
 
     async def run():
         try:
