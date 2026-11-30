@@ -2569,7 +2569,12 @@ def on_dictate_press(_):
         state["dictation"] = False
         return
     if busy.acquire(blocking=False):
-        threading.Thread(target=hotkey_dictation, daemon=True).start()
+        try:
+            if not _LONG_TASKS.start(hotkey_dictation, name="hotkey-dictation"):
+                busy.release()
+        except Exception as exc:
+            busy.release()
+            print(f"[диктовка] не удалось запустить worker: {type(exc).__name__}: {exc}")
 
 
 _window_key_down = threading.Event()
@@ -2806,6 +2811,7 @@ def _stop_background_services(timeout=5.0):
     research_cancel = _research.get("cancel")
     if research_cancel is not None:
         research_cancel.set()
+    request_voice_shutdown()
     if not _LONG_TASKS.wait(timeout=timeout):
         _LONG_TASKS.resume()
         print("[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
@@ -3178,7 +3184,11 @@ def ui_code_action(kind: str, arg=None):
     elif kind == "approve" and isinstance(arg, dict):
         resolve_approval(str(arg.get("id")), str(arg.get("decision")))
     elif kind == "dictate":
-        threading.Thread(target=code_dictate, daemon=True).start()
+        try:
+            if not _LONG_TASKS.start(code_dictate, name="code-dictation"):
+                ui.toast("Mike завершает работу. Диктовка пока недоступна.")
+        except Exception as exc:
+            ui.toast(f"Не удалось запустить диктовку: {type(exc).__name__}")
     elif kind == "preset" and arg in config.CODE_PRESETS:
         run_preset(str(arg), voice=False)
     elif kind == "rule" and arg:
