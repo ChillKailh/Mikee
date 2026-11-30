@@ -195,7 +195,7 @@ class Agent:
             return True
         keys = step.get("keys", "")
         keys = keys.lower() if isinstance(keys, str) else ""
-        if step.get("action") == "key" and keys in ("enter", "ctrl+enter"):
+        if step.get("action") == "key" and any(part in ("enter", "return") for part in keys.split("+")):
             return True
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or keys in ("alt+f4", "delete", "shift+delete")
 
