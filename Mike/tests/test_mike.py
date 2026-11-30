@@ -75,6 +75,33 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertEqual(registry.active_names, ())
 
 
+    def test_replacement_start_failure_restores_current_instance(self):
+        calls = []
+        def fail_start():
+            calls.append("start")
+            raise OSError("spawn failed")
+        with self.assertRaises(OSError):
+            background_tasks.launch_replacement(
+                fail_start,
+                lambda: calls.append("release"),
+                lambda: calls.append("reacquire"),
+                lambda: calls.append("restore"),
+            )
+        self.assertEqual(calls, ["release", "start", "reacquire", "restore"])
+
+    def test_replacement_start_success_does_not_run_rollback(self):
+        calls = []
+        process = object()
+        result = background_tasks.launch_replacement(
+            lambda: (calls.append("start"), process)[1],
+            lambda: calls.append("release"),
+            lambda: calls.append("reacquire"),
+            lambda: calls.append("restore"),
+        )
+        self.assertIs(result, process)
+        self.assertEqual(calls, ["release", "start"])
+
+
 class TestTelegramWorkerQueues(unittest.TestCase):
     def setUp(self):
         with mock.patch.object(telegram_bot.Bot, "_read_token", return_value="test-token"), \
