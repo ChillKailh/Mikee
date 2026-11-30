@@ -199,14 +199,22 @@ def run_checks(now: dt.datetime, daily_fn) -> list:
                 due.append((it, day, slot, key))
     if not due:
         return _expire(items, today)
-    daily = daily_fn()
-    dates = daily.get("time", [])
+    try:
+        daily = daily_fn()
+    except Exception:
+        return []
+    if not isinstance(daily, dict) or not isinstance(daily.get("time"), list):
+        return []
+    dates = [value for value in daily["time"] if isinstance(value, str)]
     out = []
     for it, day, slot, key in due:
         it["checked"].append(key)
         if day.isoformat() not in dates:
             continue
-        ok, why = check_day(it["cond"], daily, dates.index(day.isoformat()))
+        try:
+            ok, why = check_day(it["cond"], daily, dates.index(day.isoformat()))
+        except (KeyError, IndexError, TypeError, ValueError, OverflowError):
+            continue
         if ok:
             it["fired"].append(day.isoformat())
             when = "Завтра" if slot == "evening" else "Сегодня"
