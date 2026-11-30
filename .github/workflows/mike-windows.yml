@@ -1,6 +1,7 @@
 name: Проверки Mike
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "Mike/**"
