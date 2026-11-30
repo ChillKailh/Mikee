@@ -37,7 +37,7 @@ SECRET_DIRS = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".firebase", ".verce
 SENSITIVE_TEXT = re.compile(
     r"\b[A-Z0-9_.-]*(?:password|passwd|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
     r"api[_ -]?key|secret|authorization|credential|private[_ -]?key)[A-Z0-9_.-]*"
-    r"["']?\s*(?:=|:|is|равен|это)\s*["']?\S+|"
+    r"[\x22\x27]?\s*(?:=|:|is|равен|это)\s*[\x22\x27]?\S+|"
     r"://[^/\s:@]+:[^/\s@]+@|"
     r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
     r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)|"
