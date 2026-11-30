@@ -8,6 +8,27 @@ MAX_SKILLS = 100
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
+def _is_link_or_junction(path):
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
+def _has_link_component(path):
+    """Check all existing path components, not only the selected project root."""
+    absolute = os.path.abspath(path)
+    drive, tail = os.path.splitdrive(absolute)
+    current = drive + os.sep
+    for part in tail.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return True
+    return False
+
+
 def global_skill_dir():
     root = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
     return os.path.join(root, "Mike", "skills")
@@ -87,7 +108,7 @@ def _project_skill_dir(project):
     project_root = os.path.abspath(project)
     brain_dir = os.path.join(project_root, ".mike-ai")
     skill_dir = os.path.join(brain_dir, "skills")
-    if any(_is_link_or_junction(path) for path in (project_root, brain_dir, skill_dir)):
+    if _has_link_component(skill_dir):
         return ""
     return skill_dir
 
@@ -156,7 +177,7 @@ def render_project_skill(slug, name, description, body, triggers=None):
 
 def save_project_skill(project, slug, name, description, body, triggers=None):
     """Создать или обновить проектный SKILL.md; вызывающий агент обязан получить одобрение."""
-    if not project or _is_link_or_junction(project):
+    if not project or _has_link_component(project):
         raise ValueError("Нельзя записывать skill в пустой проект или символьную ссылку.")
     slug = str(slug or "").strip()
     text = render_project_skill(slug, name, description, body, triggers)
