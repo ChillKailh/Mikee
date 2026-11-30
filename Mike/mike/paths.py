@@ -28,6 +28,26 @@ def _is_link_or_junction(path: str) -> bool:
     return bool(isjunction and isjunction(path))
 
 
+def _safe_destination(root: str, relative: str):
+    """Создать безопасный путь внутри папки данных, не проходя через link/junction."""
+    root = os.path.abspath(root)
+    if _is_link_or_junction(root):
+        return None
+    parts = os.path.normpath(relative).split(os.sep)
+    if not parts or any(part in ("", ".", "..") for part in parts) or os.path.isabs(relative):
+        return None
+    current = root
+    for part in parts[:-1]:
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return None
+        os.makedirs(current, exist_ok=True)
+    target = os.path.join(current, parts[-1])
+    if os.path.lexists(target) and _is_link_or_junction(target):
+        return None
+    return target
+
+
 def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
@@ -74,12 +94,10 @@ def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> i
     copied = 0
     for root, dirs, files in os.walk(old, followlinks=False):
         dirs[:] = [name for name in dirs if not _is_link_or_junction(os.path.join(root, name))]
-        dst_root = os.path.join(new, os.path.relpath(root, old))
-        os.makedirs(dst_root, exist_ok=True)
         for f in files:
-            dst = os.path.join(dst_root, f)
             src = os.path.join(root, f)
-            if not os.path.exists(dst) and not _is_link_or_junction(src):
+            dst = _safe_destination(new, os.path.join(os.path.relpath(root, old), f))
+            if dst and not os.path.exists(dst) and not _is_link_or_junction(src):
                 shutil.copy2(src, dst)
                 copied += 1
     with open(stamp, "w", encoding="utf-8") as f:
@@ -184,12 +202,13 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
                 experts_index = os.path.normcase(os.path.normpath(
                     os.path.join("Эксперты", "experts.json")))
                 if (os.path.normcase(os.path.normpath(rel)) == experts_index
-                        and not os.path.islink(dst)):
+                        and not _is_link_or_junction(dst)):
                     copied += int(_merge_bundled_experts(src, dst))
                 continue
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(src, dst)
-            copied += 1
+            dst = _safe_destination(new, rel)
+            if dst:
+                shutil.copy2(src, dst)
+                copied += 1
 
     stamp_dir = os.path.dirname(stamp)
     if stamp_dir:
