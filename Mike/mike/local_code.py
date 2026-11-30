@@ -26,10 +26,18 @@ SKIP_DIRS = {".git", ".claude", ".codex", ".venv", "venv", "env", "node_modules"
              ".mypy_cache", ".pytest_cache", "dist", "build"}
 SECRET_FRAGMENTS = ("secret", "password", "credential", "api_key", "apikey", "access_token",
                     "refresh_token", "private_key", "telegram_token", "fish_api_key")
-SECRET_NAMES = {"token", "token.json", "credentials.json", "id_rsa", "id_ed25519", ".netrc"}
+SECRET_NAMES = {
+    "token", "token.json", "credentials", "credentials.json", "id_rsa", "id_ed25519",
+    ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".authinfo",
+    "kubeconfig", "terraform.tfstate", "terraform.tfstate.backup",
+    "service-account.json", "service_account.json", "application_default_credentials.json",
+    ".dockerconfigjson",
+}
+SECRET_DIRS = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".firebase", ".vercel", ".supabase", ".terraform"}
 SENSITIVE_TEXT = re.compile(
-    r"\b(?:password|passwd|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
-    r"api[_ -]?key|secret|authorization|credential)\s*(?:=|:|is|равен|это)\s*\S+|"
+    r"\b[A-Z0-9_.-]*(?:password|passwd|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
+    r"api[_ -]?key|secret|authorization|credential|private[_ -]?key)[A-Z0-9_.-]*"
+    r"\s*(?:=|:|is|равен|это)\s*\S+|"
     r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
     r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)|"
     r"\beyJ[A-Za-z0-9_-]{20,}",
@@ -77,9 +85,12 @@ def is_sensitive_path(path, project=None):
         return True
     if project and os.path.basename(os.path.normpath(project)).lower() == "mike" and name in PRIVATE_MIKE_FILES:
         return True
+    if any(part in SECRET_DIRS for part in parts[:-1]):
+        return True
     if name in SECRET_NAMES or name.startswith(".env"):
         return True
-    if name.endswith((".secret", ".pem", ".p12", ".pfx", ".key")):
+    if name.endswith((".secret", ".pem", ".p12", ".pfx", ".key", ".p8", ".ppk",
+                      ".jks", ".keystore", ".kdbx", ".gpg", ".pgp", ".asc", ".der")):
         return True
     return any(fragment in name for fragment in SECRET_FRAGMENTS)
 
@@ -142,18 +153,14 @@ def project_context(project):
     sections = []
     for name in ("RULES.md", "CONTEXT.md", "MEMORY.md"):
         content = _read_brain_file(project, name).strip()
-        if name in ("RULES.md", "MEMORY.md") and content:
-            # При чтении также очищать старые записи: они могли быть сохранены до фильтра.
-            content = "\n".join(
-                line for line in content.splitlines()
-                if not SENSITIVE_TEXT.search(line)
-            ).strip()
+        if content:
+            content = _redact_sensitive_lines(content).strip()
         if content:
             sections.append(f"### {name}\n{content}")
     try:
         lesson_path = safe_project_path(project, "LESSONS.md")
         with open(lesson_path, encoding="utf-8", errors="replace") as f:
-            lessons = f.read(5000).strip()
+            lessons = _redact_sensitive_lines(f.read(5000)).strip()
         if lessons:
             sections.append("### LESSONS.md (последние записи)\n" + lessons)
     except (OSError, ProjectPathError):
@@ -224,6 +231,14 @@ def _walk(project, directory=""):
             yield rel, path
 
 
+def _redact_sensitive_lines(text):
+    """Не передавать модели строки, похожие на секреты, даже из обычных файлов."""
+    return "\n".join(
+        "[строка скрыта: возможный секрет]" if SENSITIVE_TEXT.search(line) else line
+        for line in str(text or "").splitlines()
+    )
+
+
 def _text_file(path):
     try:
         if os.path.getsize(path) > MAX_FILE_CHARS * 4:
@@ -253,6 +268,7 @@ def read_file(project, path):
     text = _text_file(full)
     if text is None:
         raise ProjectPathError("Это двоичный или слишком большой файл.")
+    text = _redact_sensitive_lines(text)
     return text + ("\n… файл обрезан по лимиту размера" if len(text) >= MAX_FILE_CHARS else "")
 
 
@@ -271,7 +287,8 @@ def search_files(project, query, directory="", max_results=30):
                 continue
             for n, line in enumerate(text.splitlines(), 1):
                 if query in line.lower():
-                    results.append(f"{rel}:{n}: {line[:240]}")
+                    safe_line = "[строка скрыта: возможный секрет]" if SENSITIVE_TEXT.search(line) else line[:240]
+                    results.append(f"{rel}:{n}: {safe_line}")
                     if len(results) >= min(max(int(max_results), 1), 30):
                         return "\n".join(results)
     except ProjectPathError as exc:
