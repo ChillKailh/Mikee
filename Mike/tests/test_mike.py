@@ -1463,6 +1463,34 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertIn("Используй pytest.", rules)
         self.assertFalse(any("abc123" in rule for rule in rules))
 
+    def test_skill_metadata_and_body_redact_secrets(self):
+        import agent_extensions
+        with tempfile.TemporaryDirectory() as root:
+            skill_dir = os.path.join(root, "safe-skill")
+            os.makedirs(skill_dir)
+            skill_file = os.path.join(skill_dir, "SKILL.md")
+            with open(skill_file, "w", encoding="utf-8") as file:
+                file.write(
+                    "---\nname: Demo\ndescription: API_KEY=hidden-description\n"
+                    "triggers:\n  - TOKEN=hidden-trigger\n  - build project\n---\n"
+                    "Инструкция обычная.\nPRIVATE_TOKEN=hidden-body\n"
+                )
+            with mock.patch.object(agent_extensions, "global_skill_dir", return_value=root):
+                skills = agent_extensions.list_skills()
+                self.assertEqual(len(skills), 1)
+                self.assertNotIn("hidden-description", skills[0]["description"])
+                self.assertEqual(skills[0]["triggers"], ["build project"])
+                loaded = agent_extensions.load_skill("", skills[0]["id"])
+            self.assertNotIn("hidden-body", loaded)
+            self.assertIn("[строка скрыта: возможный секрет]", loaded)
+
+    def test_render_project_skill_rejects_secret_values(self):
+        import agent_extensions
+        with self.assertRaises(ValueError):
+            agent_extensions.render_project_skill(
+                "safe-skill", "Demo", "Description", "API_TOKEN = do-not-save"
+            )
+
     def test_project_path_blocks_common_credential_files_and_secret_directories(self):
         for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config",
                      "backup/private.p8", "backup/identity.kdbx"):
