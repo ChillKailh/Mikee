@@ -174,7 +174,7 @@ def validate_config(value):
             for key, val in env.items():
                 val = str(val)
                 if (not _ENV_NAME.fullmatch(str(key)) or len(val) > 2000 or
-                        any(ord(ch) < 32 and ch not in "\t" for ch in val)):
+                        any(ord(ch) < 32 or ord(ch) == 127 for ch in val)):
                     raise ValueError(f"{name}: неверное имя или значение переменной окружения.")
                 if _SENSITIVE.search(str(key)) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: для переменной {key} укажите DPAPI-секрет через mcp_имя.")
