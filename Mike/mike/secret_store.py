@@ -81,7 +81,7 @@ def read(name: str) -> str:
                 if read_encrypted(enc) == value:
                     os.remove(plain)
             return value
-        except OSError:
+        except (OSError, UnicodeError):
             pass
     return read_encrypted(enc)
 
