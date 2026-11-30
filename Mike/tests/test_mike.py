@@ -109,6 +109,12 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         worker.join(1)
         self.assertFalse(worker.is_alive())
         self.assertEqual(result, [(True, "finished")])
+
+        def fail():
+            raise RuntimeError("expected failure")
+
+        with self.assertRaisesRegex(RuntimeError, "expected failure"):
+            background_tasks.run_exclusive(lock, fail)
         self.assertEqual(background_tasks.run_exclusive(lock, lambda: "again"), (True, "again"))
 
     def test_replacement_start_failure_restores_current_instance(self):
