@@ -327,6 +327,8 @@ class _Hub:
             message = response.get("message") or {}
             calls = message.get("tool_calls") or []
             if not calls:
+                if approval_denied:
+                    response["mcp_approval_denied"] = True
                 return response
             messages.append(message)
             for call in calls:
@@ -394,6 +396,8 @@ class _Hub:
                                         output = f'Ошибка MCP ({type(exc).__name__}).'
                 messages.append({"role": "tool", "tool_name": function_name, "content": _wrap_tool_output(function_name, output)})
             response = await generate(use_tools=turn < 5 and calls_used < 8 and not approval_denied)
+        if approval_denied:
+            response["mcp_approval_denied"] = True
         return response
 
     async def close(self):
