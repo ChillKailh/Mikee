@@ -17,6 +17,7 @@ MAX_WRITE_CHARS = 200_000
 MAX_CONTEXT_CHARS = 14_000
 MAX_COMMAND_ARGS = 40
 MAX_COMMAND_CHARS = 4_000
+MAX_COMMAND_APPROVAL_CHARS = 2_000
 MAX_COMMAND_OUTPUT = 12_000
 COMMAND_TIMEOUT = 45
 SHELL_EXECUTABLES = {"cmd", "powershell", "pwsh", "bash", "sh", "wsl", "wscript", "cscript"}
@@ -424,9 +425,14 @@ def _tool_title(name, args):
 def _approval_input(project, name, args):
     if name == "run_command":
         argv = _command_argv(args)
+        if len(json.dumps(argv, ensure_ascii=False, indent=2)) > MAX_COMMAND_APPROVAL_CHARS:
+            raise ProjectPathError(
+                "Команда слишком длинная для полного просмотра в карточке подтверждения. "
+                "Сократите её или разделите на отдельные вызовы."
+            )
         return "LocalCommand", {
-            "command": subprocess.list2cmdline(argv),
-            "description": "Запускается с правами пользователя: программа может читать и менять доступные файлы или обращаться к сети. Проверьте команду перед разрешением.",
+            "command_argv": argv,
+            "description": "Запускается с правами пользователя: программа может читать и менять доступные файлы или обращаться к сети. Проверьте все аргументы перед разрешением.",
             "working_dir": _root(project),
         }
     if name == "edit_file":
