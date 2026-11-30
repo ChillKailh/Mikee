@@ -297,10 +297,32 @@ def parse_json(raw: str) -> dict:
     return json.loads(m.group(0))
 
 
+MAX_PENDING_EDITS = 12
+
+
 def applicable(items: list) -> list:
-    """Правки, которые можно применить: есть действие, уверенность не низкая."""
-    return [it for it in items if (it.get("edit") or {}).get("action") in ("add", "replace", "remove")
-            and it.get("confidence") in ("high", "medium")]
+    """Правки, которые можно применить: структура корректна, уверенность не низкая."""
+    if not isinstance(items, list):
+        return []
+    valid = []
+    for item in items[:MAX_PENDING_EDITS]:
+        if not isinstance(item, dict) or item.get("confidence") not in ("high", "medium"):
+            continue
+        edit = item.get("edit")
+        if not isinstance(edit, dict) or edit.get("action") not in ("add", "replace", "remove"):
+            continue
+        action = edit["action"]
+        old, new = edit.get("old", ""), edit.get("new", "")
+        if not isinstance(old, str) or not isinstance(new, str) or len(old) > 1200 or len(new) > 1200:
+            continue
+        if action == "add" and not new.strip():
+            continue
+        if action == "replace" and (not old.strip() or not new.strip()):
+            continue
+        if action == "remove" and not old.strip():
+            continue
+        valid.append(item)
+    return valid
 
 
 def render(exp: dict, report: dict) -> str:
@@ -367,20 +389,32 @@ def undo(exp: dict) -> bool:
 def apply(exp: dict, numbers=None) -> tuple:
     """Применить ожидающие правки (numbers — номера из отчёта, None — все). Возвращает (применено, не найдено).
     Перед изменением знаний — копия (undo вернёт её); повтор уже известного пункта не добавляется."""
-    pend = exp.get("pending") or {}
+    pend = exp.get("pending")
+    if not isinstance(pend, dict):
+        pend = {}
     edits = applicable(pend.get("items", []))
-    chosen = edits if not numbers else [edits[n - 1] for n in numbers if 1 <= n <= len(edits)]
+    if numbers is None or numbers == []:
+        chosen = edits
+    elif isinstance(numbers, (list, tuple)) and all(
+            isinstance(n, int) and not isinstance(n, bool) for n in numbers):
+        chosen = [edits[n - 1] for n in numbers if 1 <= n <= len(edits)]
+    else:
+        chosen = []
     points = read_points(exp)
     if chosen:
         backup(exp)
     done, missing = 0, 0
     for it in chosen:
         e = it["edit"]
-        src = (it.get("sources") or [""])[0]
-        new = _point(e.get("new", ""), src, it.get("date", "")) if e.get("new") else ""
+        sources = it.get("sources")
+        src = str(sources[0])[:500] if isinstance(sources, list) and sources and isinstance(sources[0], str) else ""
+        date = str(it.get("date", ""))[:50] if isinstance(it.get("date", ""), str) else ""
+        new_text = e.get("new", "")
+        new = _point(new_text, src, date) if isinstance(new_text, str) and new_text.strip() else ""
+        old_text = e.get("old", "")
         idx = None
-        if e.get("old"):
-            target = _norm(e["old"])
+        if isinstance(old_text, str) and old_text.strip():
+            target = _norm(old_text)
             idx = next((i for i, p in enumerate(points) if _norm(p) == target), None)
             if idx is None:
                 idx = next((i for i, p in enumerate(points) if target and target in _norm(p)), None)
