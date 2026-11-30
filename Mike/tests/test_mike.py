@@ -2577,6 +2577,22 @@ class TestTelegramAndTasks(unittest.TestCase):
         self.assertEqual(len(tb.chunks("а" * 9000)), 3)
 
 
+class TestPendingConfirmation(unittest.TestCase):
+    def test_pending_confirmation_expires_and_requires_timestamp(self):
+        import core
+        previous = core.state.get("pending")
+        try:
+            pending = core.set_pending({"kind": "shutdown", "sec": 60})
+            created = pending["_created_at"]
+            self.assertTrue(core.pending_is_fresh(pending, now=created + 299))
+            self.assertTrue(core.pending_is_fresh(pending, now=created + 300))
+            self.assertFalse(core.pending_is_fresh(pending, now=created + 301))
+            self.assertFalse(core.pending_is_fresh({"kind": "shutdown"}, now=created))
+            self.assertFalse(core.pending_is_fresh(None, now=created))
+        finally:
+            core.state["pending"] = previous
+
+
 class TestPCFileOpenSafety(unittest.TestCase):
     def test_open_found_rejects_replaced_symlink_before_opening(self):
         import commands_pc
