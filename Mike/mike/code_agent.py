@@ -150,6 +150,13 @@ class CodeSession:
         with self._state_lock:
             if self.busy or not self.project:
                 return None
+            # Предыдущая задача уже сняла busy, но её поток ещё может выходить из target.
+            # Не даём двум worker пересечься; завершённую ссылку можно безопасно убрать.
+            if self._worker is not None:
+                if self._worker.is_alive():
+                    return None
+                self._worker = None
+                self._worker_token = None
             self.busy = True
             self.edited = set()
             self.cancel_event = threading.Event()
@@ -159,9 +166,13 @@ class CodeSession:
     def start_worker(self, token, worker):
         """Зарегистрировать и запустить фоновый поток, не оставляя гонки с закрытием Mike."""
         with self._state_lock:
-            if (not self.busy or token != self._run_token or self.cancel_event.is_set()
-                    or self._worker_token is not None):
+            if (not self.busy or token != self._run_token or self.cancel_event.is_set()):
                 return False
+            if self._worker is not None:
+                if self._worker.is_alive():
+                    return False
+                self._worker = None
+                self._worker_token = None
             self._worker = worker
             self._worker_token = token
             try:
@@ -173,13 +184,15 @@ class CodeSession:
             return True
 
     def clear_worker(self, token):
-        """Убрать ссылку только на поток соответствующего запуска."""
+        """Убрать ссылку только на завершившийся поток соответствующего запуска."""
         with self._state_lock:
-            if self._worker_token == token:
-                self._worker = None
-                self._worker_token = None
-                return True
-        return False
+            if self._worker_token != token:
+                return False
+            if self._worker is not None and self._worker.is_alive():
+                return False
+            self._worker = None
+            self._worker_token = None
+            return True
 
     def wait_for_worker(self, token, timeout=10.0):
         """Подождать завершения конкретного запуска; не блокировать сам рабочий поток."""
@@ -187,19 +200,22 @@ class CodeSession:
             if self._worker_token != token:
                 return True
             worker = self._worker
-        if worker is None or worker is threading.current_thread():
+        if worker is None:
+            self.clear_worker(token)
             return True
+        if worker is threading.current_thread():
+            return False
         worker.join(timeout=max(0.0, float(timeout)))
-        return not worker.is_alive()
+        stopped = not worker.is_alive()
+        if stopped:
+            self.clear_worker(token)
+        return stopped
 
     def release_reservation(self, token):
-        """Освободить только свою задачу; чужую или более новую не затрагивать."""
+        """Освободить слот задачи; ссылку на worker хранить до фактического завершения потока."""
         with self._state_lock:
             if self.busy and token == self._run_token:
                 self.busy = False
-                if self._worker_token == token:
-                    self._worker = None
-                    self._worker_token = None
                 return True
         return False
 
@@ -209,7 +225,8 @@ class CodeSession:
             if self.busy and token == self._run_token:
                 self.cancel_event.set()
                 self.busy = False
-                if self._worker_token == token:
+                if self._worker_token == token and (
+                        self._worker is None or not self._worker.is_alive()):
                     self._worker = None
                     self._worker_token = None
                 return True
@@ -319,10 +336,11 @@ class CodeSession:
 
     def stop(self):
         with self._state_lock:
-            if not self.busy:
-                return None
-            self.cancel_event.set()
-            return self._run_token
+            if self.busy:
+                self.cancel_event.set()
+                return self._run_token
+            # Задача уже сняла busy, но worker ещё может завершать свою функцию.
+            return self._worker_token
 
 
     def _fail(self, message: str, emit: bool = True) -> dict:

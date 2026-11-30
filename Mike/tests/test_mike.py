@@ -2438,20 +2438,52 @@ class TestCodeAgentConcurrency(unittest.TestCase):
         token = self.session.reserve_run()
         cancel_event = self.session.cancel_event
         started = threading.Event()
+        released = threading.Event()
+        finish = threading.Event()
 
         def background_work():
             started.set()
             cancel_event.wait(2)
             self.session.release_reservation(token)
+            released.set()
+            finish.wait(2)
 
         worker = threading.Thread(target=background_work, daemon=True)
         self.assertTrue(self.session.start_worker(token, worker))
         self.assertTrue(started.wait(2))
         self.assertEqual(self.session.stop(), token)
+        self.assertTrue(released.wait(2))
+        self.assertTrue(worker.is_alive())
+        self.assertFalse(self.session.wait_for_worker(token, timeout=0.01))
+        self.assertIs(self.session._worker, worker)
+        self.assertIsNone(self.session.reserve_run())
+
+        finish.set()
         self.assertTrue(self.session.wait_for_worker(token, timeout=1))
         self.assertFalse(worker.is_alive())
         self.assertTrue(cancel_event.is_set())
         self.assertFalse(self.session.busy)
+        self.assertIsNone(self.session._worker)
+
+    def test_stop_returns_token_while_worker_finishes_after_busy_is_cleared(self):
+        import threading
+
+        token = self.session.reserve_run()
+        released = threading.Event()
+        finish = threading.Event()
+
+        def background_work():
+            self.session.release_reservation(token)
+            released.set()
+            finish.wait(2)
+
+        worker = threading.Thread(target=background_work, daemon=True)
+        self.assertTrue(self.session.start_worker(token, worker))
+        self.assertTrue(released.wait(2))
+        self.assertEqual(self.session.stop(), token)
+        self.assertFalse(self.session.wait_for_worker(token, timeout=0.01))
+        finish.set()
+        self.assertTrue(self.session.wait_for_worker(token, timeout=1))
 
     def test_worker_cannot_start_after_its_run_was_cancelled(self):
         import threading

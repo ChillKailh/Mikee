@@ -2597,7 +2597,9 @@ from core import busy  # noqa: E402
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
     print("перезапуск…")
-    _stop_code_worker()
+    if not _stop_code_worker():
+        ui.toast("Не удалось дождаться завершения задачи Code Agent. Перезапуск отменён.")
+        return False
     _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
         if ui.visible:
@@ -2620,8 +2622,9 @@ def restart_mike():
 def quit_mike(silent: bool = False, *, code_stopped: bool = False):
     if not silent:
         print("выход")
-    if not code_stopped:
-        _stop_code_worker()
+    if not code_stopped and not _stop_code_worker():
+        ui.toast("Задача Code Agent ещё работает. Mike останется открыт; повторите выход позже.")
+        return False
     if ui.visible:
         ui.save_geometry()
     try:
@@ -2780,7 +2783,7 @@ def _stop_code_worker(timeout=10.0):
     _cancel_code_approvals(run_token)
     stopped = code.wait_for_worker(run_token, timeout)
     if not stopped:
-        print(f"[код] Поток не завершился за {timeout:g} с; завершаю Mike принудительно.")
+        print(f"[код] Поток не завершился за {timeout:g} с; Mike остаётся работать, чтобы не оборвать задачу.")
     return stopped
 
 
