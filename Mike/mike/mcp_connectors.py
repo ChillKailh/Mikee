@@ -732,8 +732,16 @@ class _Hub:
         approval_denied = False
         response = await generate()
         for turn in range(6):
+            if not isinstance(response, dict):
+                raise MCPError("Локальная модель вернула ответ в неверном формате.")
             message = response.get("message") or {}
+            if not isinstance(message, dict):
+                raise MCPError("Локальная модель вернула message в неверном формате.")
             calls = message.get("tool_calls") or []
+            if not isinstance(calls, list) or any(
+                    not isinstance(call, dict) or not isinstance(call.get("function"), dict)
+                    for call in calls):
+                raise MCPError("Локальная модель вернула некорректный список инструментов.")
             if not calls:
                 if approval_denied:
                     response["mcp_approval_denied"] = True
