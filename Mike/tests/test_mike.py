@@ -1592,6 +1592,50 @@ class TestLocalVision(unittest.TestCase):
                     local_code.local_llm.vision_chat("Посмотри", "Правила", image_path, model="qwen-test")
 
 
+class TestLocalLLMTransport(unittest.TestCase):
+    def test_chat_passes_only_remaining_timeout_after_queue_wait(self):
+        import local_llm
+        with mock.patch.object(local_llm.time, "monotonic", side_effect=[10.0, 10.2, 10.7]), \
+                mock.patch.object(local_llm, "_chat_unlocked", return_value={"message": {}}) as unlocked:
+            result = local_llm.chat([], timeout=5)
+        self.assertEqual(result, {"message": {}})
+        self.assertAlmostEqual(unlocked.call_args.kwargs["timeout"], 4.3)
+
+    def test_chat_rejects_invalid_timeout(self):
+        import local_llm
+        for timeout in ("invalid", 0, float("nan"), float("inf")):
+            with self.subTest(timeout=timeout), self.assertRaises(local_llm.LocalModelError):
+                local_llm.chat([], timeout=timeout)
+
+    def test_non_streaming_response_is_size_limited(self):
+        import local_llm
+        class FakeResponse:
+            headers = {"Content-Length": str(local_llm.MAX_RESPONSE_BYTES + 1)}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                raise AssertionError("body must not be read after oversized Content-Length")
+        with mock.patch.object(local_llm.urllib.request, "urlopen", return_value=FakeResponse()):
+            with self.assertRaisesRegex(local_llm.LocalModelError, "превышает допустимый размер"):
+                local_llm.chat([], timeout=5)
+
+    def test_non_streaming_response_requires_json_object(self):
+        import local_llm
+        class FakeResponse:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                return b"[]"
+        with mock.patch.object(local_llm.urllib.request, "urlopen", return_value=FakeResponse()):
+            with self.assertRaisesRegex(local_llm.LocalModelError, "JSON-объекта"):
+                local_llm.chat([], timeout=5)
+
+
 class TestBuiltin(unittest.TestCase):
     def setUp(self):
         self.s = FakeScheduler()
