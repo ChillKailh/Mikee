@@ -615,9 +615,9 @@ class TestLocalCodeSafety(unittest.TestCase):
         memory_path = os.path.join(self.project, ".mike-ai", "MEMORY.md")
         rules_path = os.path.join(self.project, ".mike-ai", "RULES.md")
         with open(memory_path, "w", encoding="utf-8") as f:
-            f.write("- Секрет: password: legacy123\\n- Нормальный факт\\n")
+            f.write("- Секрет: password: legacy123\n- Нормальный факт\n")
         with open(rules_path, "w", encoding="utf-8") as f:
-            f.write("## Правила\\n- API key=oldsecret\\n- Используй unittest\\n")
+            f.write("## Правила\n- API key=oldsecret\n- Используй unittest\n")
         context = local_code.project_context(self.project)
         self.assertNotIn("legacy123", context)
         self.assertNotIn("oldsecret", context)
