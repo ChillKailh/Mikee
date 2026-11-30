@@ -3401,8 +3401,13 @@ def code_voice_command(t: str, text: str):
         return (("Для проекта записано: " + "; ".join(r.rstrip(".") for r in rules[-6:]) + ".") if rules
                 else "Для этого проекта пока ничего не записано.")
     if re.fullmatch(r"(открой|покажи) дневник( проекта)?", t):
-        path = code_agent.lessons_path(code.project) if code.project else ""
-        if not path or not os.path.exists(path):
+        if not code.project:
+            return "Сначала выберите папку проекта."
+        try:
+            path = local_code.safe_project_path(code.project, "LESSONS.md")
+        except local_code.ProjectPathError:
+            return "Дневник проекта пока пуст или недоступен."
+        if not os.path.isfile(path):
             return "Дневник проекта пока пуст. Локальная модель учитывает записи из LESSONS.md, когда он появится."
         os.startfile(path)
         return "Открываю дневник проекта."
