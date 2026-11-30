@@ -2343,6 +2343,115 @@ class TestLearningStore(unittest.TestCase):
         self.assertIn("Не выдумывай проверку.", self.l.context())
 
 
+class TestCorruptStoredTextFallbacks(unittest.TestCase):
+    @staticmethod
+    def write_invalid_utf8(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as file:
+            file.write(b"\xff\xfe\xfa")
+
+    def test_user_json_loaders_return_defaults_for_invalid_utf8(self):
+        import code_agent
+        import conditions
+        import diary
+        import desktop
+        import experts
+        import features
+        import handnotes
+        import secret_store
+        import ui
+
+        with tempfile.TemporaryDirectory() as root:
+            invalid = os.path.join(root, "broken.json")
+            self.write_invalid_utf8(invalid)
+
+            old_settings = settings.SETTINGS_FILE
+            old_memory = features.MEMORY_FILE
+            old_stamps = diary.STAMPS_FILE
+            old_diary = diary.DIARY_FILE
+            old_conditions = conditions.FILE
+            old_experts_root = experts.ROOT
+            old_history = ui.HISTORY_FILE
+            old_secret_here = secret_store.HERE
+            fake_module = os.path.join(root, "mike", "code_agent.py")
+            os.makedirs(os.path.dirname(fake_module), exist_ok=True)
+
+            try:
+                settings.SETTINGS_FILE = invalid
+                self.assertEqual(settings._load(), {})
+
+                with mock.patch.object(code_agent, "__file__", fake_module):
+                    self.write_invalid_utf8(os.path.join(root, "mike", "code_projects.json"))
+                    self.assertEqual(code_agent.load_projects(),
+                                     {"recent": [], "last": "", "sessions": {}})
+
+                diary.STAMPS_FILE = invalid
+                diary.DIARY_FILE = invalid
+                self.assertEqual(diary._stamps(), {})
+                self.assertEqual(diary.entries(), [])
+
+                features.MEMORY_FILE = invalid
+                self.assertEqual(features.memory_list(), [])
+
+                conditions.FILE = invalid
+                self.assertEqual(conditions.load(), [])
+
+                experts.ROOT = root
+                self.assertEqual(experts.load(), [])
+
+                ui.HISTORY_FILE = invalid
+                self.assertEqual(ui.UI._load_history(), [])
+
+                self.assertEqual(handnotes._load(invalid, {"safe": True}), {"safe": True})
+                self.assertEqual(desktop._load(invalid, {"safe": True}), {"safe": True})
+
+                builtin.REMINDERS_FILE = invalid
+                scheduler = object.__new__(builtin.Scheduler)
+                self.assertEqual(scheduler._load(), [])
+
+                secret_store.HERE = root
+                self.write_invalid_utf8(os.path.join(root, "legacy_key.txt"))
+                self.assertEqual(secret_store.read("legacy_key"), "")
+            finally:
+                settings.SETTINGS_FILE = old_settings
+                features.MEMORY_FILE = old_memory
+                diary.STAMPS_FILE = old_stamps
+                diary.DIARY_FILE = old_diary
+                conditions.FILE = old_conditions
+                experts.ROOT = old_experts_root
+                ui.HISTORY_FILE = old_history
+                secret_store.HERE = old_secret_here
+
+    def test_paths_migrations_ignore_invalid_utf8_stamp_files(self):
+        import paths
+        with tempfile.TemporaryDirectory() as root:
+            old = os.path.join(root, "old")
+            destination = os.path.join(root, "documents")
+            stamp = os.path.join(root, "migration-stamp.txt")
+            os.makedirs(old)
+            with open(os.path.join(old, "note.txt"), "w", encoding="utf-8") as file:
+                file.write("safe note")
+            self.write_invalid_utf8(stamp)
+            self.assertEqual(paths.migrate_old_docs(destination, old, stamp), 1)
+            with open(os.path.join(destination, "note.txt"), encoding="utf-8") as file:
+                self.assertEqual(file.read(), "safe note")
+
+    def test_bundled_data_import_ignores_invalid_utf8_stamp_files(self):
+        import paths
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "source")
+            destination = os.path.join(root, "destination")
+            stamp = os.path.join(root, "seed-stamp.txt")
+            data_dir = os.path.join(source, "Эксперты", "demo")
+            os.makedirs(data_dir)
+            with open(os.path.join(data_dir, "знания.md"), "w", encoding="utf-8") as file:
+                file.write("- safe data")
+            self.write_invalid_utf8(stamp)
+            self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 1)
+            with open(os.path.join(destination, "Эксперты", "demo", "знания.md"), encoding="utf-8") as file:
+                self.assertEqual(file.read(), "- safe data")
+
+
 class TestSettings(unittest.TestCase):
     def test_save_and_apply(self):
         old_file, old_speed, old_hotkey = settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY
