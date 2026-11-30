@@ -654,7 +654,7 @@ def run_skill_background(spec: dict, why: str):
         finally:
             if exclusive:
                 busy.release()
-    threading.Thread(target=go, daemon=True).start()
+    _LONG_TASKS.start(go, name="skill-run")
 
 
 # ---------- регулярные задачи: «каждое утро в 9 присылай новости про ИИ» ----------
@@ -2216,7 +2216,8 @@ def selection_command(t: str, text: str):
         ui.add("mike", f"Читаю выделенное вслух ({len(sel)} символов).", "без ИИ", "выделенный текст")
         state["skip_ui"] = True
         if not state.get("voice", True):
-            threading.Thread(target=speak, args=(sel[:5000],), daemon=True).start()
+            if not _LONG_TASKS.start(speak, args=(sel[:5000],), name="read-selection"):
+                return "Mike завершает работу, не могу начать чтение."
             return "Читаю вслух."
         return sel[:5000]
     # исправить / переписать — заменить прямо в документе
@@ -2405,7 +2406,7 @@ def _after_keys_released(fn):
         while time.time() - t0 < 1.5 and any(keyboard.is_pressed(k) for k in ("ctrl", "alt", "shift")):
             time.sleep(0.03)
         fn()
-    threading.Thread(target=go, daemon=True).start()
+    _start_background_task(go, "hotkey-after-keys")
 
 
 def explain_screen_hotkey():
@@ -2429,7 +2430,8 @@ def explain_screen_hotkey():
             ui.status("idle")
         finally:
             busy.release()
-    threading.Thread(target=go, daemon=True).start()
+    if not _LONG_TASKS.start(go, name="explain-screen"):
+        busy.release()
 
 
 # ---------- запросы из окна приложения ----------
@@ -2559,7 +2561,8 @@ def on_press(_):
         finally:
             busy.release()
 
-    threading.Thread(target=run, daemon=True).start()
+    if not _LONG_TASKS.start(run, name="f10-voice-request"):
+        busy.release()
 
 
 def on_dictate_press(_):
@@ -2604,7 +2607,7 @@ def on_window_key(e):
                 kb.warm()          # пока вы печатаете вопрос, модель базы знаний успеет загрузиться
             ui.show()
             ui.bring_to_front()
-    threading.Thread(target=go, daemon=True).start()
+    _start_background_task(go, "f8-window-toggle")
     return False
 
 
