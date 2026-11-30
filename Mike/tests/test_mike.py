@@ -2157,8 +2157,8 @@ class TestLearningStore(unittest.TestCase):
 
 class TestSettings(unittest.TestCase):
     def test_save_and_apply(self):
+        old_file, old_speed, old_hotkey = settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
-        old = config.FISH_SPEED
         try:
             self.assertFalse(settings.save({"FISH_SPEED": "1.1"}))     # строка из окна -> число
             self.assertEqual(config.FISH_SPEED, 1.1)
@@ -2169,10 +2169,10 @@ class TestSettings(unittest.TestCase):
             self.assertNotIn("NOT_A_SETTING", data)
             self.assertNotEqual(data.get("STT_ENGINE"), "bad-engine")
         finally:
-            config.FISH_SPEED = old
+            settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY = old_file, old_speed, old_hotkey
 
     def test_bool_settings_parse_false_strings_and_reject_invalid(self):
-        old = config.WAKE_ENABLED
+        old_file, old = settings.SETTINGS_FILE, config.WAKE_ENABLED
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "bool.json")
         try:
             settings.save({"WAKE_ENABLED": "false"})
@@ -2182,7 +2182,18 @@ class TestSettings(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings.save({"WAKE_ENABLED": "maybe"})
         finally:
-            config.WAKE_ENABLED = old
+            settings.SETTINGS_FILE, config.WAKE_ENABLED = old_file, old
+
+    def test_save_does_not_mutate_runtime_when_persist_fails(self):
+        old_file, old_speed = settings.SETTINGS_FILE, config.FISH_SPEED
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "fail.json")
+        try:
+            with mock.patch.object(settings, "_atomic_save", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    settings.save({"FISH_SPEED": "1.2"})
+            self.assertEqual(config.FISH_SPEED, old_speed)
+        finally:
+            settings.SETTINGS_FILE, config.FISH_SPEED = old_file, old_speed
 
     def test_apply_skips_invalid_persisted_choice(self):
         old_file, old_engine, old_wake = settings.SETTINGS_FILE, config.TTS_ENGINE, config.WAKE_ENABLED
