@@ -336,8 +336,8 @@ class TestWebTools(unittest.TestCase):
         public = ("8.8.8.8", 443)
         private = ("127.0.0.1", 443)
         answers = [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", public),
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", private),
+            (web_tools.socket.AF_INET, web_tools.socket.SOCK_STREAM, 6, "", public),
+            (web_tools.socket.AF_INET, web_tools.socket.SOCK_STREAM, 6, "", private),
         ]
         with mock.patch.object(web_tools.socket, "getaddrinfo", return_value=answers):
             with self.assertRaises(web_tools.WebError):
