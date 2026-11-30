@@ -22,7 +22,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # идёт через него. Тесты импортируют mike как модуль и сюда не попадают.
 import ctypes
 if __name__ == "__main__" and not os.environ.get("MIKE_SUPERVISED") and "--no-supervisor" not in sys.argv:
-    _running = ctypes.windll.kernel32.OpenMutexW(0x00100000, False, "Local\\MikeVoiceAssistant")
+    _kernel32_bootstrap = ctypes.windll.kernel32
+    _kernel32_bootstrap.OpenMutexW.restype = ctypes.c_void_p
+    _kernel32_bootstrap.CloseHandle.argtypes = [ctypes.c_void_p]
+    _running = _kernel32_bootstrap.OpenMutexW(0x00100000, False, "Local\\MikeVoiceAssistant")
     if not _running:   # Mike не запущен — стартуем его под сторожем; иначе ниже просто покажем окно
         _pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         subprocess.Popen([_pyw if os.path.exists(_pyw) else sys.executable, os.path.join(HERE, "supervisor.py"),
@@ -58,6 +61,8 @@ _k32 = ctypes.windll.kernel32
 # HANDLE — указатель; стандартный ctypes int обрезает его на 64-битной Windows.
 _k32.CreateEventW.restype = ctypes.c_void_p
 _k32.CreateMutexW.restype = ctypes.c_void_p
+_k32.CloseHandle.argtypes = [ctypes.c_void_p]
+_k32.SetEvent.argtypes = [ctypes.c_void_p]
 _show_event = _k32.CreateEventW(None, False, False, "Local\\MikeShowWindow")
 _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
 _mutex_error = _k32.GetLastError()
