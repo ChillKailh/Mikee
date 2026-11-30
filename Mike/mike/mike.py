@@ -2424,7 +2424,7 @@ def ui_dictate():
 # ---------- лимиты подписки ----------
 def notify_usage(text: str):
     """Обновление состояния моделей: в окно, всплывающей подсказкой и при необходимости голосом."""
-    ui.add("mike", text, "лимит", "уведомление о расходе лимита подписки")
+    ui.add("mike", text, "модели", "обновление статуса локальных моделей")
     ui.toast(text)
     if config.USAGE_SPEAK and not busy.locked() and not _speaking.is_set():
         speak(text)
