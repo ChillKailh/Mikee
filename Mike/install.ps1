@@ -76,11 +76,15 @@ while (-not (Test-Path -LiteralPath $storageRoot)) {
     }
     $storageRoot = $parent
 }
-$storageDrive = (Get-Item -LiteralPath $storageRoot).PSDrive
-if (-not $storageDrive) {
-    throw "Не удалось определить диск хранилища Ollama: $storageRoot"
+$volumeRoot = [System.IO.Path]::GetPathRoot($storageRoot)
+if (-not $volumeRoot) {
+    throw "Не удалось определить том хранилища Ollama: $storageRoot"
 }
-$freeGB = [math]::Floor((Get-PSDrive -Name $storageDrive.Name).Free / 1GB)
+$driveInfo = [System.IO.DriveInfo]::new($volumeRoot)
+if (-not $driveInfo.IsReady) {
+    throw "Том хранилища Ollama недоступен: $volumeRoot"
+}
+$freeGB = [math]::Floor($driveInfo.AvailableFreeSpace / 1GB)
 $requiredGB = 0
 if ($missingModels.Count -gt 0) {
     $requiredGB = 3
