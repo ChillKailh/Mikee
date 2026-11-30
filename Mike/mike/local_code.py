@@ -401,8 +401,26 @@ def _kill_process_tree(process, *, windows=None):
         pass
 
 
+def _wait_after_termination(process, timeout: float = 2.0) -> bool:
+    """Wait for a killed command without ever blocking indefinitely."""
+    try:
+        process.wait(timeout=timeout)
+        return True
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        process.kill()
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        process.wait(timeout=timeout)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def _run_command(project, args, cancel=None):
-    """Run one approved process in the selected project, with bounded output and time."""
+    """Run one approved process with bounded lifetime, output, and cancellation."""
     argv = _command_argv(args)
     root = _root(project)
     env = {key: value for key, value in os.environ.items() if not SECRET_ENV.search(key)}
@@ -417,25 +435,34 @@ def _run_command(project, args, cancel=None):
     )
     captured = bytearray()
     truncated = [False]
+    output_error = [False]
 
     def drain_output():
-        while True:
-            chunk = process.stdout.read(4096)
-            if not chunk:
-                return
-            remaining = MAX_COMMAND_OUTPUT - len(captured)
-            if remaining > 0:
-                captured.extend(chunk[:remaining])
-            if len(chunk) > remaining:
-                truncated[0] = True
+        try:
+            while True:
+                chunk = process.stdout.read(4096)
+                if not chunk:
+                    return
+                remaining = MAX_COMMAND_OUTPUT - len(captured)
+                if remaining > 0:
+                    captured.extend(chunk[:remaining])
+                if len(chunk) > remaining:
+                    truncated[0] = True
+        except (OSError, ValueError):
+            output_error[0] = True
 
     reader = threading.Thread(target=drain_output, daemon=True)
     reader.start()
     deadline = time.monotonic() + COMMAND_TIMEOUT
-    stopped = timed_out = False
+    stopped = timed_out = cancel_check_failed = False
     while process.poll() is None:
-        if cancel and cancel():
-            stopped = True
+        try:
+            should_cancel = bool(cancel and cancel())
+        except Exception:
+            should_cancel = True
+            cancel_check_failed = True
+        if should_cancel:
+            stopped = not cancel_check_failed
             _kill_process_tree(process)
             break
         if time.monotonic() >= deadline:
@@ -443,22 +470,32 @@ def _run_command(project, args, cancel=None):
             _kill_process_tree(process)
             break
         time.sleep(0.05)
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        _kill_process_tree(process)
-        process.wait()
-    reader.join(timeout=2)
+
+    terminated = _wait_after_termination(process, timeout=2.0)
     try:
         process.stdout.close()
-    except OSError:
+    except (OSError, ValueError):
         pass
+    reader.join(timeout=2.0 if terminated else 0.2)
+
+    if not terminated:
+        return (
+            "Не удалось подтвердить остановку процесса даже после принудительного завершения. "
+            "Команда могла остаться активной; проверьте её в Диспетчере задач."
+        )
+    if cancel_check_failed:
+        return "Команда остановлена: не удалось проверить сигнал отмены."
     if stopped:
         return "Команда остановлена."
     output = captured.decode("utf-8", "replace").strip()
     if truncated[0]:
         output += "\n… вывод обрезан по лимиту 12000 байт."
-    status = "Превышено ограничение времени 45 секунд." if timed_out else f"Код выхода: {process.returncode}."
+    if output_error[0]:
+        output += ("\n" if output else "") + "Не удалось дочитать весь вывод процесса."
+    if timed_out:
+        status = f"Превышено ограничение времени {COMMAND_TIMEOUT} секунд."
+    else:
+        status = f"Код выхода: {process.returncode}."
     return status + ("\n" + output if output else "")
 
 
