@@ -43,7 +43,7 @@ SENSITIVE_TEXT = re.compile(
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|"
     r"\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b|"
     r"\bsk-(?:live|test|proj-)[A-Za-z0-9_-]{10,}\b|\bAIza[0-9A-Za-z_-]{20,}\b|"
-    r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|"
+    r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|"
     r"\beyJ[A-Za-z0-9_-]{20,}",
     re.I,
 )
@@ -184,8 +184,8 @@ def project_rules(project):
         return []
     block = text.split(RULES_HEADER, 1)[1].split("\n## ", 1)[0]
     return [
-        line[2:].strip() for line in block.splitlines()
-        if line.startswith("- ") and not SENSITIVE_TEXT.search(line)
+        line[2:].strip() for line in _redact_sensitive_lines(block).splitlines()
+        if line.startswith("- ") and not line.startswith("- [строка скрыта:")
     ]
 
 
@@ -239,11 +239,34 @@ def _walk(project, directory=""):
 
 
 def _redact_sensitive_lines(text):
-    """Не передавать модели строки, похожие на секреты, даже из обычных файлов."""
-    return "\n".join(
-        "[строка скрыта: возможный секрет]" if SENSITIVE_TEXT.search(line) else line
-        for line in str(text or "").splitlines()
-    )
+    """Скрыть секретные строки и целые многострочные PEM/SSH/PGP-блоки."""
+    lines = []
+    in_private_key = False
+    for line in str(text or "").splitlines():
+        is_begin = bool(re.search(
+            r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"
+            r"|-----BEGIN PGP PRIVATE KEY BLOCK-----",
+            line, re.I,
+        ))
+        is_end = bool(re.search(
+            r"-----END (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----"
+            r"|-----END PGP PRIVATE KEY BLOCK-----",
+            line, re.I,
+        ))
+        if is_begin:
+            in_private_key = True
+            lines.append("[строка скрыта: приватный ключ]")
+            continue
+        if in_private_key:
+            lines.append("[строка скрыта: приватный ключ]")
+            if is_end:
+                in_private_key = False
+            continue
+        if SENSITIVE_TEXT.search(line):
+            lines.append("[строка скрыта: возможный секрет]")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def _text_file(path):
@@ -292,10 +315,10 @@ def search_files(project, query, directory="", max_results=30):
             text = _text_file(path)
             if text is None:
                 continue
-            for n, line in enumerate(text.splitlines(), 1):
+            safe_text = _redact_sensitive_lines(text)
+            for n, line in enumerate(safe_text.splitlines(), 1):
                 if query in line.lower():
-                    safe_line = "[строка скрыта: возможный секрет]" if SENSITIVE_TEXT.search(line) else line[:240]
-                    results.append(f"{rel}:{n}: {safe_line}")
+                    results.append(f"{rel}:{n}: {line[:240]}")
                     if len(results) >= min(max(int(max_results), 1), 30):
                         return "\n".join(results)
     except ProjectPathError as exc:
