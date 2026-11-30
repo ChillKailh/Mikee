@@ -141,7 +141,7 @@ def load_skill(project, skill_id):
     except OSError:
         return "Навык недоступен: файл не удалось прочитать."
     body = text.split("---", 2)[-1].strip() if text.startswith("---") else text.strip()
-    return f"Навык {item['name']} ({item['id']}):\\n{body}"
+    return f"Навык {item['name']} ({item['id']}):\n{body}"
 
 
 
