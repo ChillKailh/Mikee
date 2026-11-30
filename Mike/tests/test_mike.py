@@ -1297,6 +1297,18 @@ class TestPrivacyAndFolders(unittest.TestCase):
 
 
 class TestExpertsUndo(unittest.TestCase):
+    def test_create_normalizes_period_and_rejects_empty_topic(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("  Python   tooling  ", -4)
+        self.assertEqual(exp["topic"], "Python tooling")
+        self.assertEqual(exp["period_days"], experts.MIN_PERIOD_DAYS)
+        self.assertEqual(exp["next_check"] - exp["created"], experts.MIN_PERIOD_DAYS * 86400)
+        with self.assertRaises(ValueError):
+            experts.create("   ", 7)
+        long_period = experts.create("Another topic", 999999)
+        self.assertEqual(long_period["period_days"], 3650)
+
     def test_seed_writes_self_generated_profile(self):
         import experts
         experts.ROOT = tempfile.mkdtemp()
