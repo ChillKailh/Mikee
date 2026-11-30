@@ -3071,6 +3071,23 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertEqual(f.read(), "{ broken user file")
         self.assertFalse(os.path.exists(stamp))
 
+    def test_seed_bundled_data_rejects_linked_source_or_destination_roots(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            source = os.path.join(temp, "source")
+            destination = os.path.join(temp, "destination")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(source)
+            os.makedirs(destination)
+            with open(os.path.join(source, "folder.txt"), "w", encoding="utf-8") as f:
+                f.write("data")
+            for linked in (source, destination):
+                with self.subTest(linked=linked):
+                    with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == linked, create=True):
+                        self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 0)
+                    self.assertFalse(os.path.exists(os.path.join(destination, "folder.txt")))
+
     def test_seed_bundled_data_ignores_missing_source(self):
         import paths
         destination, stamp = tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
