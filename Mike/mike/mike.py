@@ -336,17 +336,13 @@ from core import _cancel_flag  # noqa: E402
 
 
 def cancel_thinking() -> bool:
-    """Прервать запросы к Claude, которых вы сейчас ждёте. True — было что прерывать."""
-    with _fg_lock:
-        procs = list(_fg_procs)
-    if not procs and not code.busy:
+    """Прервать активный локальный запрос Ollama или задачу кодового агента."""
+    if not code.busy and not state.get("thinking"):
         return False
     _cancel_flag.set()
-    for p in procs:
-        _kill_tree(p.pid)
     if code.busy:
         code.stop()
-    print(f"[прервано: запросов к Claude — {len(procs)}{', задача кода' if code.busy else ''}]")
+    print("[прервано: локальный запрос Mike]")
     return True
 
 
@@ -3968,8 +3964,6 @@ def home_action(kind: str, arg):
 def mike_main():
     """Работает в фоне, пока pywebview держит главный поток."""
     global tray_icon
-    if config.ASSISTANT_BACKEND == "claude" and not find_claude():
-        print("! Claude Code CLI не найден — см. README.md (шаг 1).")
     try:   # раньше файлы лежали в C:\Users\<имя>\Documents\Mike — один раз копируем их в настоящие «Документы»
         paths.migrate_old_docs(paths.docs_mike())
     except OSError as e:
