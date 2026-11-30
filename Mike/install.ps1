@@ -42,9 +42,12 @@ if ($LASTEXITCODE -ne 0) {
 # Модели Ollama могут храниться не на диске Mike: учитываем OLLAMA_MODELS,
 # а если он не задан — стандартную папку профиля пользователя.
 $modelRoot = if ($env:OLLAMA_MODELS) {
-    [Environment]::ExpandEnvironmentVariables($env:OLLAMA_MODELS)
+    [Environment]::ExpandEnvironmentVariables($env:OLLAMA_MODELS.Trim().Trim('"'))
 } else {
     Join-Path $env:USERPROFILE ".ollama\models"
+}
+if (-not [System.IO.Path]::IsPathRooted($modelRoot)) {
+    throw "Путь OLLAMA_MODELS должен быть абсолютным: $modelRoot"
 }
 $storageRoot = $modelRoot
 while (-not (Test-Path -LiteralPath $storageRoot)) {
