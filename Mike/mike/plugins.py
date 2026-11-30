@@ -113,8 +113,14 @@ def reload() -> tuple:
     if _has_link_component(PLUGINS_DIR):
         _errors.append("plugins_dir")
         return [], list(_errors)
-    os.makedirs(PLUGINS_DIR, exist_ok=True)
-    for fn in sorted(os.listdir(PLUGINS_DIR)):
+    try:
+        os.makedirs(PLUGINS_DIR, exist_ok=True)
+        filenames = sorted(os.listdir(PLUGINS_DIR))
+    except OSError as exc:
+        _errors.append("plugins_dir")
+        print(f"каталог плагинов недоступен: {type(exc).__name__}")
+        return [], list(_errors)
+    for fn in filenames:
         path = os.path.join(PLUGINS_DIR, fn)
         name, ext = os.path.splitext(fn)
         if fn.startswith(("_", ".")) or _is_link_or_junction(path) or not os.path.isfile(path):
@@ -194,6 +200,8 @@ def run(name: str, text: str = "") -> str:
         try:
             result = json.loads(proc.stdout)
         except (json.JSONDecodeError, TypeError):
+            return f"Плагин «{name}» вернул некорректный результат."
+        if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             return f"Плагин «{name}» вернул некорректный результат."
         if not result.get("ok"):
             print(f"плагин {name}: {result.get('error', 'ошибка выполнения')}")
