@@ -3355,11 +3355,12 @@ class TestKnowledge(unittest.TestCase):
             f.write("private document")
         symlink_file = os.path.join(folder, "linked.txt")
         symlink_dir = os.path.join(folder, "linked-dir")
+        has_symlinks = True
         try:
             os.symlink(outside_file, symlink_file)
             os.symlink(outside, symlink_dir, target_is_directory=True)
         except (OSError, NotImplementedError):
-            self.skipTest("Создание символьных ссылок недоступно")
+            has_symlinks = False
         junction_dir = os.path.join(folder, "junction-dir")
         os.makedirs(junction_dir)
         with open(os.path.join(junction_dir, "hidden.txt"), "w", encoding="utf-8") as f:
@@ -3368,8 +3369,10 @@ class TestKnowledge(unittest.TestCase):
             docs = self.k.file_docs([folder])
         paths = {item[0] for item in docs}
         self.assertIn(os.path.normcase(os.path.abspath(regular)), paths)
-        self.assertNotIn(os.path.normcase(os.path.abspath(symlink_file)), paths)
-        self.assertFalse(any("linked-dir" in p or "junction-dir" in p for p in paths))
+        if has_symlinks:
+            self.assertNotIn(os.path.normcase(os.path.abspath(symlink_file)), paths)
+            self.assertFalse(any("linked-dir" in p for p in paths))
+        self.assertFalse(any("junction-dir" in p for p in paths))
 
     def test_chunks(self):
         self.assertEqual(self.k.chunk_text("Коротко."), ["Коротко."])
