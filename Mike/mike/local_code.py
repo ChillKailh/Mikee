@@ -20,7 +20,7 @@ MAX_COMMAND_CHARS = 4_000
 MAX_COMMAND_OUTPUT = 12_000
 COMMAND_TIMEOUT = 45
 SHELL_EXECUTABLES = {"cmd", "powershell", "pwsh", "bash", "sh", "wsl", "wscript", "cscript"}
-SECRET_ENV = re.compile(r"(api.?key|token|secret|password|credential|private.?key)", re.I)
+SECRET_ENV = re.compile(r"(api.?key|access.?key|token|secret|password|credential|private.?key|auth)", re.I)
 SKIP_DIRS = {".git", ".claude", ".codex", ".venv", "venv", "env", "node_modules", "cache", "logs", "__pycache__",
              ".mypy_cache", ".pytest_cache", "dist", "build"}
 SECRET_FRAGMENTS = ("secret", "password", "credential", "api_key", "apikey", "access_token",
