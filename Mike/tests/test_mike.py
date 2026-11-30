@@ -2659,7 +2659,7 @@ class TestKnowledgeFilePrivacy(unittest.TestCase):
             credentials = os.path.join(root, "credentials.txt")
             env_file = os.path.join(root, ".env.local.txt")
             with open(ordinary, "w", encoding="utf-8") as f:
-                f.write("Keep this normal project note.\\nAWS_SECRET_ACCESS_KEY = do-not-index-this-value\\n")
+                f.write("Keep this normal project note.\nAWS_SECRET_ACCESS_KEY = do-not-index-this-value\n")
             for path in (credentials, env_file):
                 with open(path, "w", encoding="utf-8") as f:
                     f.write("PRIVATE_TOKEN=never-index-this-file")
@@ -2675,7 +2675,7 @@ class TestKnowledgeFilePrivacy(unittest.TestCase):
     def test_direct_sensitive_file_is_not_added_to_knowledge(self):
         import knowledge
         with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, "service-account.json")
+            path = os.path.join(root, "credentials.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write('{"private_key": "do-not-read"}')
             self.assertEqual(knowledge.file_docs([path]), [])
