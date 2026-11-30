@@ -3929,6 +3929,19 @@ class TestPlugins(unittest.TestCase):
         plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
         plugins.reload()
 
+    def test_plugin_metadata_load_does_not_execute_top_level(self):
+        marker = os.path.join(self.dir, "side-effect.txt")
+        plugin = os.path.join(self.dir, "side-effect.py")
+        with open(plugin, "w", encoding="utf-8") as f:
+            f.write("from pathlib import Path\\n"
+                    + "Path(" + repr(marker) + ").write_text('ran')\\n"
+                    + "TRIGGERS = ['safe trigger']\\n"
+                    + "def run(text):\\n    return 'ok'\\n")
+        loaded, errors = plugins.reload()
+        self.assertIn("side-effect", loaded)
+        self.assertNotIn("side-effect", errors)
+        self.assertFalse(os.path.exists(marker))
+
     def test_load_and_match(self):
         loaded, errors = plugins.reload()
         self.assertEqual(sorted(loaded), ["почисти_temp", "привет"])
