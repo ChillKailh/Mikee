@@ -1664,8 +1664,8 @@ class TestSkillCommands(unittest.TestCase):
             dict(valid, steps=[{"type": "wait", "seconds": True}]),
         ]
         for spec in invalid_specs:
-            with self.subTest(spec=spec), self.assertFalse(skills.validate(spec)[0]):
-                pass
+            with self.subTest(spec=spec):
+                self.assertFalse(skills.validate(spec)[0])
 
     def test_skill_schedule_validation_accepts_valid_time(self):
         spec = {"name": "x", "triggers": ["x"], "steps": [{"type": "wait", "seconds": 1}],
