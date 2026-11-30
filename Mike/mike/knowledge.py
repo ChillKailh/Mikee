@@ -44,34 +44,44 @@ SOURCE_RU = {"memory": "память", "notes": "заметка", "history": "р
 
 # ---------- текст → куски ----------
 def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list:
-    """Куски ~size символов с перекрытием; режем по абзацам и предложениям, а не посреди слова."""
+    """Split text by sentence/paragraph while guaranteeing each chunk <= size."""
     if (isinstance(size, bool) or not isinstance(size, int) or size < 1 or
             isinstance(overlap, bool) or not isinstance(overlap, int) or overlap < 0 or overlap >= size):
         raise ValueError("size должен быть положительным, overlap — от 0 до size-1.")
     text = re.sub(r"[ \t]+", " ", text.replace("\r", "")).strip()
     if len(text) <= size:
         return [text] if text else []
-    parts = re.split(r"(?<=[.!?…])\s+|\n{2,}", text)
-    chunks, cur = [], ""
-    for p in parts:
-        p = p.strip()
-        if not p:
-            continue
-        while len(p) > size:                      # очень длинное «предложение» (таблица, код)
-            cut = p.rfind(" ", 0, size)
+    sentences = re.split(r"(?<=[.!?…])\s+|\n{2,}", text)
+    chunks, current = [], ""
+
+    def split_long(part):
+        pieces = []
+        while len(part) > size:
+            cut = part.rfind(" ", 0, size)
             cut = cut if cut > size // 2 else size
-            parts_head, p = p[:cut], p[cut:].strip()
-            if cur:
-                chunks.append(cur); cur = ""
-            chunks.append(parts_head)
-        if len(cur) + len(p) + 1 > size and cur:
-            chunks.append(cur)
-            cur = cur[-overlap:].split(" ", 1)[-1] + " " + p   # хвост прошлого куска — для связности
-        else:
-            cur = (cur + " " + p).strip()
-    if cur:
-        chunks.append(cur)
+            pieces.append(part[:cut].strip())
+            part = part[cut:].strip()
+        if part:
+            pieces.append(part)
+        return pieces
+
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        for piece in split_long(sentence):
+            if current and len(current) + len(piece) + 1 > size:
+                chunks.append(current)
+                tail = current[-overlap:].strip() if overlap else ""
+                if tail:
+                    tail = tail.split(" ", 1)[-1]
+                current = (tail + " " + piece).strip() if tail and len(tail) + len(piece) + 1 <= size else piece
+            else:
+                current = (current + " " + piece).strip()
+    if current:
+        chunks.append(current)
     return chunks
+
 
 
 def read_file(path: str) -> str:
