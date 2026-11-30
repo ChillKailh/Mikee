@@ -116,7 +116,7 @@ def load_all() -> list:
                 ok, _ = validate(s)
                 if ok:
                     skills.append(s)
-            except (OSError, json.JSONDecodeError, ValueError):
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
                 pass
         _cache["key"], _cache["skills"] = key, skills
     return copy.deepcopy(_cache["skills"])
@@ -193,9 +193,10 @@ def validate(spec) -> tuple:
     if not isinstance(steps, list) or not steps or len(steps) > 30:
         return False, "нужно от 1 до 30 шагов"
     for index, st in enumerate(steps, 1):
-        if not isinstance(st, dict) or st.get("type") not in STEP_TYPES:
+        step_type = st.get("type") if isinstance(st, dict) else None
+        if not isinstance(step_type, str) or step_type not in STEP_TYPES:
             return False, f"шаг {index}: неизвестный тип"
-        t = st["type"]
+        t = step_type
         text_fields = {
             "open": ("target", 300), "url": ("url", 2000), "keys": ("keys", 80),
             "text": ("text", 2000), "say": ("text", 2000), "ask": ("prompt", 2000),
