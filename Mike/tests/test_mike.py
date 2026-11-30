@@ -1680,6 +1680,8 @@ class TestSkillCommands(unittest.TestCase):
             dict(valid, steps=[{"type": "keys", "keys": "ctrl+tab", "times": 21}]),
             dict(valid, steps=[{"type": "url", "url": "javascript:alert(1)"}]),
             dict(valid, steps=[{"type": "url", "url": "http://[bad"}]),
+            dict(valid, steps=[{"type": "url", "url": "https://example.com:bad/"}]),
+            dict(valid, steps=[{"type": "url", "url": "https://example.com/a b"}]),
             dict(valid, steps=[{"type": "powershell", "script": "x" * 10001}]),
             dict(valid, steps=[{"type": "say", "text": "x" * 2001}]),
             dict(valid, steps=[{"type": "wait", "seconds": True}]),
