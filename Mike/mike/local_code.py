@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -292,15 +293,49 @@ def _command_argv(args):
     return argv
 
 
+def _kill_process_tree(process, *, windows=None):
+    """Остановить все процессы команды, а не только её основной PID."""
+    windows = os.name == "nt" if windows is None else bool(windows)
+    if windows:
+        # taskkill /T завершает дерево по PID; аргументы передаются без shell.
+        try:
+            result = subprocess.run(
+                ["taskkill.exe", "/PID", str(int(process.pid)), "/T", "/F"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                shell=False, timeout=5, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if result.returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+            pass
+    else:
+        try:
+            # На POSIX команда запускается в отдельной сессии, поэтому killpg
+            # не затрагивает сам Mike и завершает обычных дочерних процессов.
+            os.killpg(int(process.pid), signal.SIGKILL)
+            return
+        except (OSError, ValueError, TypeError):
+            pass
+    try:
+        process.kill()
+    except (OSError, ProcessLookupError):
+        pass
+
+
 def _run_command(project, args, cancel=None):
     """Run one approved process in the selected project, with bounded output and time."""
     argv = _command_argv(args)
     root = _root(project)
     env = {key: value for key, value in os.environ.items() if not SECRET_ENV.search(key)}
+    process_options = {}
+    if os.name != "nt":
+        process_options["start_new_session"] = True
     process = subprocess.Popen(
         argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        **process_options,
     )
     captured = bytearray()
     truncated = [False]
@@ -323,17 +358,17 @@ def _run_command(project, args, cancel=None):
     while process.poll() is None:
         if cancel and cancel():
             stopped = True
-            process.terminate()
+            _kill_process_tree(process)
             break
         if time.monotonic() >= deadline:
             timed_out = True
-            process.kill()
+            _kill_process_tree(process)
             break
         time.sleep(0.05)
     try:
         process.wait(timeout=2)
     except subprocess.TimeoutExpired:
-        process.kill()
+        _kill_process_tree(process)
         process.wait()
     reader.join(timeout=2)
     try:
