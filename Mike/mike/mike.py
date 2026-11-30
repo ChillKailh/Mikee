@@ -2836,7 +2836,7 @@ def _restore_background_services():
 def _stop_background_services(timeout=5.0):
     """Сохранить активную запись, затем остановить планировщики и зависимые ресурсы."""
     active_recorder = globals().get("recorder")
-    if active_recorder is not None and active_recorder.running:
+    if active_recorder is not None and active_recorder.busy:
         try:
             saved = active_recorder.stop(timeout=timeout)
             print(f"[запись] аудио сохранено перед закрытием: {saved}")

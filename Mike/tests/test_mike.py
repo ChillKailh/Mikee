@@ -1630,6 +1630,7 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         import types
 
         recorded = threading.Event()
+        entered, release = threading.Event(), threading.Event()
 
         class FakeRecorder:
             def __enter__(self):
@@ -1664,12 +1665,15 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             stopper = threading.Thread(target=lambda: recorder.stop(timeout=2), daemon=True)
             stopper.start()
             self.assertTrue(entered.wait(1))
+            self.assertFalse(recorder.running)
+            self.assertTrue(recorder.busy)
             with self.assertRaises(RuntimeError):
                 recorder.start("вторая", use_system=False)
             release.set()
             stopper.join(2)
             self.assertFalse(stopper.is_alive())
             self.assertFalse(recorder.running)
+            self.assertFalse(recorder.busy)
             self.assertTrue(recorder.output_path)
 
     def test_start_rejects_second_session_while_workers_are_active(self):

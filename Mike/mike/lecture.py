@@ -74,6 +74,12 @@ class Recorder:
         self._finalizing = False
         self.output_path = ""
 
+    @property
+    def busy(self) -> bool:
+        """Запись ещё пишется или её дорожки сейчас сводятся в итоговый WAV."""
+        with self._lock:
+            return self.running or self._finalizing
+
     def seconds(self) -> int:
         return int(time.time() - self.started) if self.running else 0
 
