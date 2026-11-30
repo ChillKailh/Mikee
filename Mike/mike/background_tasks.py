@@ -92,7 +92,7 @@ def launch_replacement(start, release, reacquire, restore):
     except Exception:
         # Без подтверждённого возврата mutex старый экземпляр не должен запускать
         # фоновые службы: иначе он может работать параллельно с другим Mike.
-        if reacquire() is False:
-            raise RuntimeError("Не удалось повторно захватить mutex Mike")
+        if reacquire() is not True:
+            raise RuntimeError("Не удалось подтвердить повторный захват mutex Mike")
         restore()
         raise
