@@ -1995,6 +1995,7 @@ LECTURE_PROMPT = (
     "5. Задания, дедлайны, договорённости: кто что делает и к какому сроку.\n"
     "6. Что осталось неясным или стоит уточнить.\nПустые разделы пропускай.\n\nРасшифровка:\n<<<\n{text}\n>>>")
 recorder = lecture.Recorder()
+lecture_job = lecture.TranscriptionJob()
 REC_NOUNS = r"(лекци\w*|созвон\w*|встреч\w*|урок\w*|занятие|пар[уы]|семинар\w*|вебинар\w*|звонок|разговор|совещани\w*|собрани\w*)"
 
 
@@ -2068,7 +2069,15 @@ def finish_recording() -> str:
         finally:
             lecture.cleanup(config.RECORDING_KEEP_DAYS)
 
-    threading.Thread(target=go, daemon=True).start()
+    try:
+        started = lecture_job.start(go)
+    except Exception as exc:
+        print("запись: не удалось запустить расшифровку:", type(exc).__name__, exc)
+        started = False
+    if not started:
+        ui.add("mike", f"Запись «{title}» сохранена: {wav}. Предыдущая расшифровка ещё выполняется; аудио оставлено на диске.",
+               "без ИИ", "запись")
+        return f"Запись сохранена: {wav}. Предыдущая расшифровка ещё выполняется, поэтому новую задачу не запускал."
     return (f"Остановил запись, {builtin.fmt_duration(secs)}. Расшифровываю у вас на компьютере — "
             f"это примерно {max(1, secs // 300)} мин, потом сделаю конспект.")
 
@@ -2676,7 +2685,12 @@ def _stop_app_services(timeout=5.0):
         print("[голосовые службы] выход отменён, работа продолжается: "
               + ", ".join(thread.name for thread in alive))
         return False
-    if not stop_voice_services():
+    if not tts.stop_warm_cache(timeout=timeout):
+        resume_voice_services()
+        _start_app_services()
+        print("[TTS] прогрев голоса ещё выполняется; выход отменён.")
+        return False
+    if not stop_voice_services(timeout=timeout):
         resume_voice_services()
         _start_app_services()
         return False
@@ -2753,6 +2767,8 @@ def _restore_background_services():
         except Exception as exc:
             print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
     _start_core_services()
+    home.resume_refreshes()
+    tts.start_warm_cache()
     resume_voice_services()
     _start_app_services()
     if config.TG_ENABLED:
@@ -2773,8 +2789,16 @@ def _stop_background_services(timeout=5.0):
         except Exception as exc:
             print(f"[запись] не удалось безопасно завершить запись: {type(exc).__name__}: {exc}")
             return False
+    if not lecture_job.wait(timeout=timeout):
+        print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
+        return False
+    if not home.stop_refreshes(timeout=timeout):
+        print("[виджеты] сетевые обновления ещё выполняются; закрытие отменено.")
+        home.resume_refreshes()
+        return False
     if not _stop_core_services(timeout=timeout):
         print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
+        home.resume_refreshes()
         return False
     if not _stop_app_services(timeout=timeout):
         _restore_background_services()
@@ -4337,7 +4361,7 @@ def mike_main():
         tg_send("⚠️ " + note)
     if not maybe_morning_briefing():
         speak("Майк на связи.")
-    threading.Thread(target=tts.warm_cache, daemon=True).start()  # частые фразы — заранее
+    tts.start_warm_cache()  # частые фразы — один управляемый worker
     if config.KB_ENABLED:
         kb.start(delay=20)   # база знаний: первая индексация через 20 с, дальше — после разговоров и раз в 2 мин
     if config.HANDNOTES_ENABLED:
