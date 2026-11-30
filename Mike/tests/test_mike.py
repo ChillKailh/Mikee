@@ -191,6 +191,19 @@ class TestMCPConfig(unittest.TestCase):
             mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
                 "url": "http://mcp.example.test/mcp", "keywords": ["demo"]}]})
 
+    def test_remote_https_mcp_rejects_private_and_local_hosts(self):
+        for url in ("https://127.0.0.1/mcp", "https://192.168.1.5/mcp",
+                    "https://10.0.0.5/mcp", "https://[::1]/mcp",
+                    "https://service.local/mcp", "https://host.internal/mcp"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
+                    "url": url, "keywords": ["demo"]}]})
+
+    def test_http_localhost_is_allowed_for_local_mcp(self):
+        cfg = mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
+            "url": "http://127.0.0.1:8080/mcp", "keywords": ["demo"]}]})
+        self.assertEqual(cfg["servers"][0]["url"], "http://127.0.0.1:8080/mcp")
+
 
 class TestWebTools(unittest.TestCase):
     def test_search_triggers_only_for_fresh_or_explicit_web_requests(self):
