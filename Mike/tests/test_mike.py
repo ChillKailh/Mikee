@@ -1496,8 +1496,8 @@ class TestExpertsUndo(unittest.TestCase):
         experts.write_knowledge(exp, points + ["Факт 45", "- Факт 46"])
         stored = experts.read_points(exp)
         self.assertEqual(len(stored), experts.MAX_POINTS)
-        self.assertNotIn("Факт 45", stored)
-        self.assertNotIn("Факт 46", stored)
+        self.assertNotIn("Факт 0", stored)
+        self.assertIn("Факт 46", stored)
 
     def test_seed_writes_self_generated_profile(self):
         import experts
