@@ -280,8 +280,9 @@ class _Hub:
                 self.stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
             parts = urlsplit(server["url"])
-            await asyncio.wait_for(asyncio.to_thread(
-                _validate_public_host, parts.hostname, parts.port or 443), timeout=DNS_TIMEOUT)
+            if parts.scheme == "https":
+                await asyncio.wait_for(asyncio.to_thread(
+                    _validate_public_host, parts.hostname, parts.port or 443), timeout=DNS_TIMEOUT)
             import httpx
             headers = {key: _expand(val) for key, val in server["headers"].items()}
             client = await self.stack.enter_async_context(httpx.AsyncClient(
