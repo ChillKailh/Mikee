@@ -2808,7 +2808,7 @@ def _stop_background_services(timeout=5.0):
         research_cancel.set()
     if not _LONG_TASKS.wait(timeout=timeout):
         _LONG_TASKS.resume()
-        print("[фоновые задачи] исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
+        print("[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
         return False
     if not lecture_job.wait(timeout=timeout):
         print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
