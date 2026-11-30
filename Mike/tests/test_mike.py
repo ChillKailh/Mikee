@@ -2858,6 +2858,16 @@ class TestSecretStoreNames(unittest.TestCase):
                     secret_store._safe_name(name)
         self.assertEqual(secret_store._safe_name("fish_api-key_1"), "fish_api-key_1")
 
+    def test_read_encrypted_returns_empty_when_dpapi_unavailable(self):
+        import secret_store
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "bad.secret")
+            with open(path, "w", encoding="ascii") as f:
+                f.write("dpapi:ZmFrZQ==")
+            with mock.patch.object(secret_store, "HERE", temp):
+                self.assertEqual(secret_store.read_encrypted(path), "")
+
     def test_legacy_secret_remains_readable_when_dpapi_migration_fails(self):
         import secret_store
 
