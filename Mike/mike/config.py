@@ -86,11 +86,11 @@ OLLAMA_MODELS = {
     "default": "qwen3.5:4b-q4_K_M",
     "deep": "qwen3.5:9b-q4_K_M",
 }
-OLLAMA_CONTEXT_BY_LEVEL = {"fast": 12288, "default": 12288, "deep": 8192}
+OLLAMA_CONTEXT_BY_LEVEL = {"fast": 8192, "default": 8192, "deep": 4096}
 OLLAMA_MODEL = OLLAMA_MODELS["default"]
 OLLAMA_VISION_MODEL = OLLAMA_MODELS["default"]
 OLLAMA_TIMEOUT = 300
-OLLAMA_CONTEXT = 12288
+OLLAMA_CONTEXT = 8192
 CODE_OLLAMA_CONTEXT = 8192
 OLLAMA_KEEP_ALIVE = "2m"
 MCP_SERVERS = {"servers": []}
@@ -217,7 +217,7 @@ TODOIST_TOKEN = ""            # Todoist → Настройки → Интегр�
 TG_ENABLED = True
 TG_NOTIFY = True              # присылать в Telegram напоминания, уведомления о лимите, разрешения, когда окна не видно
 # Регулярные задачи с ИИ («каждое утро в 9 присылай новости про ИИ»): отдельный запрос, не трогает разговор
-TASK_MODEL = "fast"           # fast (Haiku) — экономно; default (Sonnet) — подробнее
+TASK_MODEL = "fast"           # быстрая локальная модель для регулярных задач
 TASK_EFFORT = "low"
 TASK_PROMPT = ("Ты — Mike, ассистент пользователя. Выполни его регулярную задачу (сводку, подборку, проверку) "
                "и пришли результат: по-русски, по делу, коротко — до 10 пунктов или 1500 знаков, со ссылками на "
@@ -278,7 +278,7 @@ REVIEW_MODEL = "deep"         # глубокий локальный разбор
 AGENT_MODEL = "default"       # локальная Vision-модель для анализа снимка
 # Исследование с субагентами («исследуй …»): главная модель делит вопрос, помощники ищут параллельно
 RESEARCH_MODEL = "deep"       # планирование и синтез локального исследования
-RESEARCH_SUB_MODEL = "fast"    # последовательные помощники-исследователи
+RESEARCH_SUB_MODEL = "default"    # последовательные помощники-исследователи
 RESEARCH_MAX_AGENTS = 4        # максимум подвопросов
 # Запись лекций и созвонов («запиши лекцию …» → «останови запись»)
 LECTURE_MODEL = "deep"          # локальная модель для конспекта
@@ -286,7 +286,7 @@ RECORDING_KEEP_AUDIO = True     # хранить звук после расши�
 RECORDING_KEEP_DAYS = 14        # через сколько дней удалять старые записи
 # Агенты-эксперты («создай эксперта по …»): проверяют свою тему по расписанию, правки — только с вашего «да»
 EXPERT_MODEL = "deep"           # локальная модель синтеза знаний
-EXPERT_SUB_MODEL = "fast"      # последовательные помощники-исследователи
+EXPERT_SUB_MODEL = "default"      # последовательные помощники-исследователи
 EXPERT_MAX_AGENTS = 3           # помощников на одну проверку
 EXPERT_CONTEXT = True           # подставлять знания эксперта в ответы на вопросы по его теме
 # Сильная локальная модель пишет плагины; установка — только после подтверждения пользователя.

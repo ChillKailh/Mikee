@@ -1707,15 +1707,15 @@ def _selfbuild_taken(phrase: str, own: str = ""):
 
 
 def _selfbuild_generate(system: str, prompt: str) -> str:
-    if config.ASSISTANT_BACKEND == "ollama":
-        response = local_llm.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            options={"temperature": 0.2, "num_ctx": config.OLLAMA_CONTEXT, "num_predict": 1400},
-            timeout=config.OLLAMA_TIMEOUT,
-        )
-        return str((response.get("message") or {}).get("content") or "")
-    return claude_oneshot(prompt, system, config.MODELS.get(config.SELFBUILD_MODEL, config.SELFBUILD_MODEL),
-                          effort="medium", status=False, timeout=config.CLAUDE_TIMEOUT * 3, foreground=False)
+    model = config.OLLAMA_MODELS.get(config.SELFBUILD_MODEL, config.OLLAMA_MODELS["deep"])
+    response = local_llm.chat(
+        [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        model=model, think=True,
+        options={"temperature": 0.2, "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get("deep", 4096),
+                 "num_predict": 1600},
+        timeout=config.OLLAMA_TIMEOUT,
+    )
+    return str((response.get("message") or {}).get("content") or "")
 
 
 def _selfbuild_test_approval(code: str, review: dict) -> bool:
