@@ -541,27 +541,26 @@ class TestSkills(unittest.TestCase):
 
 
 class TestUsage(unittest.TestCase):
-    def test_alerts_every_step(self):
-        usage.STATE_FILE = os.path.join(tempfile.mkdtemp(), "u.json")
-        outputs = iter(["Current session: 45% used · resets Nov 16, 6:39pm (Europe/Moscow)",
-                        "Current session: 52% used · resets Nov 16, 6:39pm (Europe/Moscow)",
-                        "Current session: 58% used · resets Nov 16, 6:39pm (Europe/Moscow)",
-                        "Current session: 3% used · resets Nov 16, 11:39pm (Europe/Moscow)",
-                        "Current session: 12% used · resets Nov 16, 11:39pm (Europe/Moscow)"])
-        usage.fetch = lambda exe: [dict(key="session:all", label="лимита текущей сессии", short="сессия",
-                                        pct=int(o.split(": ")[1].split("%")[0]), resets="")
-                                   for o in [next(outputs)]]
-        msgs = []
-        m = usage.Monitor(lambda: "claude", msgs.append, lambda l: None)
-        for _ in range(5):
-            m.check()
-        self.assertEqual(len(msgs), 2)            # 50% и (после сброса лимита) 10%
-        self.assertIn("50%", msgs[0])
-        self.assertIn("10%", msgs[1])
+    def test_status_reports_installed_and_missing_local_models(self):
+        models = [
+            {"short": "fast: qwen2b", "status": "установлена", "installed": True},
+            {"short": "default: qwen4b", "status": "не установлена", "installed": False},
+        ]
+        updates = []
+        monitor = usage.Monitor(None, updates.append, lambda items: None)
+        with mock.patch("usage.fetch", return_value=models):
+            monitor.check()
+        self.assertTrue(monitor.available)
+        self.assertEqual(updates, [models])
+        self.assertIn("Установлены", monitor.summary())
+        self.assertIn("Не установлены", monitor.summary())
 
-    def test_reset_time_ru(self):
-        self.assertEqual(usage._reset_ru("Nov 16, 6:39pm (Europe/Moscow)"), "16 ноя, 18:39")
-        self.assertEqual(usage._reset_ru("Nov 17, 8am (Europe/Moscow)"), "17 ноя, 08:00")
+    def test_unavailable_ollama_has_clear_status(self):
+        monitor = usage.Monitor()
+        with mock.patch("usage.fetch", return_value=[]):
+            monitor.check()
+        self.assertFalse(monitor.available)
+        self.assertIn("Ollama недоступна", monitor.summary())
 
 
 class TestSettings(unittest.TestCase):
@@ -960,20 +959,19 @@ class TestHandnotes(unittest.TestCase):
         self.assertFalse(svc.books()[0]["incomplete"])
 
 
-class TestClaudeErrors(unittest.TestCase):
-    def test_limit_message(self):
-        # берём функцию из исходника brain.py (запуск Claude Code вынесен туда из mike.py)
-        import ast
-        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike", "brain.py"),
-                   encoding="utf-8").read()
-        fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "claude_error_text")
-        ns = {"json": json, "re": __import__("re"), "LOG_PATH": "mike.log"}
-        exec(compile(ast.Module([fn], []), "brain.py", "exec"), ns)
-        out = ns["claude_error_text"](json.dumps({"api_error": "usage_limit_reached",
-                                                  "result": "You've hit your 5-hour limit · resets 11:40pm (Europe/Moscow)"}))
-        self.assertIn("Лимит", out)
-        self.assertIn("23:40", out)
-        self.assertIn("ошибку", ns["claude_error_text"]("мусор"))
+class TestLocalBrain(unittest.TestCase):
+    def test_model_aliases_resolve_to_local_profiles(self):
+        import brain
+        self.assertEqual(brain.model_name("fast"), config.OLLAMA_MODELS["fast"])
+        self.assertEqual(brain.model_name("default"), config.OLLAMA_MODELS["default"])
+        self.assertEqual(brain.model_name("deep"), config.OLLAMA_MODELS["deep"])
+
+    def test_external_cli_runner_is_not_in_local_brain(self):
+        import brain
+        import local_llm
+        self.assertFalse(hasattr(brain, "run_claude"))
+        self.assertFalse(hasattr(brain, "find_claude"))
+        self.assertIs(brain.Cancelled, local_llm.LocalCancelled)
 
 
 class TestSelfBuild(unittest.TestCase):
