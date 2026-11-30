@@ -160,7 +160,8 @@ def validate_config(value):
             env = item.get("env", {})
             if not command or len(command) > 500 or "\x00" in command or "${" in command:
                 raise ValueError(f"{name}: укажите исполняемую команду без секретов.")
-            if not isinstance(args, list) or len(args) > 50 or any(not isinstance(x, str) or len(x) > 2000 for x in args):
+            if not isinstance(args, list) or len(args) > 50 or any(
+                    not isinstance(x, str) or len(x) > 2000 or "\\x00" in x for x in args):
                 raise ValueError(f"{name}: args должен быть списком строк.")
             if any("${" in x for x in args):
                 raise ValueError(f"{name}: не передавайте секреты в args; используйте env.")
@@ -171,7 +172,8 @@ def validate_config(value):
             clean_env = {}
             for key, val in env.items():
                 val = str(val)
-                if not _ENV_NAME.fullmatch(str(key)) or len(val) > 2000:
+                if (not _ENV_NAME.fullmatch(str(key)) or len(val) > 2000 or
+                        any(ord(ch) < 32 and ch not in "\\t" for ch in val)):
                     raise ValueError(f"{name}: неверное имя или значение переменной окружения.")
                 if _SENSITIVE.search(str(key)) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: для переменной {key} укажите DPAPI-секрет через mcp_имя.")
@@ -179,8 +181,12 @@ def validate_config(value):
             normalized.update(command=command, args=list(args), cwd=cwd, env=clean_env)
         else:
             url = str(item.get("url", "")).strip()
-            parts = urlsplit(url)
-            host = (parts.hostname or "").lower()
+            try:
+                parts = urlsplit(url)
+                host = (parts.hostname or "").lower()
+                _port = parts.port
+            except ValueError as exc:
+                raise ValueError(f"{name}: некорректный URL MCP.") from exc
             local = host in ("localhost", "127.0.0.1", "::1")
             ip_literal = None
             try:
@@ -202,7 +208,8 @@ def validate_config(value):
             clean_headers = {}
             for key, val in headers.items():
                 key, val = str(key).strip(), str(val)
-                if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", key) or len(val) > 2000:
+                if (not re.fullmatch(r"[A-Za-z0-9-]{1,80}", key) or len(val) > 2000 or
+                        any(ord(ch) < 32 and ch not in "\\t" for ch in val)):
                     raise ValueError(f"{name}: неверный HTTP-заголовок.")
                 if _SENSITIVE.search(key) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: секретный заголовок {key} должен ссылаться на DPAPI-секрет.")
