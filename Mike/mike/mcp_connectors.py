@@ -247,7 +247,7 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
     if schema_type is None:
         schema_type = "object" if "properties" in schema else "array" if "items" in schema else None
     allowed_types = {"object", "array", "string", "number", "integer", "boolean", "null"}
-    if schema_type not in allowed_types or (root and schema_type != "object"):
+    if not isinstance(schema_type, str) or schema_type not in allowed_types or (root and schema_type != "object"):
         return None
 
     result = {"type": schema_type}
@@ -256,7 +256,9 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
         if not isinstance(properties, dict):
             return None
         clean_properties = {}
-        for key, value in list(properties.items())[:80]:
+        for index, (key, value) in enumerate(properties.items()):
+            if index >= 80:
+                break
             if (not isinstance(key, str) or
                     not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", key)):
                 continue
@@ -321,8 +323,7 @@ def _sanitize_tool_schema(schema, *, depth=0, root=False):
 
 def _mcp_tool_definition(server_name, tool_name, schema):
     """Сформировать описание MCP-инструмента без недоверенного текста сервера."""
-    if (not isinstance(tool_name, str) or not 1 <= len(tool_name) <= 120 or
-            any(ord(character) < 32 or ord(character) == 127 for character in tool_name)):
+    if (not isinstance(tool_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", tool_name)):
         return None
     parameters = _sanitize_tool_schema(schema, root=True)
     if parameters is None:
