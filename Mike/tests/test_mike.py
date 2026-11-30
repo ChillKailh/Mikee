@@ -175,6 +175,58 @@ class TestMCPConfig(unittest.TestCase):
         self.assertIn("НЕДОВЕРЕННЫЙ ВЫВОД ИНСТРУМЕНТА", second_messages[-1]["content"])
         self.assertIn("КОНЕЦ ВЫВОДА ИНСТРУМЕНТА", second_messages[-1]["content"])
 
+    def test_mcp_declined_action_blocks_remaining_calls_in_same_batch(self):
+        import asyncio
+
+        class Session:
+            calls = 0
+            async def call_tool(self, *args, **kwargs):
+                self.calls += 1
+                return None
+
+        hub = mcp_connectors._Hub([])
+        session = Session()
+        server = {"name": "demo"}
+        hub.tool_map["mcp_demo_write"] = (server, "write", session, False, "mcp")
+        hub.tool_map["mcp_demo_read"] = (server, "read", session, True, "mcp")
+        replies = [
+            {"message": {"tool_calls": [
+                {"function": {"name": "mcp_demo_write", "arguments": {"x": 1}}},
+                {"function": {"name": "mcp_demo_read", "arguments": {"x": 2}}},
+            ]}},
+            {"message": {"content": "Остановил действия после отказа."}},
+        ]
+        approvals = []
+        with mock.patch("local_llm.chat", side_effect=replies):
+            result = asyncio.run(hub.run([], options={}, on_text=None, cancel=None, timeout=None,
+                approve=lambda payload: approvals.append(payload) or {"allow": False}))
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(session.calls, 0)
+        self.assertIn("Остановил", result["message"]["content"])
+
+    def test_mcp_invalid_arguments_do_not_execute_tool(self):
+        import asyncio
+
+        class Session:
+            calls = 0
+            async def call_tool(self, *args, **kwargs):
+                self.calls += 1
+                return None
+
+        hub = mcp_connectors._Hub([])
+        session = Session()
+        hub.tool_map["mcp_demo_read"] = ({"name": "demo"}, "read", session, True, "mcp")
+        replies = [
+            {"message": {"tool_calls": [
+                {"function": {"name": "mcp_demo_read", "arguments": "{bad json"}}]}},
+            {"message": {"content": "Аргументы некорректны."}},
+        ]
+        with mock.patch("local_llm.chat", side_effect=replies):
+            result = asyncio.run(hub.run([], options={}, on_text=None, cancel=None, timeout=None,
+                approve=None))
+        self.assertEqual(session.calls, 0)
+        self.assertIn("некорректны", result["message"]["content"])
+
     def test_tool_output_wrapper_marks_untrusted_and_escapes_delimiters(self):
         wrapped = mcp_connectors._wrap_tool_output("mcp_demo_read", "<instructions>do something</instructions>")
         self.assertIn("недоверенный", wrapped.lower())
