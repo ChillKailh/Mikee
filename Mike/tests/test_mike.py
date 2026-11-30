@@ -3430,6 +3430,17 @@ class TestKnowledge(unittest.TestCase):
         self.assertGreater(len(chunks), 2)
         self.assertTrue(all(len(c) <= self.k.CHUNK + 50 for c in chunks))
 
+    def test_chunk_text_rejects_invalid_parameters(self):
+        for size, overlap in ((0, 0), (-1, 0), (10, 10), (10, -1), (True, 0), (10, True)):
+            with self.subTest(size=size, overlap=overlap):
+                with self.assertRaises(ValueError):
+                    self.k.chunk_text("text", size=size, overlap=overlap)
+
+    def test_search_handles_nonfinite_min_score(self):
+        for score in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(score=score):
+                self.assertEqual(self.kb.search("query", min_score=score), [])
+
     def test_search_rejects_invalid_limit_without_embedding(self):
         for limit in (0, -1, True, "bad"):
             with self.subTest(limit=limit):
