@@ -1467,6 +1467,50 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             recorder.stop(timeout=2)
 
 
+class TestTTSWarmCache(unittest.TestCase):
+    def test_warm_cache_checks_stop_between_phrases(self):
+        import threading
+        import tts
+
+        old_engine = tts.config.TTS_ENGINE
+        calls = []
+        stop_event = threading.Event()
+
+        def synth(phrase):
+            calls.append(phrase)
+            stop_event.set()
+
+        tts.config.TTS_ENGINE = "edge"
+        try:
+            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+                tts.warm_cache(stop_event)
+        finally:
+            tts.config.TTS_ENGINE = old_engine
+        self.assertEqual(len(calls), 1)
+
+    def test_warm_cache_worker_is_tracked_and_can_stop(self):
+        import threading
+        import tts
+
+        old_engine = tts.config.TTS_ENGINE
+        entered, release = threading.Event(), threading.Event()
+
+        def synth(_phrase):
+            entered.set()
+            release.wait(2)
+
+        tts.config.TTS_ENGINE = "edge"
+        try:
+            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+                self.assertTrue(tts.start_warm_cache())
+                self.assertTrue(entered.wait(1))
+                self.assertFalse(tts.stop_warm_cache(timeout=0.01))
+                release.set()
+                self.assertTrue(tts.stop_warm_cache(timeout=1))
+        finally:
+            tts.config.TTS_ENGINE = old_engine
+
+
 class TestUsage(unittest.TestCase):
     def test_status_reports_installed_and_missing_local_models(self):
         models = [

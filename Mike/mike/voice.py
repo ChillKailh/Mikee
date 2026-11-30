@@ -45,6 +45,43 @@ _sd_lock = threading.Lock()
 
 _listen_cancel = threading.Event()  # кнопка «отмена» на плашке «СЛУШАЮ»: бросить запись, ничего не выполнять
 _voice_shutdown = threading.Event()  # закрытие Mike: остановить захват и не открывать микрофон повторно
+_SPEECH_LOCK = threading.RLock()
+_SPEECH_THREADS = set()
+
+
+def _start_speech_thread(target, args=(), name="Mike-speech"):
+    """Запустить worker синтеза/проигрывания и сохранить ссылку до его фактического выхода."""
+    with _SPEECH_LOCK:
+        if _voice_shutdown.is_set():
+            return None
+
+        def run():
+            try:
+                target(*args)
+            finally:
+                with _SPEECH_LOCK:
+                    _SPEECH_THREADS.discard(threading.current_thread())
+
+        thread = threading.Thread(target=run, name=name, daemon=True)
+        _SPEECH_THREADS.add(thread)
+        try:
+            thread.start()
+        except Exception:
+            _SPEECH_THREADS.discard(thread)
+            raise
+        return thread
+
+
+def _stream_texts(inbox, generation):
+    """Читать потоковые предложения с тайм-аутом, чтобы отмена не ждала feed()."""
+    while generation == _speak_gen and not _voice_shutdown.is_set():
+        try:
+            item = inbox.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if item is None:
+            return
+        yield item
 
 
 def clean_for_speech(text: str) -> str:
@@ -57,6 +94,8 @@ def clean_for_speech(text: str) -> str:
 def speak(text: str):
     """Озвучить текст. Новая реплика прерывает старую."""
     global _speak_gen
+    if _voice_shutdown.is_set():
+        return
     stop_speaking()
     text = clean_for_speech(text)
     if not text:
@@ -65,7 +104,8 @@ def speak(text: str):
     _spoken[:] = [text]
     _speaking.set()
     ui.status("speaking")
-    threading.Thread(target=_speak_worker, args=([text], _speak_gen), daemon=True).start()
+    if _start_speech_thread(_speak_worker, ([text], _speak_gen), "Mike-TTS-playback") is None:
+        _speaking.clear()
 
 
 _spoken = []   # что Mike говорит сейчас: его собственное «стой» из колонок не должно останавливать его самого
@@ -89,6 +129,8 @@ class SpeechStream:
 
     def feed(self, text: str):
         global _speak_gen
+        if _voice_shutdown.is_set():
+            return
         text = clean_for_speech(text)
         if not text:
             return
@@ -99,7 +141,10 @@ class SpeechStream:
             _spoken.clear()
             _speaking.set()
             ui.status("speaking")
-            threading.Thread(target=_speak_worker, args=(iter(self.q.get, None), self.gen), daemon=True).start()
+            if _start_speech_thread(_speak_worker, (_stream_texts(self.q, self.gen), self.gen),
+                                    "Mike-TTS-stream") is None:
+                self._speaking = False
+                return
         elif self.gen != _speak_gen:      # вас уже перебили или сказали «стоп» — дальше не говорим
             return
         self.q.put(text)
@@ -126,10 +171,14 @@ def _speak_worker(texts, gen: int):
             print("голос:", e)
         chunks.put(None)
 
-    threading.Thread(target=synth, daemon=True).start()
+    if _start_speech_thread(synth, name="Mike-TTS-synthesis") is None:
+        chunks.put(None)
     try:
-        while gen == _speak_gen:
-            ch = chunks.get()
+        while gen == _speak_gen and not _voice_shutdown.is_set():
+            try:
+                ch = chunks.get(timeout=0.1)
+            except queue.Empty:
+                continue
             if ch is None:
                 break
             audio, sr = ch
@@ -148,9 +197,10 @@ def _speak_worker(texts, gen: int):
         if gen == _speak_gen:
             _speaking.clear()
             state["quiet_until"] = time.time() + 0.6  # не принимать эхо собственного голоса
-            if state.pop("expect_followup", False) and config.FOLLOWUP_CONVERSATION and state.get("wake"):
+            if (not _voice_shutdown.is_set() and state.pop("expect_followup", False)
+                    and config.FOLLOWUP_CONVERSATION and state.get("wake")):
                 open_followup_window()
-            else:
+            elif not _voice_shutdown.is_set():
                 ui.status("idle")
 
 
@@ -165,7 +215,9 @@ def open_followup_window():
             state["followup_until"] = 0
             ui.status("idle")
 
-    threading.Timer(config.FOLLOWUP_CONVERSATION_SEC + 0.3, close).start()
+    timer = threading.Timer(config.FOLLOWUP_CONVERSATION_SEC + 0.3, close)
+    timer.daemon = True
+    timer.start()
 
 
 def stop_speaking():
@@ -176,6 +228,32 @@ def stop_speaking():
             sd.stop()
         _speaking.clear()
         state["quiet_until"] = time.time() + 0.5
+
+
+def stop_speech_workers(timeout=3.0) -> bool:
+    """Отменить реплику, разбудить playback-worker и дождаться синтеза."""
+    global _speak_gen
+    with _SPEECH_LOCK:
+        _speak_gen += 1
+        threads = list(_SPEECH_THREADS)
+    if _speaking.is_set():
+        with _sd_lock:
+            sd.stop()
+    _speaking.clear()
+    _spoken.clear()
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    current = threading.current_thread()
+    if current in threads:
+        return False
+    for thread in threads:
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    alive = [thread for thread in threads if thread.is_alive()]
+    with _SPEECH_LOCK:
+        _SPEECH_THREADS.intersection_update(alive)
+    if alive:
+        print("[голос] ещё синтезируются потоки: " + ", ".join(t.name for t in alive))
+        return False
+    return True
 
 
 # ---------- Запись и распознавание ----------
@@ -568,9 +646,11 @@ def resume_voice_services():
         mic.start()
 
 
-def stop_voice_services():
-    """Закрыть микрофон после остановки потоков, читающих его очередь."""
+def stop_voice_services(timeout=3.0):
+    """Дождаться синтеза/проигрывания и закрыть микрофон после остановки слушателей."""
     request_voice_shutdown()
+    if not stop_speech_workers(timeout=timeout):
+        return False
     try:
         mic.stop()
         return True

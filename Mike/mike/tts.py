@@ -7,6 +7,7 @@ import asyncio
 import io
 import os
 import re
+import threading
 import time
 
 import numpy as np
@@ -19,6 +20,9 @@ EDGE_SR = 24000
 _piper = None
 _piper_syn = None
 _cache = {}  # готовый звук частых коротких фраз («Секунду.», «Окно открыто.»)
+_WARM_LOCK = threading.RLock()
+_WARM_THREAD = None
+_WARM_STOP = None
 
 
 def _get_piper():
@@ -95,13 +99,59 @@ COMMON_PHRASES = ["Секунду.", "Майк на связи.", "Окно от
                   "Готово, вывел в окно.", "Хорошо, отменил.", "Снова слушаю.", "Хорошо, начинаем с чистого листа."]
 
 
-def warm_cache():
-    """Заранее синтезировать частые фразы (в фоне при запуске): они будут звучать мгновенно."""
+def warm_cache(stop_event=None):
+    """Заранее синтезировать частые фразы; можно остановить между сетевыми запросами."""
+    stop_event = stop_event if stop_event is not None else threading.Event()
     synth = {"edge": edge_synth, "fish": fish_synth}.get(config.TTS_ENGINE)
     if synth is None or (config.TTS_ENGINE == "fish" and not fish_key()):
         return
-    for p in COMMON_PHRASES:
-        synth(p)
+    for phrase in COMMON_PHRASES:
+        if stop_event.is_set():
+            break
+        synth(phrase)
+
+
+def _warm_worker(stop_event):
+    global _WARM_THREAD
+    try:
+        warm_cache(stop_event)
+    finally:
+        with _WARM_LOCK:
+            if _WARM_THREAD is threading.current_thread():
+                _WARM_THREAD = None
+
+
+def start_warm_cache() -> bool:
+    """Запустить не более одного потока прогрева TTS."""
+    global _WARM_THREAD, _WARM_STOP
+    with _WARM_LOCK:
+        if _WARM_THREAD is not None and _WARM_THREAD.is_alive():
+            return not (_WARM_STOP and _WARM_STOP.is_set())
+        stop_event = threading.Event()
+        thread = threading.Thread(target=_warm_worker, args=(stop_event,),
+                                  name="Mike-TTS-warm-cache", daemon=True)
+        _WARM_STOP, _WARM_THREAD = stop_event, thread
+        try:
+            thread.start()
+        except Exception:
+            _WARM_THREAD = None
+            _WARM_STOP = None
+            raise
+        return True
+
+
+def stop_warm_cache(timeout=1.0) -> bool:
+    """Попросить прогрев завершиться и дождаться его в пределах тайм-аута."""
+    with _WARM_LOCK:
+        stop_event, thread = _WARM_STOP, _WARM_THREAD
+        if stop_event is not None:
+            stop_event.set()
+    if thread is None:
+        return True
+    if thread is threading.current_thread():
+        return False
+    thread.join(timeout=max(0.0, float(timeout)))
+    return not thread.is_alive()
 
 
 # ---------- обработка «как у Джарвиса» ----------
