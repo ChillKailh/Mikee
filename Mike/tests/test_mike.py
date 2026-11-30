@@ -91,6 +91,18 @@ class TestAgentExtensions(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_agent_can_create_project_skill_after_approval(self):
+        path = agent_extensions.save_project_skill(
+            self.project, "review-checklist", "Review checklist", "Check important review points",
+            "Review the changes, run relevant tests, and report risks.", ["review", "check"]
+        )
+        self.assertTrue(os.path.isfile(path))
+        self.assertIn("Review the changes", agent_extensions.load_skill(self.project, "project:review-checklist"))
+        tools = local_code._tool_definitions(True, self.project)
+        self.assertIn("write_skill", {tool["function"]["name"] for tool in tools})
+        with self.assertRaises(ValueError):
+            agent_extensions.save_project_skill(self.project, "../escape", "Bad", "Bad", "bad body")
+
     def test_skill_is_loaded_only_for_its_trigger_and_listed_for_code_agent(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "local")}):
             skills_found = agent_extensions.list_skills(self.project)
