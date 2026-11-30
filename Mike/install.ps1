@@ -27,9 +27,25 @@ if (-not $ollama) {
     Write-Host "Ollama не найдена. Установите её с https://ollama.com/download/windows, затем запустите этот установщик снова." -ForegroundColor Yellow
     exit 1
 }
-ollama --version
+$ollamaVersion = ollama --version 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Ollama найдена, но не запускается. Проверьте установку и повторите." -ForegroundColor Red
+    exit 1
+}
+Write-Host $ollamaVersion
 $models = @("qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "qwen3.5:9b-q4_K_M")
-$installed = ollama list 2>$null
+$installed = ollama list 2>&1
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Ollama не отвечает. Запустите Ollama и повторите установку." -ForegroundColor Red
+    exit 1
+}
+$drive = (Get-Item -LiteralPath $root).PSDrive
+$freeGB = [math]::Floor((Get-PSDrive -Name $drive.Name).Free / 1GB)
+if ($freeGB -lt 12) {
+    Write-Host "На диске установки только $freeGB ГБ свободно. Для набора моделей Mike рекомендуется не менее 12 ГБ. Освободите место и повторите." -ForegroundColor Red
+    exit 1
+}
+Write-Host "Свободно на диске установки: $freeGB ГБ"
 foreach ($model in $models) {
     if ($installed -match [regex]::Escape($model)) {
         Write-Host "Модель уже установлена: $model" -ForegroundColor DarkGray
