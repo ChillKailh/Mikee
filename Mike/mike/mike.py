@@ -2858,6 +2858,7 @@ def _stop_background_services(timeout=5.0):
 
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
+    global _mutex
     print("перезапуск…")
     if not _stop_code_worker():
         ui.toast("Не удалось дождаться завершения задачи Code Agent. Перезапуск отменён.")
@@ -2865,8 +2866,8 @@ def restart_mike():
     if not _stop_background_services():
         ui.toast("Фоновые службы ещё работают. Перезапуск отменён; попробуйте позже.")
         return False
-    _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
+        _k32.CloseHandle(_mutex)
         if ui.visible:
             ui.save_geometry()
         try:
@@ -2880,7 +2881,22 @@ def restart_mike():
     args = [pythonw if os.path.exists(pythonw) else sys.executable, os.path.join(HERE, "mike.py")]
     if ui.visible:
         args.append("--show")
-    subprocess.Popen(args, cwd=HERE, creationflags=subprocess.DETACHED_PROCESS)
+
+    def release_mutex():
+        _k32.CloseHandle(_mutex)
+
+    def reacquire_mutex():
+        global _mutex
+        _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
+
+    try:
+        background_tasks.launch_replacement(
+            lambda: subprocess.Popen(args, cwd=HERE, creationflags=subprocess.DETACHED_PROCESS),
+            release_mutex, reacquire_mutex, _restore_background_services)
+    except Exception as exc:
+        print(f"[перезапуск] новая копия не запустилась, восстановил текущую: {type(exc).__name__}: {exc}")
+        ui.toast("Не удалось запустить новую копию Mike. Текущая работа восстановлена.")
+        return False
     quit_mike(silent=True, code_stopped=True, services_stopped=True)
 
 
