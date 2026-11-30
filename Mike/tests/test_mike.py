@@ -3013,6 +3013,9 @@ class TestAgentAndDiary(unittest.TestCase):
         with mock.patch.object(agent.desktop, "foreground",
                                return_value={"exe": r"C:\Program Files\browser.exe", "title": "Search"}):
             self.assertFalse(a.needs_confirm({"action": "type", "text": "прогноз погоды"}))
+        for action in ("click", "double_click", "right_click"):
+            with self.subTest(action=action):
+                self.assertTrue(a.needs_confirm({"action": action, "target": "Sign in"}))
 
     def test_agent_parse_rejects_malformed_or_oversized_actions(self):
         import agent
