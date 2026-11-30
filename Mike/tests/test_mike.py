@@ -3081,6 +3081,26 @@ class TestKnowledge(unittest.TestCase):
             "SELECT text FROM items WHERE source='files' AND ref='doc'").fetchall()
         self.assertEqual([r[0] for r in indexed], ["Old indexed content"])
 
+    def test_sync_database_failure_rolls_back_document_replacement(self):
+        first = [("doc", "hash-old", "Doc", 0, lambda: ["Old stable text"])]
+        self.assertEqual(self.kb.sync_source("files", first), 1)
+        original_put = self.kb._put_doc
+
+        def fail_after_write(*args):
+            original_put(*args)
+            raise RuntimeError("simulated transaction failure")
+
+        self.kb._put_doc = fail_after_write
+        changed = [("doc", "hash-new", "Doc", 1, lambda: ["Replacement text"])]
+        try:
+            self.assertEqual(self.kb.sync_source("files", changed), 0)
+        finally:
+            self.kb._put_doc = original_put
+        self.assertEqual(self.kb.db.execute(
+            "SELECT hash FROM docs WHERE source='files' AND ref='doc'").fetchone()[0], "hash-old")
+        self.assertEqual(self.kb.db.execute(
+            "SELECT text FROM items WHERE source='files' AND ref='doc'").fetchall()[0][0], "Old stable text")
+
     def test_files_and_context(self):
         folder = os.path.join(self.dir, "docs")
         os.makedirs(os.path.join(folder, "node_modules"))
