@@ -12,6 +12,46 @@ on:
       - ".github/workflows/mike-windows.yml"
 
 jobs:
+  static:
+    name: Python · syntax и Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить исходники
+        uses: actions/checkout@v4
+      - name: Подготовить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Установить Ruff
+        run: python -m pip install ruff
+      - name: Проверить синтаксис
+        working-directory: Mike
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+
+          roots = ("mike", "tests", "stt_test")
+          failures = []
+          for root in roots:
+              for base, dirs, files in os.walk(root):
+                  dirs[:] = [d for d in dirs if "__pycache__" not in d]
+                  for name in files:
+                      if name.endswith(".py"):
+                          path = os.path.join(base, name)
+                          try:
+                              with open(path, encoding="utf-8-sig") as f:
+                                  compile(f.read(), path, "exec")
+                          except (SyntaxError, UnicodeDecodeError) as exc:
+                              failures.append(f"{path}: {exc}")
+          if failures:
+              print("\\n".join(failures))
+              sys.exit(1)
+          print("Python syntax: OK")
+          PY
+      - name: Ruff · undefined names and unused imports
+        working-directory: Mike
+        run: python -m ruff check --isolated --select F --output-format concise mike tests
   windows:
     name: Windows · ruff и unittest
     runs-on: windows-latest
