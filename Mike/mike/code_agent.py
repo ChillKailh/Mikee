@@ -64,6 +64,16 @@ def project_rules(project: str) -> list:
 def describe_tool(name: str, inp: dict) -> tuple:
     """Понятное имя действия в карточке подтверждения локального инструмента/MCP."""
     raw = str(name or "Инструмент")
+    if raw == "LocalCommand":
+        argv = inp.get("command_argv")
+        command = json.dumps(argv, ensure_ascii=False, indent=2) if isinstance(argv, list) else "[аргументы недоступны]"
+        detail = (
+            "Команда (каждый элемент списка — отдельный аргумент; shell не используется):\n"
+            f"{command}\n\n"
+            f"Рабочая папка: {str(inp.get('working_dir') or '')}\n\n"
+            f"{str(inp.get('description') or '')}"
+        )
+        return "Запуск локальной команды", detail
     parts = raw.split("__")
     if len(parts) >= 3 and parts[0] == "mcp":
         service = parts[1].replace("claude_ai_", "").replace("_", " ").strip()
@@ -73,6 +83,14 @@ def describe_tool(name: str, inp: dict) -> tuple:
         title = raw.replace("_", " ")
     detail = json.dumps(inp or {}, ensure_ascii=False, indent=2)[:3000]
     return title, detail
+
+
+def approval_detail_for_telegram(name: str, detail: str):
+    """Не отправлять в Telegram карточку LocalCommand, если точные аргументы не помещаются целиком."""
+    text = str(detail or "")
+    if name == "LocalCommand":
+        return text if len(text) <= 3500 else None
+    return text[:1200]
 
 
 class CodeSession:
