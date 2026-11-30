@@ -2900,6 +2900,20 @@ class TestPrivacyAndFolders(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(old, "a.txt")))    # оригиналы на месте
         self.assertEqual(paths.migrate_old_docs(new, old, st), 0)      # второй раз не копирует
 
+    def test_copy_old_documents_creates_missing_destination(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            old = os.path.join(temp, "old")
+            new = os.path.join(temp, "new", "nested")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(old)
+            with open(os.path.join(old, "root.txt"), "w", encoding="utf-8") as f:
+                f.write("root data")
+            self.assertEqual(paths.migrate_old_docs(new, old, stamp), 1)
+            with open(os.path.join(new, "root.txt"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "root data")
+
     def test_copy_old_documents_skips_symlinks_and_junctions(self):
         import paths
 
