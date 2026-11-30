@@ -204,9 +204,9 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
             if os.path.exists(dst):
                 experts_index = os.path.normcase(os.path.normpath(
                     os.path.join("Эксперты", "experts.json")))
-                if (os.path.normcase(os.path.normpath(rel)) == experts_index
-                        and not _is_link_or_junction(dst)):
-                    copied += int(_merge_bundled_experts(src, dst))
+                safe_dst = _safe_destination(new, rel)
+                if (safe_dst and os.path.normcase(os.path.normpath(rel)) == experts_index):
+                    copied += int(_merge_bundled_experts(src, safe_dst))
                 continue
             dst = _safe_destination(new, rel)
             if dst:
