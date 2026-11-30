@@ -58,7 +58,15 @@ if ($gpu) {
 # 4. Ярлыки: рабочий стол и меню «Пуск»
 $pythonw = Join-Path (Split-Path (Get-Command python).Source) "pythonw.exe"
 $ws = New-Object -ComObject WScript.Shell
-foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'))) {
+$startPrograms = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'
+if (-not (Test-Path -LiteralPath $startPrograms)) {
+    New-Item -ItemType Directory -Path $startPrograms -Force | Out-Null
+}
+foreach ($dir in @([Environment]::GetFolderPath('Desktop'), $startPrograms)) {
+    if (-not (Test-Path -LiteralPath $dir)) {
+        Write-Host "Папка ярлыков недоступна: $dir" -ForegroundColor Yellow
+        continue
+    }
     $shortcut = $ws.CreateShortcut((Join-Path $dir 'Mike.lnk'))
     $shortcut.TargetPath = $pythonw
     $shortcut.Arguments = '"' + $app + '\mike.py" --show'
@@ -70,7 +78,9 @@ foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environ
 Write-Host "Ярлыки «Mike» созданы на рабочем столе и в меню «Пуск»."
 
 # 5. Автозапуск
-python -c "import sys; sys.path.insert(0, r'$app'); import settings; settings.save({'AUTOSTART': True})"
+$env:MIKE_INSTALL_APP = $app
+python -c "import os,sys; sys.path.insert(0, os.environ['MIKE_INSTALL_APP']); import settings; settings.save({'AUTOSTART': True})"
+Remove-Item Env:\MIKE_INSTALL_APP -ErrorAction SilentlyContinue
 Write-Host "Автозапуск включён (отключается в настройках Mike)."
 
 Write-Host ""
