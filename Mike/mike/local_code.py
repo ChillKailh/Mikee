@@ -466,7 +466,7 @@ def _execute(project, name, args, cancel=None):
     raise ProjectPathError("Такой инструмент не разрешён.")
 
 
-def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None, effort="auto"):
+def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None, effort="auto", model=None):
     """Локальный цикл инструментов проекта и отдельно подтверждённых команд."""
     emit = emit or (lambda event: None)
     ensure_project_brain(project)
@@ -509,8 +509,10 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     for turn in range(8):
         response = local_llm.chat(
             messages, tools=tools,
-            options={"temperature": 0.2, "top_p": 0.9, "num_ctx": getattr(config, "CODE_OLLAMA_CONTEXT", config.OLLAMA_CONTEXT),
-                     "num_predict": 1200 if effort in ("high", "xhigh", "max") else 800},
+            options={"temperature": 0.2, "top_p": 0.9,
+                     "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.CODE_OLLAMA_CONTEXT),
+                     "num_predict": 1600 if level == "deep" else 1000},
+            model=model, think=(level == "deep"),
             on_text=lambda piece: emit({"t": "text_delta", "text": piece}), cancel=cancel,
         )
         message = response.get("message") or {}
