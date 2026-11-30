@@ -427,6 +427,39 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertEqual(approvals[0]["_origin"], "code")
         self.assertFalse(os.path.exists(os.path.join(self.project, "result.txt")))
 
+    def test_denied_write_stops_following_tool_calls(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "write_file", "arguments": {"path": "first.txt", "content": "1"}}},
+                {"function": {"name": "write_file", "arguments": {"path": "second.txt", "content": "2"}}},
+            ]}},
+            {"message": {"role": "assistant", "content": "Прервал работу после отказа."}},
+        ]
+        approvals = []
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+            result = local_code.run("создай два файла", self.project, "default", [],
+                approve=lambda payload: approvals.append(payload) or {"allow": False})
+        self.assertEqual(len(approvals), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "first.txt")))
+        self.assertFalse(os.path.exists(os.path.join(self.project, "second.txt")))
+        self.assertIn("не получило подтверждение", result["text"])
+
+    def test_project_memory_requires_explicit_approval_even_accept_edits(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "remember_project", "arguments": {"fact": "важное"}}}] }},
+            {"message": {"role": "assistant", "content": "Запись памяти отклонена."}},
+        ]
+        approvals = []
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+            result = local_code.run("добавь факт в память", self.project, "acceptEdits", [],
+                approve=lambda payload: approvals.append(payload) or {"allow": False})
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]["tool_name"], "Edit")
+        self.assertFalse(any("важное" in line for line in
+            open(os.path.join(self.project, ".mike-ai", "MEMORY.md"), encoding="utf-8").readlines()))
+        self.assertIn("не получило подтверждение", result["text"])
+
     def test_accept_edits_writes_without_prompting(self):
         replies = [
             {"message": {"role": "assistant", "content": "", "tool_calls": [{
