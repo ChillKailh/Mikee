@@ -40,6 +40,10 @@ SENSITIVE_TEXT = re.compile(
     r"\s*(?:=|:|is|равен|это)\s*\S+|"
     r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
     r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)|"
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b|"
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b|"
+    r"\bsk-(?:live|test|proj-)[A-Za-z0-9_-]{10,}\b|\bAIza[0-9A-Za-z_-]{20,}\b|"
+    r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|"
     r"\beyJ[A-Za-z0-9_-]{20,}",
     re.I,
 )
@@ -179,7 +183,10 @@ def project_rules(project):
     if RULES_HEADER not in text:
         return []
     block = text.split(RULES_HEADER, 1)[1].split("\n## ", 1)[0]
-    return [line[2:].strip() for line in block.splitlines() if line.startswith("- ")]
+    return [
+        line[2:].strip() for line in block.splitlines()
+        if line.startswith("- ") and not SENSITIVE_TEXT.search(line)
+    ]
 
 
 def add_project_rule(project, rule):
