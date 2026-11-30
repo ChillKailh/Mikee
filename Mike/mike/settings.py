@@ -104,6 +104,12 @@ def _atomic_save(data):
 def _normalize_loaded(key, value):
     """Reject malformed persisted values instead of applying them to runtime config."""
     kind, options = SCHEMA[key][1], SCHEMA[key][2]
+    if kind == "mic":
+        allowed = ["auto"] + [name for _, name in audio_devices_list()]
+        for option in allowed:
+            if value == option or str(value) == str(option):
+                return option
+        raise ValueError("Недоступный микрофон")
     if kind == "bool":
         return _parse_bool(value)
     if kind == "choice":
