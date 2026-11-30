@@ -116,31 +116,60 @@ if ($gpu) {
 }
 
 # 4. Ярлыки: рабочий стол и меню «Пуск»
-$pythonw = Join-Path (Split-Path (Get-Command python).Source) "pythonw.exe"
-$ws = New-Object -ComObject WScript.Shell
+$pythonExe = (Get-Command python).Source
+$pythonw = Join-Path (Split-Path $pythonExe) "pythonw.exe"
+if (-not (Test-Path -LiteralPath $pythonw -PathType Leaf)) {
+    $pythonw = $pythonExe
+    Write-Host "pythonw.exe не найден; ярлыки будут открывать консоль Python." -ForegroundColor Yellow
+}
 $startPrograms = Join-Path ([Environment]::GetFolderPath('StartMenu')) 'Programs'
-if (-not (Test-Path -LiteralPath $startPrograms)) {
-    New-Item -ItemType Directory -Path $startPrograms -Force | Out-Null
-}
-foreach ($dir in @([Environment]::GetFolderPath('Desktop'), $startPrograms)) {
-    if (-not (Test-Path -LiteralPath $dir)) {
-        Write-Host "Папка ярлыков недоступна: $dir" -ForegroundColor Yellow
-        continue
+$shortcutDirs = @([Environment]::GetFolderPath('Desktop'))
+try {
+    if (-not (Test-Path -LiteralPath $startPrograms -PathType Container)) {
+        New-Item -ItemType Directory -Path $startPrograms -Force -ErrorAction Stop | Out-Null
     }
-    $shortcut = $ws.CreateShortcut((Join-Path $dir 'Mike.lnk'))
-    $shortcut.TargetPath = $pythonw
-    $shortcut.Arguments = '"' + $app + '\mike.py" --show'
-    $shortcut.WorkingDirectory = $app
-    $shortcut.IconLocation = "C:\Windows\System32\shell32.dll,138"
-    $shortcut.Description = "Голосовой ассистент Mike"
-    $shortcut.Save()
+    $shortcutDirs += $startPrograms
+} catch {
+    Write-Host ("Меню «Пуск» недоступно: " + $_.Exception.Message) -ForegroundColor Yellow
 }
-Write-Host "Ярлыки «Mike» созданы на рабочем столе и в меню «Пуск»."
+$createdShortcuts = 0
+try {
+    $ws = New-Object -ComObject WScript.Shell -ErrorAction Stop
+    foreach ($dir in $shortcutDirs) {
+        if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) {
+            Write-Host ("Папка ярлыков недоступна: " + $dir) -ForegroundColor Yellow
+            continue
+        }
+        try {
+            $shortcut = $ws.CreateShortcut((Join-Path $dir 'Mike.lnk'))
+            $shortcut.TargetPath = $pythonw
+            $shortcut.Arguments = '"' + $app + '\mike.py" --show'
+            $shortcut.WorkingDirectory = $app
+            $shortcut.IconLocation = "C:\Windows\System32\shell32.dll,138"
+            $shortcut.Description = "Голосовой ассистент Mike"
+            $shortcut.Save()
+            $createdShortcuts += 1
+        } catch {
+            Write-Host ("Не удалось создать ярлык в " + $dir + ": " + $_.Exception.Message) -ForegroundColor Yellow
+        }
+    }
+} catch {
+    Write-Host ("Создание ярлыков недоступно: " + $_.Exception.Message) -ForegroundColor Yellow
+}
+if ($createdShortcuts -eq 0) {
+    Write-Host ("Ярлыки не созданы. Mike установлен; команда запуска: python " + $app + "\mike.py") -ForegroundColor Yellow
+} else {
+    Write-Host ("Создано ярлыков: " + $createdShortcuts + ".")
+}
 
 # 5. Автозапуск
 $env:MIKE_INSTALL_APP = $app
 python -c "import os,sys; sys.path.insert(0, os.environ['MIKE_INSTALL_APP']); import settings; settings.save({'AUTOSTART': True})"
+$autostartExitCode = $LASTEXITCODE
 Remove-Item Env:\MIKE_INSTALL_APP -ErrorAction SilentlyContinue
+if ($autostartExitCode -ne 0) {
+    throw ("Не удалось включить автозапуск Mike (код Python: " + $autostartExitCode + "). Приложение установлено; автозапуск можно включить в настройках.")
+}
 Write-Host "Автозапуск включён (отключается в настройках Mike)."
 
 Write-Host ""
