@@ -205,6 +205,31 @@ class TestMCPConfig(unittest.TestCase):
         self.assertTrue(result.get("mcp_approval_denied"))
         self.assertIn("Остановил", result["message"]["content"])
 
+    def test_cancel_stops_before_mcp_tool_execution(self):
+        import asyncio
+        from local_llm import LocalCancelled
+
+        class Session:
+            calls = 0
+            async def call_tool(self, *args, **kwargs):
+                self.calls += 1
+                return None
+
+        hub = mcp_connectors._Hub([])
+        session = Session()
+        hub.tool_map["mcp_demo_read"] = ({"name": "demo"}, "read", session, True, "mcp")
+        reply = {"message": {"tool_calls": [
+            {"function": {"name": "mcp_demo_read", "arguments": {"x": 1}}}]}}
+        checks = [0]
+        def cancel():
+            checks[0] += 1
+            return checks[0] >= 2
+        with mock.patch("local_llm.chat", return_value=reply):
+            with self.assertRaises(LocalCancelled):
+                asyncio.run(hub.run([], options={}, on_text=None, cancel=cancel, timeout=None,
+                                   approve=None))
+        self.assertEqual(session.calls, 0)
+
     def test_mcp_invalid_arguments_do_not_execute_tool(self):
         import asyncio
 
