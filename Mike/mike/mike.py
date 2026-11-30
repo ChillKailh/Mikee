@@ -843,12 +843,6 @@ def app_match(name: str):
     return None
 
 
-def text_after_claude(text: str) -> str:
-    """Исходный текст запроса после слова «Claude/клод» — с заглавными буквами и пунктуацией."""
-    m = re.search(r"(?:claude|клоду|клода|клод)(?:\s+в\s+приложени[еи])?\s*[:,]?\s*(.+)$", text, re.I)
-    return m.group(1).strip() if m else ""
-
-
 def reminder_alert(text: str):
     """Сработал таймер или напоминание."""
     print(f"[напоминание] {text}")
