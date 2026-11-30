@@ -43,11 +43,16 @@ foreach ($model in $models) {
 # 3. Python-библиотеки
 Write-Host "Устанавливаю библиотеки Mike..."
 python -m pip install --upgrade pip | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Не удалось обновить pip." }
 python -m pip install -r (Join-Path $app "requirements.lock")
+if ($LASTEXITCODE -ne 0) { throw "Не удалось установить зависимости из requirements.lock." }
 $gpu = Get-Command nvidia-smi -ErrorAction SilentlyContinue
 if ($gpu) {
     Write-Host "Найдена NVIDIA — ставлю библиотеки CUDA для Whisper (необязательно, около 1 ГБ)..."
     python -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "CUDA-библиотеки не установлены; Mike продолжит работать на CPU." -ForegroundColor Yellow
+    }
 }
 
 # 4. Ярлыки: рабочий стол и меню «Пуск»
