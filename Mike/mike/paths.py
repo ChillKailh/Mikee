@@ -198,7 +198,7 @@ def seed_bundled_data(new: str = None, source: str = None, stamp: str = None) ->
         with open(stamp, encoding="utf-8") as f:
             if _same(f.readline().strip(), new):
                 return 0
-    except OSError:
+    except (OSError, UnicodeError):
         pass
 
     copied = 0
