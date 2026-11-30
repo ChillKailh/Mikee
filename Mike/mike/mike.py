@@ -2460,8 +2460,9 @@ def notify_usage(text: str):
     tg_notify("📊 " + text)
 
 
-def on_usage_update(limits):
-    ui.info(usage=" · ".join(f"{l['short']} {l['pct']}%" for l in limits))
+def on_usage_update(models):
+    ui.info(usage=" · ".join(item["short"] + ": " + item.get("status", "") for item in models))
+
 
 
 usage_monitor = usage.Monitor(find_claude, notify_usage, on_usage_update)
@@ -3926,7 +3927,7 @@ def ui_home() -> dict:
         "layout": {"order": order, "hidden": [w for w in layout.get("hidden", []) if w in HOME_WIDGETS]},
         "hello": {"greeting": features.greeting().replace(", сэр.", ""), "date": now.strftime("%d.%m.%Y"),
                   "weekday": builtin.WEEKDAYS[now.weekday()]},
-        "limit": [{"name": x["short"], "pct": x["pct"], "resets": x.get("resets", "")} for x in (usage_monitor.limits or [])],
+        "limit": [{"name": x["short"], "status": x.get("status", "")} for x in (usage_monitor.limits or [])],
         "reminders": [{"text": i["text"].replace("Напоминаю: ", ""),
                        "at": datetime.datetime.fromtimestamp(i["when"]).strftime("%H:%M"),
                        "today": i["when"] <= end_of_day} for i in scheduler.upcoming()[:6]],
