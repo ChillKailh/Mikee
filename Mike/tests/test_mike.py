@@ -3974,7 +3974,7 @@ class TestPlugins(unittest.TestCase):
             os.symlink(outside, target)
         except (OSError, NotImplementedError):
             self.skipTest("Создание символьных ссылок недоступно.")
-        plugins.reload()
+        # Keep the cached plugin entry to simulate a path replaced after reload.
         result = plugins.run("почисти_temp", "почисти temp")
         self.assertIn("не сработал", result)
         self.assertFalse(os.path.exists(marker))
