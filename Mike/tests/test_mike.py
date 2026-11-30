@@ -2867,6 +2867,36 @@ class TestPrivacyAndFolders(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(old, "a.txt")))    # оригиналы на месте
         self.assertEqual(paths.migrate_old_docs(new, old, st), 0)      # второй раз не копирует
 
+    def test_copy_old_documents_skips_symlinks_and_junctions(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            old = os.path.join(temp, "old")
+            new = os.path.join(temp, "new")
+            outside = os.path.join(temp, "outside")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(old)
+            os.makedirs(new)
+            os.makedirs(outside)
+            outside_file = os.path.join(outside, "private.txt")
+            with open(outside_file, "w", encoding="utf-8") as f:
+                f.write("private data")
+            link_file = os.path.join(old, "linked-file.txt")
+            link_dir = os.path.join(old, "linked-dir")
+            try:
+                os.symlink(outside_file, link_file)
+                os.symlink(outside, link_dir, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Создание символьных ссылок недоступно в системе")
+            junction_dir = os.path.join(old, "junction-dir")
+            os.makedirs(junction_dir)
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == junction_dir, create=True):
+                copied = paths.migrate_old_docs(new, old, stamp)
+            self.assertEqual(copied, 0)
+            self.assertFalse(os.path.exists(os.path.join(new, "linked-file.txt")))
+            self.assertFalse(os.path.exists(os.path.join(new, "linked-dir")))
+            self.assertFalse(os.path.exists(os.path.join(new, "junction-dir")))
+
     def test_seed_bundled_data_copies_files_and_merges_experts_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
