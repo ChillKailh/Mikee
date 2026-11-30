@@ -125,7 +125,7 @@ import sounds
 import telegram_bot
 from ui import UI, HISTORY_FILE  # noqa: F401 — UI: старые ссылки mike.UI
 
-from core import ui  # общее состояние Mike — в core.py
+from core import pending_is_fresh, set_pending, ui  # общее состояние и подтверждения Mike
 
 from voice import (BLOCK, SAMPLE_RATE, Mic, SpeechStream, _listen_cancel, _rejects, _rejects_since, _speak_worker, _speaking, _vad, _wake_whisper, barge_transcribe, capture_utterance, clean_for_speech, flush_rejects, is_speaking, is_stop_phrase, looks_like_loop, mic, mic_watchdog, note_reject, open_followup_window, request_voice_shutdown, resume_voice_services, set_wake, speak, split_wake, stop_speaking, stop_voice_services, tiny_transcribe, transcribe, voice_shutdown_requested, wake_dropped, own_words)  # noqa: E402,F401 — голос и распознавание: voice.py
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -544,16 +544,16 @@ def feature_command(t: str, text: str):
     m = re.match(r"^(?:выключи|выруби) (?:компьютер|пк)(?: через (.+))?$", t)
     if m:
         sec = builtin.parse_duration(builtin.words_to_numbers(m.group(1) or "")) or 60
-        state["pending"] = {"kind": "shutdown", "sec": sec}
+        set_pending({"kind": "shutdown", "sec": sec})
         return f"Выключить компьютер через {builtin.fmt_duration(sec)}? Скажите да или нет."
     if re.search(r"отмени (выключение|перезагрузку)", t):
         subprocess.Popen(["shutdown", "/a"], creationflags=subprocess.CREATE_NO_WINDOW)
         return "Выключение отменено."
     if re.fullmatch(r"(перезагрузи|перезапусти) (компьютер|пк)", t):
-        state["pending"] = {"kind": "reboot"}
+        set_pending({"kind": "reboot"})
         return "Перезагрузить компьютер? Скажите да или нет."
     if re.fullmatch(r"(спящий режим|усыпи компьютер|переведи компьютер в сон|режим сна)", t):
-        state["pending"] = {"kind": "sleep"}
+        set_pending({"kind": "sleep"})
         return "Перевести компьютер в сон? Скажите да или нет."
     # заметки
     m = re.match(r"^(?:запиши|сделай|добавь|создай) (?:заметку|в заметки)\s*(.*)$", t) or re.match(r"^заметка\s+(.+)$", t)
@@ -582,7 +582,7 @@ def feature_command(t: str, text: str):
         state["skip_ui"] = True
         return f"Помню {len(items)}: " + "; ".join(items[:3]) + ("…" if len(items) > 3 else ".")
     if re.fullmatch(r"забудь все обо мне|очисти память", t):
-        state["pending"] = {"kind": "forget_all"}
+        set_pending({"kind": "forget_all"})
         return "Стереть всё, что я о вас помню? Скажите да или нет."
     m = re.match(r"^забудь,?\s+(?:что|про)\s+(.+)$", t)
     if m:
@@ -834,7 +834,7 @@ def start_teach(desc: str) -> str:
     spec, err = compose_skill(desc)
     if err:
         return err
-    state["pending"] = {"kind": "save_skill", "spec": spec}
+    set_pending({"kind": "save_skill", "spec": spec})
     ui.add("mike", skills.describe(spec), "новый навык")
     ui.show()
     state["skip_ui"] = True
@@ -913,7 +913,7 @@ def ask_save_skill(spec: dict) -> str:
     old = skills.find_by_name(spec["name"])
     ui.add("mike", skills.describe(spec), "без ИИ", "новый навык")
     state["skip_ui"] = True
-    state["pending"] = {"kind": "save_skill", "spec": spec}
+    set_pending({"kind": "save_skill", "spec": spec})
     steps = "; ".join(macros.step_text(st) for st in spec["steps"])
     again = " Такой уже есть — заменю." if old and old["name"].lower() == spec["name"].lower() else ""
     return f"Навык «{spec['name']}»: {steps}.{again} Сохранить? Скажите да или нет."
@@ -1004,7 +1004,7 @@ def app_window_command(t: str):
         if not wins:
             return None
         names = sorted({desktop.app_name(w["exe"]) for w in wins})
-        state["pending"] = {"kind": "close_windows", "hwnds": [w["hwnd"] for w in wins], "names": names}
+        set_pending({"kind": "close_windows", "hwnds": [w["hwnd"] for w in wins], "names": names})
         return f"Закрыть {', '.join(names)} (окон: {len(wins)})? Скажите да или нет."
     return None
 
@@ -1019,7 +1019,7 @@ def system_extra_command(t: str):
                            capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
         return f"Яркость {level}%." if r.returncode == 0 else "Яркость меняется так только на ноутбуке со встроенным экраном."
     if re.fullmatch(r"(очисти|почисти|опустоши) корзину", t):
-        state["pending"] = {"kind": "empty_bin"}
+        set_pending({"kind": "empty_bin"})
         return "Очистить корзину? Файлы удалятся насовсем. Скажите да или нет."
     if re.fullmatch(r"(обнови|перезагрузи) плагины|какие (у тебя )?плагины|мои плагины|список плагинов", t):
         loaded, errors = plugins.reload()
@@ -1097,6 +1097,8 @@ def try_local_command(text: str):
     pend = state.pop("pending", None)
     state.setdefault("pending", None)
     if pend:
+        if not pending_is_fresh(pend):
+            return "Срок подтверждения истёк; операция не выполнялась. Попросите Mike повторить действие."
         if is_no(t):
             return "Хорошо, отменил."
         if pend["kind"] == "teach_desc":
@@ -1123,7 +1125,7 @@ def try_local_command(text: str):
     if m:
         desc = m.group(2).strip()
         if not desc:
-            state["pending"] = {"kind": "teach_desc"}
+            set_pending({"kind": "teach_desc"})
             return "Что мне нужно уметь? Опишите команду одной фразой."
         return start_teach(desc)
 
@@ -1140,7 +1142,7 @@ def try_local_command(text: str):
         s = skills.find_by_name(m.group(3))
         if not s:
             return "Не нашёл такой навык."
-        state["pending"] = {"kind": "delete", "name": s["name"]}
+        set_pending({"kind": "delete", "name": s["name"]})
         return f"Удалить навык «{s['name']}»? Скажите да или нет."
 
     # --- навыки голосом: «запиши навык …», «когда я говорю «…», …», клавиши, печать ---
@@ -1798,7 +1800,7 @@ def selfbuild_job(request: str, origin: str):
                      + (risk + " " if risk else "") + "Сейчас я жду ответа на другой вопрос, поэтому поставлю "
                      f"её по команде «установи возможность {res['name'].replace('_', ' ')}».")
         else:
-            state["pending"] = {"kind": "selfbuild", "res": res}
+            set_pending({"kind": "selfbuild", "res": res})
             short = (f"Написал возможность «{res['name']}», тесты в отдельном процессе прошли. Код в окне. "
                      + (risk + " " if risk else "") + "Установить? Да или нет.")
     elif res["test"].get("approval_denied"):
@@ -1955,7 +1957,7 @@ def expert_command(t: str, text: str):
         exp = experts.find(m.group(1))
         if not exp:
             return "Не нашёл такого эксперта."
-        state["pending"] = {"kind": "expert_delete", "id": exp["id"]}
+        set_pending({"kind": "expert_delete", "id": exp["id"]})
         return f"Удалить эксперта «{exp['topic']}» вместе со знаниями и отчётами? Скажите да или нет."
     return None
 
@@ -3815,7 +3817,7 @@ def tools_command(t: str, text: str):
         if not wins:
             return "Закрывать нечего — открытых окон нет."
         names = sorted({desktop.app_name(w["exe"]) for w in wins})
-        state["pending"] = {"kind": "close_all"}
+        set_pending({"kind": "close_all"})
         keep = ", ".join(desktop.app_name(k).capitalize() for k in config.CLOSE_ALL_KEEP)
         return (f"Закрыть окон: {len(wins)} — {', '.join(names[:8])}{'…' if len(names) > 8 else ''}? "
                 f"Mike{' и ' + keep if keep else ''} не трогаю. Скажите да или нет.")
@@ -3975,7 +3977,7 @@ def memory_cleanup() -> str:
     if not keep or len(keep) > len(items):
         return "Менять в памяти нечего."
     changes = [str(c) for c in data.get("changes", [])][:10]
-    state["pending"] = {"kind": "memory_cleanup", "items": keep, "before": len(items)}
+    set_pending({"kind": "memory_cleanup", "items": keep, "before": len(items)})
     ui.add("mike", f"**Предлагаю навести порядок в памяти:** было {len(items)}, станет {len(keep)}.\n\n"
                    + "\n".join(f"- {c}" for c in changes) + "\n\n**Останется:**\n" + "\n".join(f"- {k}" for k in keep),
            "без ИИ", "чистка памяти")
