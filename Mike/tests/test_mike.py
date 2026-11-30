@@ -835,6 +835,36 @@ class TestLearningStore(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.l.DATA_FILE + ".bak"))
 
 
+    def test_load_filters_corrupt_learning_records_and_sanitizes_metadata(self):
+        payload = {
+            "pending": [
+                {"id": "L-a1b2c3", "text": "  Сверяй факты.  ", "category": "unknown",
+                 "source": "s" * 100, "created": "not-a-date"},
+                {"id": "bad-id", "text": "record with bad ID"},
+                {"id": "L-a1b2c3", "text": "duplicate"},
+                {"id": "L-d4e5f6", "text": "x" * (self.l.MAX_LESSON_CHARS + 1)},
+                None, "not an object"
+            ],
+            "accepted": [
+                {"id": "L-112233", "text": "Не выдумывай проверку.", "category": "quality",
+                 "source": "user", "created": 1, "approved": 2},
+                {"id": "L-445566", "text": ["malformed text"]},
+            ]
+        }
+        with open(self.l.DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        pending = self.l.pending()
+        accepted = self.l.accepted()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["text"], "Сверяй факты.")
+        self.assertEqual(pending[0]["category"], "correction")
+        self.assertEqual(pending[0]["source"], "s" * 40)
+        self.assertEqual(pending[0]["created"], 0)
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["approved"], 2)
+        self.assertIn("Не выдумывай проверку.", self.l.context())
+
+
 class TestSettings(unittest.TestCase):
     def test_save_and_apply(self):
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
