@@ -2768,6 +2768,21 @@ class TestVoiceMicLifecycle(unittest.TestCase):
 
 
 class TestPCSafety(unittest.TestCase):
+    def test_path_guard_rejects_symlinked_parent_component(self):
+        import pc
+        with tempfile.TemporaryDirectory() as outside, tempfile.TemporaryDirectory() as parent:
+            target = os.path.join(outside, "report.txt")
+            with open(target, "w", encoding="utf-8") as f:
+                f.write("private")
+            link = os.path.join(parent, "redirect")
+            try:
+                os.symlink(outside, link, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"создание ссылок недоступно: {exc}")
+            nested = os.path.join(link, "report.txt")
+            self.assertTrue(pc._has_link_component(nested))
+            self.assertFalse(pc._has_link_component(target))
+
     def test_find_files_skips_symlink_files_and_directories(self):
         import pc
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
