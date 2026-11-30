@@ -516,7 +516,7 @@ def file_docs(paths: list, source: str = "files") -> list:
         if _is_link_or_junction(root_dir):
             continue
         if os.path.isfile(root_dir):
-            candidates = [root_dir] if _safe_kb_file(root_dir) else []
+            candidates = [root_dir] if root_dir.lower().endswith(FILE_TYPES) and _safe_kb_file(root_dir) else []
         else:
             candidates = []
             for root, dirs, files in os.walk(root_dir, followlinks=False):
