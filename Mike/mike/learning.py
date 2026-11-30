@@ -16,6 +16,11 @@ DATA_FILE = os.path.join(paths.local_dir(), "learning.json")
 MAX_PENDING = 30
 MAX_ACCEPTED = 50
 MAX_LESSON_CHARS = 600
+_SENSITIVE_LESSON = re.compile(
+    r"(?i)(?:password|парол\w*|token|токен|api[-_ ]?key|секрет|secret|cookie|authorization)\s*(?:=|:|is|это|равен)\s*\S+|"
+    r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
+    r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)"
+)
 _ALLOWED_CATEGORIES = {"correction", "preference", "workflow", "quality"}
 _LOCK = threading.RLock()
 
@@ -59,6 +64,8 @@ def propose(text, category="correction", source="user"):
         raise ValueError("Урок не может быть пустым.")
     if len(text) > MAX_LESSON_CHARS:
         raise ValueError(f"Урок слишком длинный (максимум {MAX_LESSON_CHARS} символов).")
+    if _SENSITIVE_LESSON.search(text):
+        raise ValueError("Урок похож на секрет или контактные данные. Удалите их перед сохранением.")
     category = category if category in _ALLOWED_CATEGORIES else "correction"
     with _LOCK:
         data = _load()
