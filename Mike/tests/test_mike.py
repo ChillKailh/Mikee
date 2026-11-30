@@ -1371,9 +1371,9 @@ class TestLocalCodeSafety(unittest.TestCase):
     def test_project_read_and_search_redact_inline_secrets(self):
         with open(os.path.join(self.project, "settings_example.py"), "w", encoding="utf-8") as f:
             f.write(
-                'NORMAL = "ok"\\nAWS_SECRET_ACCESS_KEY = "do-not-share"\\n'
-                'GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz123456"\\n'
-                'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\\n'
+                'NORMAL = "ok"\nAWS_SECRET_ACCESS_KEY = "do-not-share"\n'
+                'GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz123456"\n'
+                'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\n'
             )
         text = local_code.read_file(self.project, "settings_example.py")
         self.assertIn('NORMAL = "ok"', text)
@@ -1387,8 +1387,8 @@ class TestLocalCodeSafety(unittest.TestCase):
         path = os.path.join(self.project, ".mike-ai", "RULES.md")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
-            f.write("## Пожелания пользователя\\n- Используй pytest.\\n"
-                    "- AWS_SECRET_ACCESS_KEY: abc123\\n")
+            f.write("## Пожелания пользователя\n- Используй pytest.\n"
+                    "- AWS_SECRET_ACCESS_KEY: abc123\n")
         rules = local_code.project_rules(self.project)
         self.assertIn("Используй pytest.", rules)
         self.assertFalse(any("abc123" in rule for rule in rules))
