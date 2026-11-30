@@ -106,6 +106,9 @@ def reload() -> tuple:
     """Загрузить папку заново. Возвращает (загруженные, с ошибкой)."""
     global _plugins, _errors
     _plugins, _errors = {}, []
+    if _has_link_component(PLUGINS_DIR):
+        _errors.append("plugins_dir")
+        return [], list(_errors)
     os.makedirs(PLUGINS_DIR, exist_ok=True)
     for fn in sorted(os.listdir(PLUGINS_DIR)):
         path = os.path.join(PLUGINS_DIR, fn)
@@ -121,7 +124,6 @@ def reload() -> tuple:
             print(f"плагин {fn}: {type(e).__name__}: {e}")
             _errors.append(name)
     return list(_plugins), list(_errors)
-
 
 def all_plugins() -> dict:
     if _plugins is None:
