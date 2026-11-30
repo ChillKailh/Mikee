@@ -304,7 +304,7 @@ KB_RAG = True                 # к вопросу добавлять найде�
 KB_MIN_SCORE = 0.55          # замер: похожее по смыслу 0,5–0,95, случайное — до ~0,47
 FOLLOWUP_CONVERSATION = True  # после ответа Mike несколько секунд слушает уточнение без слова «Майк»
 FOLLOWUP_CONVERSATION_SEC = 6
-MORNING_BRIEFING = True       # первая встреча за день — сводка: время, погода, напоминания, лимит
+MORNING_BRIEFING = True       # первая встреча за день — сводка: время, погода, напоминания и Ollama
 VISION_MODEL = OLLAMA_VISION_MODEL  # совместимость: Vision полностью локальный
 
 CONVERSATION_IDLE_HOURS = 2  # после паузы история локального разговора начинается заново
