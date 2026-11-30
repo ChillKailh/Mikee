@@ -561,6 +561,9 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
         try:
             if approval_denied:
                 raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
+            if cancel and cancel():
+                approval_denied = True
+                raise ProjectPathError("Операция отменена пользователем.")
             if name == "run_command":
                 if not writable:
                     approval_denied = True
@@ -570,6 +573,9 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                     raise ProjectPathError("Нет окна Mike для подтверждения команды.")
                 approval_tool, approval_input = _approval_input(project, name, args)
                 decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
+                if cancel and cancel():
+                    approval_denied = True
+                    raise ProjectPathError("Операция отменена пользователем.")
                 if not decision.get("allow"):
                     approval_denied = True
                     raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
@@ -583,9 +589,15 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                         raise ProjectPathError("Нет подключённого окна для одобрения правки.")
                     tool_name, inp = _approval_input(project, name, args)
                     decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
+                    if cancel and cancel():
+                        approval_denied = True
+                        raise ProjectPathError("Операция отменена пользователем.")
                     if not decision.get("allow"):
                         approval_denied = True
                         raise ProjectPathError(decision.get("message") or "Пользователь отклонил правку.")
+            if cancel and cancel():
+                approval_denied = True
+                raise ProjectPathError("Операция отменена пользователем.")
             result = _execute(project, name, args, cancel=cancel)
             if name in ("write_file", "edit_file"):
                 edited.add(safe_project_path(project, args.get("path", "")))
