@@ -127,10 +127,16 @@ class Bot:
     # --- API ---
     def call(self, method: str, _timeout: float = 20, **params):
         """Метод Bot API. _timeout — ожидание HTTP (у getUpdates есть свой параметр timeout)."""
-        r = requests.post(API.format(token=self.token, method=method), json=params, timeout=_timeout)
-        data = r.json()
+        try:
+            r = requests.post(API.format(token=self.token, method=method), json=params, timeout=_timeout)
+            data = r.json()
+        except Exception as e:
+            # requests errors may include the Bot API URL with the secret token.
+            detail = str(e).replace(self.token, "[REDACTED]") if self.token else str(e)
+            raise RuntimeError(f"{method}: {type(e).__name__}: {detail}") from None
         if not data.get("ok"):
-            raise RuntimeError(f"{method}: {data.get('error_code')} {data.get('description', '')}")
+            description = str(data.get("description", "")).replace(self.token, "[REDACTED]") if self.token else str(data.get("description", ""))
+            raise RuntimeError(f"{method}: {data.get('error_code')} {description}")
         return data["result"]
 
     def send(self, text: str, buttons=None, chat_id=None) -> list:
