@@ -192,6 +192,48 @@ def close_window(hwnd):
     """Как крестик окна: программа сама спросит про несохранённое."""
     user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
 
+def close_windows_matching(snapshots: list) -> int:
+    """Закрыть только окна, чьи HWND, PID, путь EXE и заголовок всё ещё совпадают."""
+    if not isinstance(snapshots, list) or not snapshots:
+        return 0
+    current = {}
+    for window in windows():
+        try:
+            current[window["hwnd"]] = window
+        except (KeyError, TypeError):
+            continue
+    closed, seen = 0, set()
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            continue
+        hwnd = snapshot.get("hwnd")
+        pid = snapshot.get("pid")
+        exe = snapshot.get("exe")
+        title = snapshot.get("title")
+        if (isinstance(hwnd, bool) or not isinstance(hwnd, int) or hwnd <= 0
+                or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+                or not isinstance(exe, str) or not exe
+                or not isinstance(title, str) or not title or hwnd in seen):
+            continue
+        seen.add(hwnd)
+        live = current.get(hwnd)
+        if not live:
+            continue
+        try:
+            live_exe = live.get("exe")
+            same_exe = (
+                isinstance(live_exe, str) and
+                os.path.normcase(os.path.abspath(live_exe)) == os.path.normcase(os.path.abspath(exe))
+            )
+            if live.get("pid") != pid or live.get("title") != title or not same_exe:
+                continue
+            close_window(hwnd)
+            closed += 1
+        except (OSError, TypeError, ValueError):
+            continue
+    return closed
+
+
 
 def closable(keep=()) -> list:
     """Окна для «закрой все окна»: всё, кроме Mike и программ из keep (имена exe)."""
