@@ -1287,7 +1287,7 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         import threading
         import lecture
         import numpy as np
-        from types import SimpleNamespace
+        import types
 
         entered, release = threading.Event(), threading.Event()
 
@@ -1305,7 +1305,8 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             def recorder(self, **_kwargs):
                 return FakeRecorder()
 
-        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        fake_soundcard = types.ModuleType("soundcard")
+        fake_soundcard.default_microphone = lambda: FakeDevice()
         root = tempfile.mkdtemp()
         recorder = lecture.Recorder()
         with mock.patch.object(lecture, "DATA_DIR", root), \
@@ -1330,7 +1331,7 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         import threading
         import lecture
         import numpy as np
-        from types import SimpleNamespace
+        import types
 
         entered, release = threading.Event(), threading.Event()
 
@@ -1350,7 +1351,8 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             def recorder(self, **_kwargs):
                 return FakeRecorder()
 
-        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        fake_soundcard = types.ModuleType("soundcard")
+        fake_soundcard.default_microphone = lambda: FakeDevice()
         root = tempfile.mkdtemp()
         recorder = lecture.Recorder()
         real_mix = lecture.mix
@@ -1381,7 +1383,7 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         import threading
         import lecture
         import numpy as np
-        from types import SimpleNamespace
+        import types
 
         entered, release = threading.Event(), threading.Event()
 
@@ -1399,7 +1401,8 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
             def recorder(self, **_kwargs):
                 return FakeRecorder()
 
-        fake_soundcard = SimpleNamespace(default_microphone=lambda: FakeDevice())
+        fake_soundcard = types.ModuleType("soundcard")
+        fake_soundcard.default_microphone = lambda: FakeDevice()
         root = tempfile.mkdtemp()
         recorder = lecture.Recorder()
         with mock.patch.object(lecture, "DATA_DIR", root), \
