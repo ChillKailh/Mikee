@@ -69,12 +69,27 @@ def _gigaam():
     return run
 
 
+def _start_idle_watcher():
+    """Запустить контроль простоя; сбой фонового потока не отменяет загрузку модели."""
+    global _watching
+    if _watching:
+        return
+    try:
+        watcher = threading.Thread(target=_watch_idle, daemon=True, name="stt-idle-unload")
+        watcher.start()
+    except Exception as e:
+        print(f"не удалось запустить контроль простоя STT: {type(e).__name__}")
+    else:
+        _watching = True
+
+
 def load():
     """Загрузить выбранный движок один раз; конкурентные вызовы ждут ту же загрузку."""
-    global _engine, NAME, _last_used, _watching
+    global _engine, NAME, _last_used
     with _lock:
         if _engine is not None:
             _last_used = time.monotonic()
+            _start_idle_watcher()
             return
         choice = config.STT_ENGINE
         makers = {
@@ -91,9 +106,7 @@ def load():
                 _engine, NAME = engine, label
                 _last_used = time.monotonic()
                 print(f"Распознавание речи: {NAME}")
-                if not _watching:
-                    _watching = True
-                    threading.Thread(target=_watch_idle, daemon=True, name="stt-idle-unload").start()
+                _start_idle_watcher()
                 return
             except Exception as e:
                 print(f"распознавание «{label}» не запустилось: {type(e).__name__}: {str(e)[:150]}")
@@ -118,7 +131,14 @@ def warm():
             with _lock:
                 _warming = False
 
-    threading.Thread(target=work, daemon=True, name="stt-warm").start()
+    thread = threading.Thread(target=work, daemon=True, name="stt-warm")
+    try:
+        thread.start()
+    except Exception as e:
+        with _lock:
+            _warming = False
+        print(f"не удалось запустить предварительную загрузку STT: {type(e).__name__}")
+        return False
     return True
 
 

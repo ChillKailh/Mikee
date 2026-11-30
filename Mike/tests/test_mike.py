@@ -450,6 +450,40 @@ class TestResourceGates(unittest.TestCase):
             stt._active, stt._last_used = old_active, old_last
 
 
+    def test_stt_warm_start_failure_releases_warming_flag(self):
+        old_engine, old_warming = stt._engine, stt._warming
+        try:
+            stt._engine = None
+            stt._warming = False
+            with mock.patch.object(stt.threading, "Thread") as thread_class:
+                thread_class.return_value.start.side_effect = RuntimeError("thread start failed")
+                self.assertFalse(stt.warm())
+            self.assertFalse(stt._warming)
+        finally:
+            stt._engine, stt._warming = old_engine, old_warming
+
+    def test_stt_idle_watcher_start_failure_does_not_discard_engine(self):
+        old_engine, old_name = stt._engine, stt.NAME
+        old_watching, old_last = stt._watching, stt._last_used
+        engine = lambda *_args: "готово"
+        try:
+            stt._engine = None
+            stt._watching = False
+            with mock.patch.object(stt, "_gigaam", return_value=engine), \
+                    mock.patch.object(stt.config, "STT_ENGINE", "gigaam"), \
+                    mock.patch.object(stt.threading, "Thread") as thread_class:
+                thread_class.return_value.start.side_effect = [RuntimeError("thread start failed"), None]
+                stt.load()
+                self.assertIs(stt._engine, engine)
+                self.assertFalse(stt._watching)
+                stt.load()
+                self.assertTrue(stt._watching)
+            self.assertIs(stt._engine, engine)
+        finally:
+            stt._engine, stt.NAME = old_engine, old_name
+            stt._watching, stt._last_used = old_watching, old_last
+
+
 class TestLocalResearchSubagents(unittest.TestCase):
     def test_planner_assigns_known_roles_and_normalizes_unknown_roles(self):
         import local_research
