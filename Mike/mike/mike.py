@@ -2769,42 +2769,53 @@ def code_emit(evt: dict):
 
 def code_task(prompt: str, voice: bool = False):
     """Задача для локальный кодовый агент в текущем проекте (в фоне). По голосу — итог тоже голосом."""
-    if code.busy:
+    reservation = code.reserve_run()
+    if reservation is None:
+        if not code.project:
+            ui.show()
+            ui.code_event({"t": "error", "text": "Выберите папку проекта (кнопка «папка»)."})
+            return "Сначала выберите папку проекта в окне."
         ui.toast("Режим кода ещё занят прошлой задачей")
         return "Я ещё работаю над прошлой задачей, сэр."
-    if not code.project:
-        ui.show()
-        ui.code_event({"t": "error", "text": "Выберите папку проекта (кнопка «папка»)."})
-        return "Сначала выберите папку проекта в окне."
 
+    project = code.project
     origin = state.get("origin")   # «tg» — задачу прислали из Telegram: итог и разрешения — туда же
 
     def run():
-        code.origin = origin
-        ui.status("thinking")
-        result = code.run(prompt, mcp_config)
-        code.origin = None
-        if not is_speaking():
-            ui.status("idle")
-        summary = clean_for_speech(result.get("text", ""))
-        summary = re.split(r"(?<=[.!?])\s", summary)[0][:220] if summary else ""
-        n = len(result.get("edited", []))
-        if origin == "tg":
-            files = result.get("edited", [])
-            tg_send(("💻 Mike · Код — готово.\n\n" if result.get("ok") else "💻 Mike · Код — завершено с ошибкой.\n\n")
-                    + (result.get("text", "") or "Задача завершена.")[:3000]
-                    + (("\n\nИзменено: " + ", ".join(os.path.basename(f) for f in files[:10])) if files else ""))
-        elif voice or state.get("code_voice"):
-            speak(("Готово, сэр. " if result.get("ok") else "") + (summary or "Задача завершена.")
-                  + (f" Изменено файлов: {n}." if n else ""))
-        elif not ui.visible and tray_icon:
-            tray_icon.notify("Mike · Код: " + (summary or "задача завершена"))
+        try:
+            code.origin = origin
+            ui.status("thinking")
+            result = code.run(prompt, mcp_config, _reservation=reservation)
+            if not is_speaking():
+                ui.status("idle")
+            summary = clean_for_speech(result.get("text", ""))
+            summary = re.split(r"(?<=[.!?])\s", summary)[0][:220] if summary else ""
+            n = len(result.get("edited", []))
+            if origin == "tg":
+                files = result.get("edited", [])
+                tg_send(("💻 Mike · Код — готово.\n\n" if result.get("ok") else "💻 Mike · Код — завершено с ошибкой.\n\n")
+                        + (result.get("text", "") or "Задача завершена.")[:3000]
+                        + (("\n\nИзменено: " + ", ".join(os.path.basename(f) for f in files[:10])) if files else ""))
+            elif voice or state.get("code_voice"):
+                speak(("Готово, сэр. " if result.get("ok") else "") + (summary or "Задача завершена.")
+                      + (f" Изменено файлов: {n}." if n else ""))
+            elif not ui.visible and tray_icon:
+                tray_icon.notify("Mike · Код: " + (summary or "задача завершена"))
+        except Exception as exc:
+            print(f"[код] Ошибка фоновой задачи: {type(exc).__name__}: {exc}")
+        finally:
+            code.origin = None
+            code.release_reservation(reservation)
 
-    threading.Thread(target=run, daemon=True).start()
+    worker = threading.Thread(target=run, daemon=True)
+    try:
+        worker.start()
+    except Exception:
+        code.cancel_reservation(reservation)
+        raise
     if origin == "tg":
-        return f"Принял, работаю в проекте {os.path.basename(code.project)}. Итог пришлю сюда; разрешения — кнопками."
+        return f"Принял, работаю в проекте {os.path.basename(project)}. Итог пришлю сюда; разрешения — кнопками."
     return "Принял, работаю." if voice else ""
-
 
 def ui_code_info():
     return code.info()
@@ -2816,21 +2827,28 @@ def ui_code_action(kind: str, arg=None):
         code_task(str(arg), voice=False)
     elif kind == "stop":
         code.stop()
-        for aid in list(pending_approvals):
-            resolve_approval(aid, "deny")
+        for aid, item in list(pending_approvals.items()):
+            if item.get("origin") in ("code", "mcp"):
+                resolve_approval(aid, "deny")
     elif kind == "new_session":
-        code.new_session()
-        session_allow.clear()
-        ui.code_clear()
+        if code.new_session():
+            session_allow.clear()
+            ui.code_clear()
+        else:
+            ui.toast("Нельзя начать новую сессию, пока Mike выполняет задачу.")
     elif kind == "project" and arg:
         if code.set_project(str(arg)):
             session_allow.clear()
             ui.code_clear()
+        elif code.busy:
+            ui.toast("Нельзя сменить проект, пока Mike выполняет задачу.")
     elif kind == "pick_folder":
         path = ui.pick_folder()
         if path and code.set_project(path):
             session_allow.clear()
             ui.code_clear()
+        elif path and code.busy:
+            ui.toast("Нельзя сменить проект, пока Mike выполняет задачу.")
     elif kind == "mode" and arg in code_agent.MODES:
         code.mode = arg
     elif kind == "model" and arg in code_agent.MODEL_OPTIONS:
