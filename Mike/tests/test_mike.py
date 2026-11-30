@@ -90,6 +90,17 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertEqual(registry.active_names, ())
 
 
+    def test_exclusive_operation_supports_nested_lifecycle_calls(self):
+        lock = threading.RLock()
+        nested = []
+        started, result = background_tasks.run_exclusive(
+            lock,
+            lambda: background_tasks.run_exclusive(lock, lambda: nested.append("closed")),
+        )
+        self.assertTrue(started)
+        self.assertEqual(result, (True, None))
+        self.assertEqual(nested, ["closed"])
+
     def test_exclusive_operation_rejects_parallel_invocation_and_releases_lock(self):
         lock = threading.Lock()
         entered, release = threading.Event(), threading.Event()
