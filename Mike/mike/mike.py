@@ -320,8 +320,14 @@ def confirm_pending(pend: dict) -> str:
     if pend["kind"] == "forget_all":
         return features.forget_all()
     if pend["kind"] == "kill":
-        done = sum(pc.kill(pid) for pid in pend["pids"])
-        return f"Закрыл: {', '.join(pend['names'])}." if done else "Не получилось закрыть — возможно, нужны права администратора."
+        snapshots = pend.get("processes") or {}
+        done = sum(
+            pc.kill(pid, **snapshots.get(str(pid), {}))
+            for pid in pend["pids"]
+        )
+        return f"Закрыл: {', '.join(pend['names'])}." if done else (
+            "Не стал завершать процессы: их идентичность изменилась, они защищены или Windows запретила действие."
+        )
     if pend["kind"] == "selfbuild":
         return install_selfbuild(pend["res"])
     if pend["kind"] == "close_windows":
