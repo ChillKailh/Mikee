@@ -61,6 +61,19 @@ class TaskRegistry:
         return not alive
 
 
+def wait_or_restore(wait, restore):
+    """Дождаться остановки; при отказе или исключении восстановить службы."""
+    try:
+        stopped = wait()
+    except Exception:
+        restore()
+        raise
+    if stopped:
+        return True
+    restore()
+    return False
+
+
 def run_exclusive(lock, target):
     """Выполнить операцию только если её эксклюзивный замок свободен."""
     if not lock.acquire(blocking=False):
