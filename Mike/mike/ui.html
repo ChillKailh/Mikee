@@ -1022,7 +1022,7 @@ function renderTools(body) {
     async v => { await api().action('diary_add', v); toast('Записано'); loadCaps(); return true; }));
   // окна и команды по активному окну
   body.appendChild(group('Окна голосом'));
-  [['сверни все окна / верни окна', 'как Win+M'], ['закрой все окна', 'с подтверждением; Claude и Mike не трогает'],
+  [['сверни все окна / верни окна', 'как Win+M'], ['закрой все окна', 'с подтверждением; окно Mike не трогает'],
    ['сверни / разверни / закрой это окно', 'активное окно']].forEach(([s, w]) => body.appendChild(item('«' + s + '»', w)));
   body.appendChild(group('Команды по активному окну'));
   (caps.context || []).forEach(c => body.appendChild(item('«' + c.say + '»', (c.where === '.' ? 'в любой программе' : c.where.split('|').slice(0, 3).join(', ')) + ' → ' + c.keys)));
