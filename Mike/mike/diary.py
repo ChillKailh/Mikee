@@ -62,7 +62,7 @@ def _stamps() -> dict:
     try:
         with open(STAMPS_FILE, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
 
 
