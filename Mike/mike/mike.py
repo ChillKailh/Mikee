@@ -738,7 +738,7 @@ def recurring_command(t: str, text: str):
     ui.info(skills=len(skills.load_all()))
     when = "каждый день" if len(days) == 7 else ", ".join(skills.WEEKDAYS[d] for d in days)
     where = "в Телеграм и в окно" if tg.owner else "в окно (Телеграм ещё не привязан)"
-    cost = "" if reminder else " Каждый запуск тратит немного лимита Claude."
+    cost = "" if reminder else " Каждый запуск обрабатывается локальной моделью Ollama."
     return f"Готово: {when} в {at} — «{body}». Результат пришлю {where}.{cost}"
 
 
@@ -3426,7 +3426,7 @@ def tools_command(t: str, text: str):
         return f"Записей за неделю: {len(items)}. Последняя: {items[-1][1][:120]}"
     if re.fullmatch(r"(сделай )?(разбор|итоги|обзор) недели|подведи итоги недели|как прошла (моя )?неделя", t):
         return weekly_review()
-    if re.fullmatch(r"(наведи порядок|почисти|почисть|приберись|разбери) (в )?памят\w*", t):
+    if re.fullmatch(r"(наведи порядок|почисти|почисть|приберись|разбери|обнови|пересмотри|проверь) (в )?памят\w*", t):
         return memory_cleanup()
 
     # --- агент: «агент: открой сайт … и …» ---
