@@ -270,6 +270,28 @@ def _redact_sensitive_lines(text):
     return "\n".join(lines)
 
 
+def _editable_text_file(path):
+    """Прочитать существующий UTF-8-файл для записи, не раскрывая и не удаляя скрытые секреты."""
+    try:
+        if os.path.getsize(path) > MAX_FILE_CHARS * 4:
+            raise ProjectPathError("Существующий файл слишком большой для безопасного редактирования.")
+        with open(path, "rb") as file:
+            data = file.read(MAX_FILE_CHARS * 4 + 1)
+    except OSError as exc:
+        raise ProjectPathError("Не удалось безопасно прочитать существующий файл.") from exc
+    if len(data) > MAX_FILE_CHARS * 4 or b"\\0" in data:
+        raise ProjectPathError("Существующий файл двоичный или слишком большой для безопасного редактирования.")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ProjectPathError("Нельзя безопасно менять файл с неизвестной кодировкой; сохраните его в UTF-8 вручную.") from exc
+    if "[строка скрыта:" in _redact_sensitive_lines(text):
+        raise ProjectPathError(
+            "Файл содержит строки, похожие на секреты. Mike не будет перезаписывать его, чтобы не раскрыть и не удалить их."
+        )
+    return text
+
+
 def _text_file(path):
     try:
         if os.path.getsize(path) > MAX_FILE_CHARS * 4:
@@ -528,6 +550,7 @@ def _approval_input(project, name, args):
         }
     if name == "edit_file":
         path = safe_project_path(project, args.get("path", ""))
+        _editable_text_file(path)  # отказать до подтверждения, если исходник нельзя сохранить без потерь
         return "Edit", {"file_path": path, "old_string": args.get("old_text", ""),
                         "new_string": args.get("new_text", "")}
     if name == "write_skill":
@@ -535,7 +558,7 @@ def _approval_input(project, name, args):
         path = safe_project_path(project, os.path.join(".mike-ai", "skills", slug, "SKILL.md"), allow_missing=True)
         content = agent_extensions.render_project_skill(slug, args.get("name"), args.get("description"),
                                                         args.get("body"), args.get("triggers"))
-        old = _text_file(path) if os.path.exists(path) else ""
+        old = _editable_text_file(path) if os.path.exists(path) else ""
         return ("Edit" if old else "Write"), ({"file_path": path, "old_string": old, "new_string": content}
             if old else {"file_path": path, "content": content})
     if name == "remember_project":
@@ -551,7 +574,7 @@ def _approval_input(project, name, args):
         return "Edit", {"file_path": path, "old_string": old, "new_string": new}
     path = safe_project_path(project, args.get("path", ""), allow_missing=True)
     if name == "write_file" and os.path.exists(path):
-        old = _text_file(path) or ""
+        old = _editable_text_file(path)
         return "Edit", {"file_path": path, "old_string": old, "new_string": str(args.get("content", ""))}
     return "Write", {"file_path": path, "content": str(args.get("content", ""))}
 
@@ -564,6 +587,12 @@ def _execute(project, name, args, cancel=None):
     if name == "load_skill":
         return agent_extensions.load_skill(project, args.get("skill_id", ""))
     if name == "write_skill":
+        skill_path = safe_project_path(
+            project, os.path.join(BRAIN_DIR, "skills", str(args.get("slug") or ""), "SKILL.md"),
+            allow_missing=True,
+        )
+        if os.path.exists(skill_path):
+            _editable_text_file(skill_path)
         return agent_extensions.save_project_skill(project, args.get("slug"), args.get("name"),
             args.get("description"), args.get("body"), args.get("triggers"))
     if name == "list_files":
@@ -584,6 +613,8 @@ def _execute(project, name, args, cancel=None):
         if len(content) > MAX_WRITE_CHARS:
             raise ProjectPathError("Содержимое слишком большое для одной правки.")
         full = safe_project_path(project, args.get("path", ""), allow_missing=True)
+        if os.path.exists(full):
+            _editable_text_file(full)  # повторная проверка непосредственно перед заменой
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8", newline="") as f:
             f.write(content)
@@ -593,7 +624,7 @@ def _execute(project, name, args, cancel=None):
         if not old or len(new) > MAX_WRITE_CHARS:
             raise ProjectPathError("Для правки нужен исходный текст; размер должен быть не больше лимита.")
         full = safe_project_path(project, args.get("path", ""))
-        text = read_file(project, args.get("path", ""))
+        text = _editable_text_file(full)  # работать с исходным текстом, а не с редактируемым представлением с масками
         if text.count(old) != 1:
             raise ProjectPathError("Исходный фрагмент должен встретиться в файле ровно один раз.")
         with open(full, "w", encoding="utf-8", newline="") as f:
