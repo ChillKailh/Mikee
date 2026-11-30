@@ -2577,6 +2577,31 @@ class TestTelegramAndTasks(unittest.TestCase):
         self.assertEqual(len(tb.chunks("а" * 9000)), 3)
 
 
+class TestVoiceMicLifecycle(unittest.TestCase):
+    def test_microphone_start_is_blocked_when_wake_is_disabled(self):
+        import voice
+        mic = object.__new__(voice.Mic)
+        mic._stream_lock = threading.RLock()
+        mic.stream = None
+        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \\
+                mock.patch.dict(voice.state, {"wake": False}), \\
+                mock.patch.object(mic, "_open") as open_stream:
+            self.assertFalse(mic.start())
+            open_stream.assert_not_called()
+
+    def test_microphone_watchdog_does_not_reopen_when_wake_is_disabled(self):
+        import voice
+        mic = object.__new__(voice.Mic)
+        mic._stream_lock = threading.RLock()
+        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \\
+                mock.patch.dict(voice.state, {"wake": False}), \\
+                mock.patch.object(mic, "stop") as stop_stream, \\
+                mock.patch.object(mic, "start") as start_stream:
+            mic.check_alive()
+            stop_stream.assert_not_called()
+            start_stream.assert_not_called()
+
+
 class TestPCSafety(unittest.TestCase):
     def test_find_files_skips_symlink_files_and_directories(self):
         import pc
