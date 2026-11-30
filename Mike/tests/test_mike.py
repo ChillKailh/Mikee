@@ -1297,6 +1297,17 @@ class TestPrivacyAndFolders(unittest.TestCase):
 
 
 class TestExpertsUndo(unittest.TestCase):
+    def test_load_skips_corrupted_expert_records(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        with open(os.path.join(experts.ROOT, "experts.json"), "w", encoding="utf-8") as f:
+            json.dump([None, "broken", {"id": "missing"}, {"id": "ok", "slug": "ok",
+                "topic": "Valid", "keywords": "bad"}], f)
+        loaded = experts.load()
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["topic"], "Valid")
+        self.assertEqual(loaded[0]["keywords"], [])
+
     def test_create_normalizes_period_and_rejects_empty_topic(self):
         import experts
         experts.ROOT = tempfile.mkdtemp()
