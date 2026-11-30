@@ -164,6 +164,42 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
             )
         self.assertEqual(calls, ["release", "start", "reacquire", "restore"])
 
+    def test_replacement_does_not_restore_if_mutex_reacquire_fails(self):
+        calls = []
+
+        def fail_start():
+            calls.append("start")
+            raise OSError("spawn failed")
+
+        with self.assertRaisesRegex(RuntimeError, "повторно захватить mutex"):
+            background_tasks.launch_replacement(
+                fail_start,
+                lambda: calls.append("release"),
+                lambda: False,
+                lambda: calls.append("restore"),
+            )
+        self.assertEqual(calls, ["release", "start"])
+    
+    def test_replacement_does_not_restore_if_mutex_reacquire_raises(self):
+        calls = []
+
+        def fail_start():
+            calls.append("start")
+            raise OSError("spawn failed")
+
+        def fail_reacquire():
+            calls.append("reacquire")
+            raise OSError("mutex unavailable")
+
+        with self.assertRaisesRegex(OSError, "mutex unavailable"):
+            background_tasks.launch_replacement(
+                fail_start,
+                lambda: calls.append("release"),
+                fail_reacquire,
+                lambda: calls.append("restore"),
+            )
+        self.assertEqual(calls, ["release", "start", "reacquire"])
+
     def test_replacement_start_success_does_not_run_rollback(self):
         calls = []
         process = object()
