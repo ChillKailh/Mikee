@@ -64,6 +64,21 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertTrue(registry.wait(timeout=1))
         self.assertEqual(result, [False])
 
+    def test_cancel_signal_allows_registered_voice_worker_to_exit(self):
+        registry = background_tasks.TaskRegistry()
+        cancel = threading.Event()
+        started = threading.Event()
+
+        def dictation():
+            started.set()
+            cancel.wait(2)
+
+        self.assertTrue(registry.start(dictation, name="test-dictation"))
+        self.assertTrue(started.wait(1))
+        cancel.set()
+        self.assertTrue(registry.wait(timeout=1))
+        self.assertEqual(registry.active_names, ())
+
     def test_failed_thread_start_does_not_leave_stale_registration(self):
         registry = background_tasks.TaskRegistry()
         class BrokenThread:
