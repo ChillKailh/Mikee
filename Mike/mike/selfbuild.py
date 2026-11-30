@@ -77,27 +77,47 @@ SYSTEM = (
     "- не используй eval, exec, __import__, os.system, input().")
 
 _TEST_RUNNER = r'''
-import importlib.util, json, sys
+import contextlib, importlib.util, io, json, sys
+
+class LimitedBuffer(io.StringIO):
+    LIMIT = 16384
+    def write(self, value):
+        value = str(value)
+        remaining = max(0, self.LIMIT - self.tell())
+        if remaining:
+            super().write(value[:remaining])
+        return len(value)
+
 path = sys.argv[1]
 spec = importlib.util.spec_from_file_location("candidate", path)
 mod = importlib.util.module_from_spec(spec)
 out = {"ok": False, "tests": [], "error": ""}
+stdout_buffer, stderr_buffer = LimitedBuffer(), LimitedBuffer()
 try:
-    spec.loader.exec_module(mod)
-    trig, run, tests = getattr(mod, "TRIGGERS", None), getattr(mod, "run", None), getattr(mod, "TESTS", [])
-    if not isinstance(trig, (list, tuple)) or not trig or not callable(run):
-        raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
-    out["triggers"] = [str(t) for t in trig]
-    for phrase, want in list(tests)[:8]:
-        try:
-            r = run(str(phrase))
-            ok = isinstance(r, str) and (want is None or str(want).lower() in r.lower())
-            out["tests"].append({"phrase": phrase, "reply": str(r)[:200], "ok": ok})
-        except Exception as e:
-            out["tests"].append({"phrase": phrase, "reply": f"{type(e).__name__}: {e}", "ok": False})
-    out["ok"] = bool(out["tests"]) and all(t["ok"] for t in out["tests"])
+    with contextlib.redirect_stdout(stdout_buffer), contextlib.redirect_stderr(stderr_buffer):
+        spec.loader.exec_module(mod)
+        trig, run, tests = getattr(mod, "TRIGGERS", None), getattr(mod, "run", None), getattr(mod, "TESTS", [])
+        if (not isinstance(trig, (list, tuple)) or not trig or len(trig) > 50
+                or any(not isinstance(t, str) or not t.strip() for t in trig) or not callable(run)):
+            raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
+        if not isinstance(tests, (list, tuple)):
+            raise ValueError("TESTS должен быть списком пар (фраза, ожидаемый ответ)")
+        out["triggers"] = list(trig)
+        for pair in list(tests)[:8]:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                raise ValueError("каждый тест должен содержать фразу и ожидаемый ответ")
+            phrase, want = pair
+            if not isinstance(phrase, str) or not phrase.strip() or (want is not None and not isinstance(want, str)):
+                raise ValueError("неверный формат фразы или ожидаемого ответа")
+            try:
+                result = run(phrase)
+                ok = isinstance(result, str) and (want is None or want.lower() in result.lower())
+                out["tests"].append({"phrase": phrase[:100], "reply": str(result)[:200], "ok": ok})
+            except Exception as exc:
+                out["tests"].append({"phrase": phrase[:100], "reply": f"{type(exc).__name__}: {exc}"[:200], "ok": False})
+        out["ok"] = bool(out["tests"]) and all(item["ok"] for item in out["tests"])
 except Exception as e:
-    out["error"] = f"{type(e).__name__}: {e}"
+    out["error"] = f"{type(e).__name__}: {e}"[:300]
 print("@@RESULT@@" + json.dumps(out, ensure_ascii=False))
 '''
 
@@ -249,6 +269,8 @@ def _sandbox_environment(environ=None) -> dict:
 
 def sandbox_test(code: str) -> dict:
     """Запустить плагин и TESTS в отдельном процессе с временной папкой и таймаутом (без изоляции прав Windows)."""
+    if not isinstance(code, str) or len(code) > MAX_PLUGIN_CHARS:
+        return {"ok": False, "tests": [], "error": "код плагина пустой или превышает допустимый размер"}
     work = tempfile.mkdtemp(prefix="mike-plugin-")
     path = os.path.join(work, "candidate.py")
     with open(path, "w", encoding="utf-8") as f:
@@ -266,7 +288,20 @@ def sandbox_test(code: str) -> dict:
         line = next((x for x in (r.stdout or "").splitlines() if x.startswith("@@RESULT@@")), "")
         if not line:
             return {"ok": False, "tests": [], "error": ((r.stderr or r.stdout or "нет вывода").strip())[-300:]}
-        return json.loads(line[len("@@RESULT@@"):])
+        try:
+            result = json.loads(line[len("@@RESULT@@"):])
+        except (json.JSONDecodeError, TypeError):
+            return {"ok": False, "tests": [], "error": "worker вернул некорректный JSON"}
+        if (not isinstance(result, dict) or not isinstance(result.get("ok"), bool)
+                or not isinstance(result.get("tests"), list)
+                or any(not isinstance(item, dict) or not isinstance(item.get("ok"), bool)
+                       for item in result["tests"])):
+            return {"ok": False, "tests": [], "error": "worker вернул результат неверной структуры"}
+        if not isinstance(result.get("error", ""), str):
+            result["error"] = "worker сообщил некорректную ошибку"
+        if not isinstance(result.get("triggers", []), list):
+            result["triggers"] = []
+        return result
     except subprocess.TimeoutExpired:
         return {"ok": False, "tests": [], "error": f"плагин не уложился в {TEST_TIMEOUT} с (завис?)"}
     finally:
