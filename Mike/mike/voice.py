@@ -104,8 +104,17 @@ def speak(text: str):
     _spoken[:] = [text]
     _speaking.set()
     ui.status("speaking")
-    if _start_speech_thread(_speak_worker, ([text], _speak_gen), "Mike-TTS-playback") is None:
+    generation = _speak_gen
+    try:
+        worker = _start_speech_thread(_speak_worker, ([text], generation), "Mike-TTS-playback")
+    except Exception as exc:
+        print("не удалось запустить поток озвучки:", exc)
+        worker = None
+    if worker is None and generation == _speak_gen:
         _speaking.clear()
+        _spoken.clear()
+        if not _voice_shutdown.is_set():
+            ui.status("idle")
 
 
 _spoken = []   # что Mike говорит сейчас: его собственное «стой» из колонок не должно останавливать его самого
@@ -191,7 +200,12 @@ def _speak_worker(texts, gen: int):
             print("голос:", e)
         chunks.put(None)
 
-    if _start_speech_thread(synth, name="Mike-TTS-synthesis") is None:
+    try:
+        worker = _start_speech_thread(synth, name="Mike-TTS-synthesis")
+    except Exception as exc:
+        print("не удалось запустить поток синтеза:", exc)
+        worker = None
+    if worker is None:
         chunks.put(None)
     try:
         while gen == _speak_gen and not _voice_shutdown.is_set():
