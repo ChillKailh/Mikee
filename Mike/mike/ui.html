@@ -408,9 +408,10 @@ function setInfo(d) {
   if (d.wake !== undefined) $('fWake').textContent = d.wake ? 'вкл' : 'выкл';
   if (d.hotkey) $('fHotkey').textContent = d.hotkey;
   if (d.usage) $('fUsage').innerHTML = d.usage.split(' · ').map(part => {
-    const m = part.match(/^(.*?)\s+(\d+%)$/); if (!m) return '';
-    const name = m[1];
-    return '<div class="row">' + esc(name) + ' <b>' + m[2] + '</b></div>';
+    const m = part.match(/^(.*?)\s*:\s*(.*)$/); if (!m) return '';
+    const level = m[1].trim();
+    const name = ({ fast: 'Быстрая', default: 'Обычная', deep: 'Глубокая' })[level] || level;
+    return '<div class="row">' + esc(name) + ' <b>' + esc(m[2]) + '</b></div>';
   }).join('');
   if (d.mode) document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === d.mode));
   if (d.effort) $('aEffort').value = d.effort;
