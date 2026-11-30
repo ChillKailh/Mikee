@@ -2463,6 +2463,19 @@ class TestCodeAgentConcurrency(unittest.TestCase):
         self.assertIsNone(worker.ident)
         self.assertTrue(self.session.cancel_reservation(token))
 
+    def test_cancelled_run_does_not_send_initial_request(self):
+        import code_agent
+
+        token = self.session.reserve_run()
+        self.assertEqual(self.session.stop(), token)
+        with mock.patch.object(code_agent.local_code, "run") as execute:
+            result = self.session.run("отменённая задача", _reservation=token)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["text"], "Остановлено.")
+        execute.assert_not_called()
+        self.assertTrue(self.session.release_reservation(token))
+
     def test_info_uses_one_project_snapshot_during_project_change(self):
         import threading
         import code_agent
