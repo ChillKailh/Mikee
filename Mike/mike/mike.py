@@ -2597,9 +2597,9 @@ from core import busy  # noqa: E402
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
     print("перезапуск…")
+    _stop_code_worker()
     _k32.CloseHandle(_mutex)  # новая копия не должна считать, что Mike уже запущен
     if os.environ.get("MIKE_SUPERVISED"):   # перезапустит сторож — так он продолжит следить за новой копией
-        _stop_code_worker()
         if ui.visible:
             ui.save_geometry()
         try:
@@ -2614,13 +2614,14 @@ def restart_mike():
     if ui.visible:
         args.append("--show")
     subprocess.Popen(args, cwd=HERE, creationflags=subprocess.DETACHED_PROCESS)
-    quit_mike(silent=True)
+    quit_mike(silent=True, code_stopped=True)
 
 
-def quit_mike(silent: bool = False):
+def quit_mike(silent: bool = False, *, code_stopped: bool = False):
     if not silent:
         print("выход")
-    _stop_code_worker()
+    if not code_stopped:
+        _stop_code_worker()
     if ui.visible:
         ui.save_geometry()
     try:
