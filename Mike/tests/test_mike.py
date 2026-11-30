@@ -3342,6 +3342,35 @@ class TestKnowledge(unittest.TestCase):
     def tearDown(self):
         self.kb.close()
 
+    def test_file_index_skips_symlink_and_junction_entries(self):
+        folder = os.path.join(self.dir, "documents")
+        outside = os.path.join(self.dir, "outside")
+        os.makedirs(folder)
+        os.makedirs(outside)
+        regular = os.path.join(folder, "regular.txt")
+        outside_file = os.path.join(outside, "private.txt")
+        with open(regular, "w", encoding="utf-8") as f:
+            f.write("regular document")
+        with open(outside_file, "w", encoding="utf-8") as f:
+            f.write("private document")
+        symlink_file = os.path.join(folder, "linked.txt")
+        symlink_dir = os.path.join(folder, "linked-dir")
+        try:
+            os.symlink(outside_file, symlink_file)
+            os.symlink(outside, symlink_dir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символьных ссылок недоступно")
+        junction_dir = os.path.join(folder, "junction-dir")
+        os.makedirs(junction_dir)
+        with open(os.path.join(junction_dir, "hidden.txt"), "w", encoding="utf-8") as f:
+            f.write("junction contents")
+        with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == junction_dir, create=True):
+            docs = self.k.file_docs([folder])
+        paths = {item[0] for item in docs}
+        self.assertIn(os.path.normcase(os.path.abspath(regular)), paths)
+        self.assertNotIn(os.path.normcase(os.path.abspath(symlink_file)), paths)
+        self.assertFalse(any("linked-dir" in p or "junction-dir" in p for p in paths))
+
     def test_chunks(self):
         self.assertEqual(self.k.chunk_text("Коротко."), ["Коротко."])
         chunks = self.k.chunk_text("Первое предложение про погоду. " * 100)
