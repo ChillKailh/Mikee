@@ -1,7 +1,6 @@
 """Проверка доступности локального Ollama и установленных моделей Mike."""
 import json
 import threading
-import time
 import urllib.request
 
 import config
