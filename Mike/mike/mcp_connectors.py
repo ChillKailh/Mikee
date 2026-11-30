@@ -158,10 +158,10 @@ def validate_config(value):
             args = item.get("args", [])
             cwd = item.get("cwd", "")
             env = item.get("env", {})
-            if not command or len(command) > 500 or "\x00" in command or "${" in command:
+            if not command or len(command) > 500 or any(ord(ch) < 32 for ch in command) or "${" in command:
                 raise ValueError(f"{name}: укажите исполняемую команду без секретов.")
             if not isinstance(args, list) or len(args) > 50 or any(
-                    not isinstance(x, str) or len(x) > 2000 or "\\x00" in x for x in args):
+                    not isinstance(x, str) or len(x) > 2000 or "\x00" in x for x in args):
                 raise ValueError(f"{name}: args должен быть списком строк.")
             if any("${" in x for x in args):
                 raise ValueError(f"{name}: не передавайте секреты в args; используйте env.")
@@ -173,7 +173,7 @@ def validate_config(value):
             for key, val in env.items():
                 val = str(val)
                 if (not _ENV_NAME.fullmatch(str(key)) or len(val) > 2000 or
-                        any(ord(ch) < 32 and ch not in "\\t" for ch in val)):
+                        any(ord(ch) < 32 and ch not in "\t" for ch in val)):
                     raise ValueError(f"{name}: неверное имя или значение переменной окружения.")
                 if _SENSITIVE.search(str(key)) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: для переменной {key} укажите DPAPI-секрет через mcp_имя.")
