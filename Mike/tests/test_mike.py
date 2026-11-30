@@ -2958,6 +2958,36 @@ class TestPrivacyAndFolders(unittest.TestCase):
         self.assertEqual(paths.seed_bundled_data(destination, source, stamp), 0)
         self.assertFalse(os.path.exists(os.path.join(target_expert, "позже.md")))
 
+    def test_seed_bundled_data_skips_symlink_and_junction_entries(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            source = os.path.join(temp, "source")
+            destination = os.path.join(temp, "destination")
+            outside = os.path.join(temp, "outside")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(os.path.join(source, "Эксперты"))
+            os.makedirs(destination)
+            os.makedirs(outside)
+            outside_file = os.path.join(outside, "external.txt")
+            with open(outside_file, "w", encoding="utf-8") as f:
+                f.write("external")
+            linked_file = os.path.join(source, "linked.txt")
+            linked_dir = os.path.join(source, "linked-dir")
+            try:
+                os.symlink(outside_file, linked_file)
+                os.symlink(outside, linked_dir, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Создание символьных ссылок недоступно в системе")
+            junction_dir = os.path.join(source, "junction-dir")
+            os.makedirs(junction_dir)
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == junction_dir, create=True):
+                copied = paths.seed_bundled_data(destination, source, stamp)
+            self.assertEqual(copied, 0)
+            self.assertFalse(os.path.exists(os.path.join(destination, "linked.txt")))
+            self.assertFalse(os.path.exists(os.path.join(destination, "linked-dir")))
+            self.assertFalse(os.path.exists(os.path.join(destination, "junction-dir")))
+
     def test_seed_bundled_data_rejects_malformed_existing_expert_index_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
