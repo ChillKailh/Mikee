@@ -1251,7 +1251,7 @@ def set_assist_effort(level: str):
 # ---------- экономия токенов ----------
 
 
-MODEL_RANK = {"haiku": 0, "sonnet": 1, "opus": 2}
+MODEL_RANK = {"fast": 0, "default": 1, "deep": 2}
 
 
 def expert_embedder():
@@ -1273,7 +1273,7 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
     level, why = router.route(prompt, text_mode=text_mode, manual=state["level"],
                               last_level=state.get("last_level"))
     state["last_level"], state["last_reason"] = level, why
-    state["last_model"] = "Qwen3.5 4B · локально"
+    state["last_model"] = config.OLLAMA_MODELS[level]
     effort, effort_why = router.route_assist_effort(prompt, level, config.ASSIST_EFFORT)
     state["last_reason"] += f" · локальная модель · усилие: {code_agent.EFFORTS.get(effort, effort)} ({effort_why})"
     ui.status("thinking")
@@ -1318,9 +1318,11 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
     try:
         response = mcp_connectors.chat(
             messages, mcp_config=config.MCP_SERVERS, prompt=question, approve=approval_request,
-            options={"temperature": 0.7, "top_p": 0.9, "num_ctx": config.OLLAMA_CONTEXT,
+            options={"temperature": 0.7, "top_p": 0.9,
+                     "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.OLLAMA_CONTEXT),
                      "num_predict": predict},
             on_text=splitter.feed if stream else None, cancel=_cancel_flag.is_set,
+            model=config.OLLAMA_MODELS[level], think=(level == "deep"),
         )
     except LocalCancelled:
         return "Хорошо, прервал."
@@ -1345,143 +1347,8 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
 
 
 def ask_claude(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
-    """Вопрос к Claude в текущем разговоре. on_sentence(фраза) — для потоковой озвучки: вызывается для
-    каждого готового предложения, пока Claude пишет ответ (только без инструментов; config.STREAM_SPEECH)."""
-    if config.ASSISTANT_BACKEND == "ollama":
-        return ask_ollama(prompt, text_mode=text_mode, on_sentence=on_sentence)
-    state["last_streamed"] = False
-    exe = find_claude()
-    if not exe:
-        return "Claude Code не найден. Выберите локальную Qwen в настройках или запустите Claude вручную."
-    model = pick_model(prompt, text_mode=text_mode)
-    state["last_model"] = model
-    effort, effort_why = router.route_assist_effort(prompt, state.get("last_level", "default"), config.ASSIST_EFFORT)
-    state["last_reason"] += f" · усилие: {code_agent.EFFORTS.get(effort, effort)} ({effort_why})"
-    tools = "WebSearch,WebFetch" if needs_web(prompt) else ""
-    integ = needs_integration(prompt)
-    print(f"[модель: {model} — {state['last_reason']}{' · с веб-поиском' if tools else ''}"
-          f"{' · с вашими коннекторами' if integ else ''}]")
-    ui.status("thinking")
-    system = (config.TEXT_PROMPT if text_mode else config.SYSTEM_PROMPT) + features.memory_prompt()
-    if state.get("critic"):
-        system += config.CRITIC_PROMPT
-    question = prompt
-    if config.KB_ENABLED and config.KB_RAG:
-        # найденное в базе знаний — подсказкой к вопросу (только при заметном сходстве: обычно 0-400 токенов)
-        try:
-            ctx = kb.context_for(prompt, min_score=config.KB_MIN_SCORE)
-        except Exception as e:
-            print("база знаний:", e)
-            ctx = ""
-        if ctx:
-            prompt = f"{ctx}\n\nВопрос пользователя: {question}"
-            state["last_reason"] = state.get("last_reason", "") + " · + база знаний"
-            print(f"[база знаний: подсказка {len(ctx)} символов]")
-    if config.EXPERT_CONTEXT or state.get("force_expert"):
-        # вопрос по теме эксперта — его проверенные знания в подсказку. С моделью смысла (база знаний) — эксперт
-        # и 5–8 ближайших к вопросу пунктов; без неё — по ключевым словам и начало знаний (до 3500 символов)
-        exp, known, score, how = None, "", 0.0, ""
-        try:
-            exp = state.pop("force_expert", None)
-            emb = expert_embedder()
-            if exp is None and emb and config.EXPERT_CONTEXT:
-                exp, _s = experts.by_meaning(question, emb, config.EXPERT_MIN_SCORE)
-            if exp is None and config.EXPERT_CONTEXT:
-                exp = experts.for_question(question)
-            if exp and len(experts.read_points(exp)) >= 3:
-                pts = []
-                if emb:
-                    pts, score = experts.relevant_points(exp, question, emb, config.EXPERT_POINTS)
-                if pts:
-                    known, how = "\n".join(f"- {p}" for p in pts), f"{len(pts)} пунктов по смыслу"
-                else:
-                    known, how = experts.read_knowledge(exp)[:3500], "начало знаний"
-        except Exception as e:
-            print("эксперты:", type(e).__name__, e)
-            exp, known = None, ""
-        if known:
-            prompt = (f"Проверенные знания эксперта «{exp['topic']}» (с источниками и датами проверки; если вопрос "
-                      f"о свежем — учитывай, что знания могли устареть):\n{known}\n\n" + prompt)
-            state["last_reason"] = state.get("last_reason", "") + f" · + эксперт «{exp['topic']}» ({how})"
-            cheap = config.EXPERT_ANSWER_MODEL
-            if (cheap and score >= config.EXPERT_COVER_SCORE and not tools and not integ
-                    and MODEL_RANK.get(cheap, 9) < MODEL_RANK.get(model, 9)):
-                # знаний эксперта хватает — отвечает модель попроще: быстрее и дешевле
-                print(f"[эксперт покрывает вопрос (сходство {score:.2f}) — модель {cheap} вместо {model}]")
-                model = cheap
-                state["last_model"] = model
-                state["last_reason"] += f" · модель {cheap}: знаний эксперта хватает"
-    if integ:
-        # вопрос про ваши сервисы (календарь, почта, Vercel…): подключаем коннекторы claude.ai.
-        # ToolSearch обязателен — он подгружает описания их инструментов по требованию (иначе ~650 тыс. токенов).
-        all_tools = "ToolSearch" + ("," + tools if tools else "")
-        cmd = [exe, "-p", prompt, "--model", model, "--output-format", "json", "--system-prompt", system,
-               "--tools", all_tools, "--mcp-config", mcp_config_assist, "--disable-slash-commands",
-               "--permission-prompt-tool", "mcp__mike__approve", "--max-turns", "10"]
-        if tools:
-            cmd += ["--allowedTools", tools]
-    else:
-        cmd = [exe, "-p", prompt, "--model", model, "--output-format", "json", *lean_args(system, tools)]
-    cmd += ["--effort", effort]
-    if state["session_id"] and time.time() - state.get("last_ask", time.time()) > config.CONVERSATION_IDLE_HOURS * 3600:
-        state["session_id"] = None  # долгая пауза — новый разговор, старый контекст не тратит лимит
-    if state["session_id"]:
-        cmd += ["--resume", state["session_id"]]
-    # голосом и без инструментов — потоковый ответ: Mike начинает говорить с первого готового предложения.
-    # С веб-поиском и коннекторами — как раньше: там промежуточный текст («сейчас поищу…») не итоговый ответ.
-    stream = on_sentence is not None and config.STREAM_SPEECH and not tools and not integ
-    if stream:
-        i = cmd.index("--output-format")
-        cmd[i:i + 2] = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
-        splitter = SentenceSplitter(on_sentence)
-
-    def call(c):
-        if stream:
-            return run_claude_stream(c, config.CLAUDE_TIMEOUT, splitter.feed)
-        return run_claude(c, config.CLAUDE_TIMEOUT * (3 if integ else 1))
-    state["integration_active"] = integ
-    try:
-        r = call(cmd)
-        if r.returncode != 0 and "--resume" in cmd and lost_session(r):
-            # сохранённый разговор Claude Code не нашёл (удалён, другой ПК, сбой) — один раз заново, без него
-            print(f"[разговор {state['session_id']} не найден — начинаю новый]")
-            i = cmd.index("--resume")
-            cmd = cmd[:i] + cmd[i + 2:]
-            state["session_id"] = None
-            r = call(cmd)
-        if stream and r.returncode == 0:
-            splitter.flush()
-            state["last_streamed"] = True
-    except subprocess.TimeoutExpired:
-        return "Claude отвечает слишком долго."
-    except Cancelled:
-        return "Хорошо, прервал."
-    finally:
-        state["integration_active"] = False
-    if r.returncode != 0:
-        print("Ошибка claude:", (r.stderr or r.stdout)[:600])
-        msg = claude_error_text(r.stdout)
-        if msg.startswith("Лимит"):
-            local = builtin.calc(question)   # простое считаем сами, пока лимит не сброшен
-            if local:
-                return f"{local}. Посчитал сам: {msg[0].lower() + msg[1:]}"
-        return msg
-    if config.USAGE_ALERTS:
-        usage_monitor.check_soon()  # после запроса лимит мог перешагнуть очередные 10%
-    try:
-        data = json.loads(r.stdout)
-        state["session_id"] = data.get("session_id", state["session_id"])
-        state["last_ask"] = time.time()
-        ctx = context_tokens(data)
-        state["last_reason"] = f"{state.get('last_reason', '')} · контекст {ctx / 1000:.1f} тыс. токенов"
-        if ctx > config.CONVERSATION_MAX_CONTEXT:
-            # разговор разросся: каждый следующий вопрос тащил бы всю историю — начинаем новый
-            print(f"[контекст {ctx} токенов — следующий вопрос начнёт новый разговор]")
-            state["session_id"] = None
-        save_conversation()
-        return data.get("result", "").strip() or "Ответ пустой."
-    except json.JSONDecodeError:
-        return r.stdout.strip() or "Ответ пустой."
+    """Совместимый старый вызов: весь диалог обрабатывается локальными моделями Ollama."""
+    return ask_ollama(prompt, text_mode=text_mode, on_sentence=on_sentence)
 
 
 # ---------- Основной цикл ----------
