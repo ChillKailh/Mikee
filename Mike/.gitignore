@@ -65,7 +65,5 @@ mike/plugins/*
 !mike/plugins/монетка.py
 !mike/plugins/_пример_powershell.ps1
 
-# Claude Code: личные настройки (общие — .claude/settings.json, CLAUDE.md)
-.claude/settings.local.json
-CLAUDE.local.md
+# Память проектов локального кодового агента (вне репозитория)
 **/.mike-ai/MEMORY.md
