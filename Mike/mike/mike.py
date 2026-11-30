@@ -14,6 +14,8 @@ import threading
 import time
 import winsound
 
+import background_tasks
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Сторож (supervisor.py) перезапускает Mike после сбоя. Любой запуск — ярлык, автозагрузка, двойной щелчок —
@@ -1574,7 +1576,9 @@ def run_research(topic: str, origin: str = "assistant") -> str:
             tg_send(f"🔎 Исследование: {topic}\n\n{report}", force=origin == "tg")
         speak_when_free(f"Исследование «{topic}» готово, отчёт в окне Mike.")
 
-    threading.Thread(target=go, daemon=True).start()
+    if not _LONG_TASKS.start(go, name="research"):
+        _research.update(proc=None, topic=None, cancel=None)
+        return "Не удалось запустить исследование: фоновый исполнитель занят завершением задач."
     return (f"Запустил исследование «{topic}»: локальный планировщик разобьёт тему на части, "
             "помощники последовательно найдут и прочитают источники, затем соберут общий отчёт.")
 
@@ -1658,7 +1662,8 @@ def expert_seed_bg(exp: dict, origin: str):
     def go():
         with _expert_lock:
             expert_seed(exp, origin)
-    threading.Thread(target=go, daemon=True).start()
+    if not _LONG_TASKS.start(go, name="expert-seed"):
+        print("[эксперт] не удалось запустить фоновую задачу")
 
 
 def expert_check(exp: dict, origin: str = "assistant", auto: bool = False):
@@ -1802,7 +1807,9 @@ def selfbuild_command(t: str, text: str):
         request = text_after(text, r"(?:возможност\w*|умени\w*|функци\w*|команд\w*|плагин\w*)") or m.group(1)
         if not _selfbuild_busy.acquire(blocking=False):
             return "Я уже пишу одну возможность — дождитесь отчёта."
-        threading.Thread(target=selfbuild_job, args=(request, state.get("origin") or "assistant"), daemon=True).start()
+        if not _LONG_TASKS.start(selfbuild_job, args=(request, state.get("origin") or "assistant"), name="selfbuild"):
+            _selfbuild_busy.release()
+            return "Не удалось запустить создание возможности: Mike завершает фоновые задачи."
         return ("Готовлю новую возможность. Перед запуском её тестов покажу код и спрошу разрешение; "
                 "установку подтверждаете отдельно.")
     m = re.match(r"^(?:установи|поставь) (?:возможность|плагин) (.+)$", t)
@@ -1882,7 +1889,8 @@ def expert_command(t: str, text: str):
         if _expert_lock.locked():
             return "Эксперт уже работает — дождитесь отчёта."
         origin = state.get("origin") or "assistant"
-        threading.Thread(target=expert_check, args=(exp, origin), daemon=True).start()
+        if not _LONG_TASKS.start(expert_check, args=(exp, origin), name="expert-check"):
+            return "Не удалось запустить проверку эксперта: Mike завершает фоновые задачи."
         return f"Эксперт «{exp['topic']}» проверяет, что нового и что устарело. Отчёт пришлю через пару минут."
     # частота проверки
     m = re.match(r"^(?:эксперт\w* (?:по )?(.+?),? )?(?:проверяй|обновляй)(?: эксперт\w* (?:по )?(.+?))? "
@@ -1950,7 +1958,8 @@ def experts_due_check():
         finally:
             _experts_bg["on"] = False
     _experts_bg["on"] = True
-    threading.Thread(target=go, daemon=True).start()
+    if not _LONG_TASKS.start(go, name="experts-scheduled"):
+        _experts_bg["on"] = False
 
 
 _experts_bg = {"on": False}
@@ -2624,6 +2633,7 @@ _CORE_SERVICES_THREADS = []
 _APP_SERVICES_LOCK = threading.RLock()
 _APP_SERVICES_STOP = threading.Event()
 _APP_SERVICES_THREADS = []
+_LONG_TASKS = background_tasks.TaskRegistry()
 
 
 def _start_app_services():
@@ -2789,6 +2799,12 @@ def _stop_background_services(timeout=5.0):
         except Exception as exc:
             print(f"[запись] не удалось безопасно завершить запись: {type(exc).__name__}: {exc}")
             return False
+    research_cancel = _research.get("cancel")
+    if research_cancel is not None:
+        research_cancel.set()
+    if not _LONG_TASKS.wait(timeout=timeout):
+        print("[фоновые задачи] исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
+        return False
     if not lecture_job.wait(timeout=timeout):
         print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
         return False
