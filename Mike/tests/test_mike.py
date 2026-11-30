@@ -3313,6 +3313,18 @@ class TestSkillCommands(unittest.TestCase):
         # непонятный шаг останавливает навык
         self.assertIn("Не понял", skills.run(spec, speak=lambda t: None, command=lambda p: None))
 
+    def test_powershell_skill_stops_on_nonzero_exit(self):
+        spec = {"name": "script", "triggers": ["script"],
+                "steps": [{"type": "powershell", "script": "exit 1"},
+                          {"type": "say", "text": "should not run"}]}
+        spoken = []
+        failed = mock.Mock(return_value=mock.Mock(returncode=1))
+        with mock.patch.object(skills.subprocess, "run", failed):
+            result = skills.run(spec, speak=spoken.append)
+        self.assertIn("завершился с кодом 1", result)
+        self.assertEqual(spoken, [])
+        self.assertEqual(failed.call_count, 1)
+
     def test_recursion_stops(self):
         spec = {"name": "петля", "triggers": ["петля"], "steps": [{"type": "command", "text": "петля"}]}
         calls = []
