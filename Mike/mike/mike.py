@@ -2897,8 +2897,20 @@ def _stop_background_services(timeout=5.0):
     return True
 
 
+_RESTART_LOCK = threading.Lock()
+
+
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
+    started, result = background_tasks.run_exclusive(_RESTART_LOCK, _restart_mike_locked)
+    if not started:
+        print("[перезапуск] предыдущий перезапуск ещё выполняется.")
+        ui.toast("Перезапуск уже выполняется.")
+        return False
+    return result
+
+
+def _restart_mike_locked():
     global _mutex
     print("перезапуск…")
     if not _stop_code_worker():
