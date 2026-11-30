@@ -8,6 +8,7 @@ import difflib
 import json
 import os
 import re
+import tempfile
 import subprocess
 import time
 import webbrowser
@@ -34,49 +35,121 @@ def norm(s: str) -> str:
 
 
 # ---------- хранилище ----------
+def _is_link_or_junction(path):
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    return bool(isjunction and isjunction(path))
+
+
+def _has_link_component(path):
+    absolute = os.path.abspath(path)
+    drive, tail = os.path.splitdrive(absolute)
+    current = drive + os.sep
+    for part in tail.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return True
+    return False
+
+
+def _safe_skill_dir(create=False):
+    directory = os.path.abspath(SKILLS_DIR)
+    if _has_link_component(directory):
+        raise OSError("папка skills содержит ссылку или junction")
+    if create:
+        os.makedirs(directory, exist_ok=True)
+    return directory
+
+
 def _path(name: str) -> str:
-    slug = re.sub(r"[^\w\-]+", "_", name.strip().lower()) or "skill"
-    return os.path.join(SKILLS_DIR, slug + ".json")
+    slug = re.sub(r"[^\\w\\-]+", "_", str(name or "").strip().lower()) or "skill"
+    directory = _safe_skill_dir()
+    target = os.path.abspath(os.path.join(directory, slug + ".json"))
+    if os.path.commonpath([directory, target]) != directory:
+        raise ValueError("путь skill выходит за пределы папки")
+    if os.path.lexists(target) and _is_link_or_junction(target):
+        raise OSError("файл skill является ссылкой")
+    return target
 
 
 _cache = {"key": None, "skills": []}
 
 
 def _folder_key():
-    """Отпечаток папки навыков: имена, размеры и время изменения файлов (без чтения самих файлов)."""
-    with os.scandir(SKILLS_DIR) as it:
-        return (SKILLS_DIR, tuple(sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size)
-                                         for e in it if e.name.endswith(".json"))))
+    """Fingerprint regular skill files only; exclude symlinks/junctions."""
+    directory = _safe_skill_dir(create=True)
+    items = []
+    with os.scandir(directory) as it:
+        for entry in it:
+            if not entry.name.endswith(".json") or entry.is_symlink() or _is_link_or_junction(entry.path):
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                stat = entry.stat(follow_symlinks=False)
+                items.append((entry.name, stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                continue
+    return directory, tuple(sorted(items))
 
 
 def load_all() -> list:
-    """Все навыки. Файлы перечитываются, только когда в папке что-то изменилось (каждая фраза зовёт match)."""
-    os.makedirs(SKILLS_DIR, exist_ok=True)
-    key = _folder_key()
+    """Load validated skills, ignoring unsafe paths and malformed files."""
+    try:
+        key = _folder_key()
+    except OSError:
+        return []
     if key != _cache["key"]:
+        directory, items = key
         skills = []
-        for fn in sorted(n for n, _t, _s in key[1]):
+        for fn, _mtime, _size in items:
+            path = os.path.join(directory, fn)
             try:
-                with open(os.path.join(SKILLS_DIR, fn), encoding="utf-8") as f:
+                if _has_link_component(path) or os.path.getsize(path) > 100_000:
+                    continue
+                with open(path, encoding="utf-8") as f:
                     s = json.load(f)
                 ok, _ = validate(s)
                 if ok:
                     skills.append(s)
-            except (OSError, json.JSONDecodeError):
+            except (OSError, json.JSONDecodeError, ValueError):
                 pass
         _cache["key"], _cache["skills"] = key, skills
-    return copy.deepcopy(_cache["skills"])   # копия: вызывающий может менять навык, кэш не портится
+    return copy.deepcopy(_cache["skills"])
 
 
 def save(spec: dict):
-    os.makedirs(SKILLS_DIR, exist_ok=True)
-    with open(_path(spec["name"]), "w", encoding="utf-8") as f:
-        json.dump(spec, f, ensure_ascii=False, indent=2)
+    ok, reason = validate(spec)
+    if not ok:
+        raise ValueError(f"некорректный навык: {reason}")
+    directory = _safe_skill_dir(create=True)
+    target = _path(spec["name"])
+    tmp = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory,
+                                        prefix=".skill-", suffix=".tmp", delete=False) as f:
+            tmp = f.name
+            json.dump(spec, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if _is_link_or_junction(target):
+            raise OSError("файл skill стал ссылкой")
+        os.replace(tmp, target)
+        tmp = ""
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def delete(name: str) -> bool:
     p = _path(name)
-    if os.path.exists(p):
+    if os.path.isfile(p) and not _is_link_or_junction(p):
         os.remove(p)
         return True
     return False
