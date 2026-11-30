@@ -1481,6 +1481,24 @@ class TestExpertsUndo(unittest.TestCase):
         long_period = experts.create("Another topic", 999999)
         self.assertEqual(long_period["period_days"], 3650)
 
+    def test_seed_ignores_malformed_entries_and_caps_knowledge(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("Тест", 7)
+        data = {"profile": "p" * 2500, "keywords": "bad string",
+                "points": [None, "bad", {"text": "valid", "source": "s" * 1000, "date": "d" * 100}]}
+        count = experts.seed(exp, data)
+        self.assertEqual(count, 1)
+        loaded = experts.find("тест")
+        self.assertEqual(loaded["keywords"], [])
+        self.assertLessEqual(len(loaded["profile"]), 1800)
+        points = ["Факт " + str(i) for i in range(experts.MAX_POINTS + 5)]
+        experts.write_knowledge(exp, points + ["Факт 45", "- Факт 46"])
+        stored = experts.read_points(exp)
+        self.assertEqual(len(stored), experts.MAX_POINTS)
+        self.assertNotIn("Факт 45", stored)
+        self.assertNotIn("Факт 46", stored)
+
     def test_seed_writes_self_generated_profile(self):
         import experts
         experts.ROOT = tempfile.mkdtemp()
