@@ -1098,6 +1098,14 @@ class TestLocalCodeSafety(unittest.TestCase):
         with self.assertRaises(local_code.ProjectPathError):
             local_code.safe_project_path(project, "linked/new.txt", allow_missing=True)
 
+    def test_windows_junction_paths_are_rejected(self):
+        project = os.path.join(self.project, "project")
+        os.makedirs(os.path.join(project, "junctioned"))
+        junction = os.path.join(project, "junctioned")
+        with mock.patch.object(os.path, "isjunction", return_value=True, create=True):
+            with self.assertRaises(local_code.ProjectPathError):
+                local_code.safe_project_path(project, "junctioned/file.txt", allow_missing=True)
+
     def test_local_models_are_defaults(self):
         self.assertEqual(config.ASSISTANT_BACKEND, "ollama")
         self.assertEqual(config.CODE_MODEL, config.OLLAMA_MODELS["deep"])
