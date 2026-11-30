@@ -26,6 +26,15 @@ SKIP_DIRS = {".git", ".claude", ".codex", ".venv", "venv", "env", "node_modules"
 SECRET_FRAGMENTS = ("secret", "password", "credential", "api_key", "apikey", "access_token",
                     "refresh_token", "private_key", "telegram_token", "fish_api_key")
 SECRET_NAMES = {"token", "token.json", "credentials.json", "id_rsa", "id_ed25519", ".netrc"}
+SENSITIVE_TEXT = re.compile(
+    r"\\b(?:password|passwd|парол\\w*|token|access[_ -]?token|refresh[_ -]?token|"
+    r"api[_ -]?key|secret|authorization|credential)\\s*(?:=|:|is|равен|это)\\s*\\S+|"
+    r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b|"
+    r"(?<!\\d)(?:\\+?\\d[\\d(). -]{8,}\\d)(?!\\d)|"
+    r"\\beyJ[A-Za-z0-9_-]{20,}",
+    re.I,
+)
+
 PRIVATE_MIKE_FILES = {"settings.json", "history.json", "memory.json", "notes.md", "knowledge.md",
                       "telegram.json", "telegram_old_webhook.txt", "conversation.json", "mike.log",
                       "code_projects.json", "usage_state.json", "layouts.json", "reminders.json",
@@ -153,7 +162,7 @@ def project_rules(project):
 
 def add_project_rule(project, rule):
     rule = " ".join(str(rule or "").split()).strip(" .")
-    if not rule or len(rule) > 500:
+    if not rule or len(rule) > 500 or SENSITIVE_TEXT.search(rule):
         return False
     path = os.path.join(ensure_project_brain(project), "RULES.md")
     with open(path, encoding="utf-8") as f:
@@ -171,7 +180,7 @@ def add_project_rule(project, rule):
 
 def add_project_memory(project, fact):
     fact = " ".join(str(fact or "").split()).strip(" .")
-    if not fact or len(fact) > 500:
+    if not fact or len(fact) > 500 or SENSITIVE_TEXT.search(fact):
         return False
     path = os.path.join(ensure_project_brain(project), "MEMORY.md")
     item = f"- {fact[0].upper()}{fact[1:]}."

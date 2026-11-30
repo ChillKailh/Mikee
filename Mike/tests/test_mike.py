@@ -507,6 +507,18 @@ class TestLocalCodeSafety(unittest.TestCase):
         execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
         self.assertEqual(approved[0]["input"]["working_dir"], self.project)
 
+    def test_project_memory_and_rules_reject_sensitive_values(self):
+        for value in ("password: abc123", "api_key=xyz", "user@example.com",
+                      "+1 202 555 0145", "eyJabcdefghijkmnopqrstuvwxyz1234567890"):
+            with self.subTest(value=value):
+                self.assertFalse(local_code.add_project_memory(self.project, value))
+                self.assertFalse(local_code.add_project_rule(self.project, value))
+        self.assertTrue(local_code.add_project_memory(self.project, "Сохраняй краткие решения"))
+        self.assertTrue(local_code.add_project_rule(self.project, "Запускай проверки"))
+        context = local_code.project_context(self.project)
+        self.assertNotIn("abc123", context)
+        self.assertNotIn("user@example.com", context)
+
     def test_project_brain_persists_rules_and_private_memory(self):
         local_code.ensure_project_brain(self.project)
         self.assertTrue(local_code.add_project_rule(self.project, "используй unittest"))
