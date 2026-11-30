@@ -2806,6 +2806,10 @@ def _restore_background_services():
             print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
     _start_core_services()
     home.resume_refreshes()
+    try:
+        desktop.start_snippets(features.type_text)
+    except Exception as exc:
+        print(f"[быстрые вставки] восстановление не удалось: {type(exc).__name__}: {exc}")
     tts.start_warm_cache()
     resume_voice_services()
     _start_app_services()
@@ -2881,6 +2885,15 @@ def _stop_background_services(timeout=5.0):
             print(f"[{label}] ошибка остановки: {type(exc).__name__}: {exc}")
             stopped = False
     if not stopped:
+        _restore_background_services()
+        return False
+    try:
+        if not desktop.stop_snippets(timeout=timeout):
+            print("[быстрые вставки] клавиатурная операция ещё выполняется; закрытие отменено.")
+            _restore_background_services()
+            return False
+    except Exception as exc:
+        print(f"[быстрые вставки] не удалось остановить: {type(exc).__name__}: {exc}")
         _restore_background_services()
         return False
     return True
