@@ -3384,7 +3384,7 @@ class TestKnowledge(unittest.TestCase):
     def test_load_json_uses_default_for_invalid_encoding(self):
         path = os.path.join(self.dir, "invalid.json")
         with open(path, "wb") as f:
-            f.write(b"\\xff\\xfe\\xfa")
+            f.write(b"\xff\xfe\xfa")
         self.assertEqual(self.k._load_json(path, {"fallback": True}), {"fallback": True})
 
     def test_chunks(self):
