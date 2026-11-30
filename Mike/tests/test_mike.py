@@ -841,6 +841,7 @@ class TestLearningStore(unittest.TestCase):
                 {"id": "L-a1b2c3", "text": "  Сверяй факты.  ", "category": "unknown",
                  "source": "s" * 100, "created": "not-a-date"},
                 {"id": "bad-id", "text": "record with bad ID"},
+                {"id": "L-abcdef", "text": "Malformed category", "category": ["not", "hashable"]},
                 {"id": "L-a1b2c3", "text": "duplicate"},
                 {"id": "L-d4e5f6", "text": "x" * (self.l.MAX_LESSON_CHARS + 1)},
                 None, "not an object"
@@ -855,9 +856,10 @@ class TestLearningStore(unittest.TestCase):
             json.dump(payload, f)
         pending = self.l.pending()
         accepted = self.l.accepted()
-        self.assertEqual(len(pending), 1)
+        self.assertEqual(len(pending), 2)
         self.assertEqual(pending[0]["text"], "Сверяй факты.")
         self.assertEqual(pending[0]["category"], "correction")
+        self.assertEqual(pending[1]["category"], "correction")
         self.assertEqual(pending[0]["source"], "s" * 40)
         self.assertEqual(pending[0]["created"], 0)
         self.assertEqual(len(accepted), 1)
