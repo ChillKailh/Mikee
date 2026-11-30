@@ -2577,6 +2577,57 @@ class TestTelegramAndTasks(unittest.TestCase):
         self.assertEqual(len(tb.chunks("а" * 9000)), 3)
 
 
+class TestPCSafety(unittest.TestCase):
+    def test_find_files_skips_symlink_files_and_directories(self):
+        import pc
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            regular = os.path.join(root, "regular_report.txt")
+            linked_file = os.path.join(root, "linked_report.txt")
+            linked_dir = os.path.join(root, "linked_folder")
+            with open(regular, "w", encoding="utf-8") as f:
+                f.write("safe")
+            with open(os.path.join(outside, "hidden_report.txt"), "w", encoding="utf-8") as f:
+                f.write("outside")
+            try:
+                os.symlink(os.path.join(outside, "hidden_report.txt"), linked_file)
+                os.symlink(outside, linked_dir, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"создание ссылок недоступно: {exc}")
+            with mock.patch.object(pc, "search_roots", return_value=[root]):
+                found = pc.find_files("report")
+            self.assertEqual(found, [regular])
+
+    def test_kill_checks_process_identity_and_protects_system_processes(self):
+        import pc
+        class FakeProcess:
+            def __init__(self, name, exe, created):
+                self._name, self._exe, self._created = name, exe, created
+                self.killed = False
+            def name(self):
+                return self._name
+            def exe(self):
+                return self._exe
+            def create_time(self):
+                return self._created
+            def kill(self):
+                self.killed = True
+        exe = os.path.abspath(os.path.join(tempfile.gettempdir(), "ordinary-app.exe"))
+        current = FakeProcess("ordinary-app.exe", exe, 123.0)
+        psutil_stub = type("PsutilStub", (), {"Error": OSError, "Process": staticmethod(lambda _pid: current)})
+        with mock.patch.dict(sys.modules, {"psutil": psutil_stub}):
+            self.assertFalse(pc.kill(True))
+            self.assertFalse(pc.kill(123, expected_exe=exe + ".other"))
+            self.assertFalse(current.killed)
+            self.assertFalse(pc.kill(123, expected_exe=exe, expected_create_time=122.0))
+            self.assertFalse(current.killed)
+            self.assertTrue(pc.kill(123, expected_exe=exe, expected_create_time=123.0))
+            self.assertTrue(current.killed)
+            protected = FakeProcess("explorer.exe", exe, 123.0)
+            psutil_stub.Process = staticmethod(lambda _pid: protected)
+            self.assertFalse(pc.kill(123, expected_exe=exe, expected_create_time=123.0))
+            self.assertFalse(protected.killed)
+
+
 class TestAgentAndDiary(unittest.TestCase):
     def test_agent_reservation_preserves_stop_before_worker_starts(self):
         import agent
