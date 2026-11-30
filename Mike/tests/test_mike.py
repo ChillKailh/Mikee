@@ -49,6 +49,35 @@ class TestResourceGates(unittest.TestCase):
             stt._active, stt._last_used = old_active, old_last
 
 
+class TestLocalResearchSubagents(unittest.TestCase):
+    def test_planner_assigns_known_roles_and_normalizes_unknown_roles(self):
+        import local_research
+        response = {"message": {"content": json.dumps({"tasks": [
+            {"role": "researcher", "question": "найди официальные факты"},
+            {"role": "analyst", "question": "сравни варианты"},
+            {"role": "unexpected", "question": "проверь спорные тезисы"},
+        ]}, ensure_ascii=False)}}
+        with mock.patch.object(local_research.local_llm, "chat", return_value=response):
+            tasks = local_research._plan("тестовая тема", "", None, time.monotonic() + 60)
+        self.assertEqual([task["role"] for task in tasks], ["researcher", "analyst", "researcher"])
+        self.assertEqual(len(tasks), 3)
+        self.assertTrue(all(task["question"] for task in tasks))
+
+    def test_subagent_role_instructions_reach_mcp_prompt(self):
+        import local_research
+        captured = {}
+        def fake_chat(messages, **kwargs):
+            captured["messages"] = messages
+            return {"message": {"content": "Проверенная выжимка: пример. https://example.com"}}
+        with mock.patch.object(local_research.mcp_connectors, "chat", side_effect=fake_chat):
+            result = local_research._research_one(
+                "сравнить два решения", 1, 1, None, time.monotonic() + 60, None, role="analyst"
+            )
+        self.assertIn(local_research.AGENT_ROLES["analyst"], captured["messages"][1]["content"])
+        self.assertIn("сравнить два решения", captured["messages"][1]["content"])
+        self.assertIn("https://example.com", result)
+
+
 class TestAgentExtensions(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
