@@ -28,10 +28,24 @@ def _is_link_or_junction(path: str) -> bool:
     return bool(isjunction and isjunction(path))
 
 
+def _has_link_component(path: str) -> bool:
+    """Check existing path components for symlinks/junctions, including ancestors."""
+    absolute = os.path.abspath(path)
+    drive, tail = os.path.splitdrive(absolute)
+    current = drive + os.sep
+    for part in tail.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return True
+    return False
+
+
 def _safe_destination(root: str, relative: str):
     """Создать безопасный путь внутри папки данных, не проходя через link/junction."""
     root = os.path.abspath(root)
-    if _is_link_or_junction(root):
+    if _has_link_component(root):
         return None
     os.makedirs(root, exist_ok=True)
     parts = os.path.normpath(relative).split(os.sep)
@@ -83,7 +97,7 @@ def docs_mike() -> str:
 def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> int:
     """Один раз скопировать старую папку «Documents/Mike» в папку данных. Уже существующие файлы
     не перезаписываются, старая папка остаётся как есть. Возвращает число скопированных файлов."""
-    if _same(new, old) or not os.path.isdir(old) or _is_link_or_junction(old):
+    if _same(new, old) or not os.path.isdir(old) or _has_link_component(old):
         return 0
     stamp = stamp or os.path.join(local_dir(), "documents_copied.txt")
     try:
