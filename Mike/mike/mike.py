@@ -2897,15 +2897,15 @@ def _stop_background_services(timeout=5.0):
     return True
 
 
-_RESTART_LOCK = threading.Lock()
+_LIFECYCLE_LOCK = threading.RLock()
 
 
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
-    started, result = background_tasks.run_exclusive(_RESTART_LOCK, _restart_mike_locked)
+    started, result = background_tasks.run_exclusive(_LIFECYCLE_LOCK, _restart_mike_locked)
     if not started:
-        print("[перезапуск] предыдущий перезапуск ещё выполняется.")
-        ui.toast("Перезапуск уже выполняется.")
+        print("[перезапуск] закрытие или перезапуск уже выполняется.")
+        ui.toast("Закрытие или перезапуск уже выполняется.")
         return False
     return result
 
@@ -2954,6 +2954,18 @@ def _restart_mike_locked():
 
 
 def quit_mike(silent: bool = False, *, code_stopped: bool = False, services_stopped: bool = False):
+    started, result = background_tasks.run_exclusive(
+        _LIFECYCLE_LOCK,
+        lambda: _quit_mike_locked(silent, code_stopped=code_stopped, services_stopped=services_stopped),
+    )
+    if not started:
+        print("[выход] закрытие или перезапуск уже выполняется.")
+        ui.toast("Закрытие или перезапуск уже выполняется.")
+        return False
+    return result
+
+
+def _quit_mike_locked(silent: bool = False, *, code_stopped: bool = False, services_stopped: bool = False):
     if not silent:
         print("выход")
     if not code_stopped and not _stop_code_worker():
