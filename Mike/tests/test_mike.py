@@ -3209,6 +3209,12 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(destination, "linked-dir")))
             self.assertFalse(os.path.exists(os.path.join(destination, "junction-dir")))
 
+    def test_data_copy_refuses_linked_destination_ancestor(self):
+        with tempfile.TemporaryDirectory() as parent:
+            root = os.path.join(parent, "data")
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == parent, create=True):
+                self.assertIsNone(paths._safe_destination(root, "sub/file.txt"))
+
     def test_data_copy_refuses_destination_junction_paths(self):
         import paths
 
