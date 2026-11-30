@@ -30,9 +30,9 @@ class Tray:
             pystray.MenuItem("Открыть Mike", lambda: self.a["open"](), default=True),
             pystray.MenuItem("Слушать слово «Майк»", lambda: self.a["toggle_wake"](),
                              checked=lambda _: self.g["wake"]()),
-            pystray.MenuItem("Модель Claude", pystray.Menu(
-                mode_item("Авто", "auto"), mode_item("Быстрая (Haiku)", "fast"),
-                mode_item("Обычная (Sonnet)", "default"), mode_item("Умная (Opus)", "deep"))),
+            pystray.MenuItem("Модель Mike", pystray.Menu(
+                mode_item("Авто", "auto"), mode_item("Быстрая (Qwen 2B)", "fast"),
+                mode_item("Обычная (Qwen 4B)", "default"), mode_item("Глубокая (Qwen 9B)", "deep"))),
             pystray.MenuItem("Настройки", lambda: self.a["settings"]()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Перезапустить", lambda: self.a["restart"]()),
