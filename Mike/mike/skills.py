@@ -127,7 +127,9 @@ def validate(spec) -> tuple:
             from urllib.parse import urlsplit
             try:
                 parts = urlsplit(st["url"])
-                valid = parts.scheme in ("http", "https") and bool(parts.hostname) and not parts.username and not parts.password
+                _port = parts.port  # ValueError на неверном порте
+                valid = (parts.scheme in ("http", "https") and bool(parts.hostname) and
+                         not parts.username and not parts.password and not any(ch.isspace() for ch in st["url"]))
             except ValueError:
                 valid = False
             if not valid:
