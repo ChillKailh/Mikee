@@ -29,8 +29,14 @@ def log(text: str):
 
 def main():
     k32 = ctypes.windll.kernel32
-    k32.CreateMutexW(None, False, "Local\\MikeSupervisor")
-    if k32.GetLastError() == 183:      # сторож уже работает
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    mutex = k32.CreateMutexW(None, False, "Local\\MikeSupervisor")
+    error = k32.GetLastError()
+    if not mutex:
+        log(f"не удалось создать mutex сторожа (ошибка Windows {error}); второй сторож не запускаю")
+        return
+    if error == 183:      # сторож уже работает
+        k32.CloseHandle(mutex)
         return
     pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     exe = pythonw if os.path.exists(pythonw) else sys.executable
