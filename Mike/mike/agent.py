@@ -10,6 +10,7 @@
 Стоимость: снимок идёт прямо в запросе (без инструментов) — шаг ≈ 3–4 тыс. токенов, задача из 10 шагов ≈ 30–40 тыс.
 """
 import json
+import math
 import os
 import re
 import threading
@@ -107,20 +108,89 @@ class Agent:
 
     @staticmethod
     def parse(raw: str) -> dict:
-        m = re.search(r"\{.*\}", raw or "", re.S)
-        if not m:
+        """Разобрать и проверить ответ модели до передачи действий Windows API."""
+        if not isinstance(raw, str) or not raw or len(raw) > 24000:
+            raise ValueError("ответ пустой или слишком большой")
+        start = raw.find("{")
+        if start < 0:
             raise ValueError("ответ без JSON")
-        step = json.loads(m.group(0))
-        if step.get("action") not in ACTIONS:
-            raise ValueError(f"неизвестное действие {step.get('action')}")
+        try:
+            step, _ = json.JSONDecoder().raw_decode(raw[start:])
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise ValueError("некорректный JSON ответа") from exc
+        if not isinstance(step, dict):
+            raise ValueError("ожидался JSON-объект")
+        action = step.get("action")
+        if not isinstance(action, str) or action not in ACTIONS:
+            raise ValueError(f"неизвестное действие {action!r}")
+
+        limits = {"thought": 1000, "target": 300, "text": 4000, "keys": 40,
+                  "name": 300, "message": 1200}
+        for field, limit in limits.items():
+            if field not in step:
+                continue
+            value = step[field]
+            if not isinstance(value, str) or len(value) > limit:
+                raise ValueError(f"поле {field} должно быть текстом не длиннее {limit} символов")
+        if "risky" in step and not isinstance(step["risky"], bool):
+            raise ValueError("поле risky должно быть логическим")
+
+        def coordinate(field):
+            value = step.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"координата {field} должна быть конечным числом")
+            if value < 0 or value > 10000:
+                raise ValueError(f"координата {field} вне допустимого диапазона")
+
+        if action in ("click", "double_click", "right_click"):
+            coordinate("x")
+            coordinate("y")
+        elif action == "scroll":
+            if "x" in step:
+                coordinate("x")
+            if "y" in step:
+                coordinate("y")
+            amount = step.get("amount")
+            if isinstance(amount, bool) or not isinstance(amount, int) or abs(amount) > 100:
+                raise ValueError("amount прокрутки должен быть целым числом от -100 до 100")
+        elif action == "key":
+            keys = step.get("keys")
+            normalized = keys.lower().replace("win+", "windows+") if isinstance(keys, str) else ""
+            if not KEY_OK.fullmatch(normalized):
+                raise ValueError("недопустимое сочетание клавиш")
+        elif action == "type":
+            if not isinstance(step.get("text"), str):
+                raise ValueError("для type требуется текстовая строка")
+        elif action == "open":
+            if not any(isinstance(step.get(k), str) and step[k].strip() for k in ("name", "text", "target")):
+                raise ValueError("для open требуется название программы или сайта")
         return step
+
+    def _terminal_is_foreground(self) -> bool:
+        """Распознать уже открытый терминал, даже если его запустил не сам агент."""
+        try:
+            window = desktop.foreground() or {}
+            exe = os.path.basename(str(window.get("exe") or "")).casefold()
+            title = str(window.get("title") or "").casefold()
+        except Exception:
+            return False
+        terminal_exes = {
+            "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "wt.exe",
+            "conhost.exe", "openconsole.exe", "bash.exe", "wsl.exe", "mintty.exe",
+            "git-bash.exe", "nu.exe",
+        }
+        terminal_titles = (
+            "windows terminal", "powershell", "command prompt", "командная строка",
+            "терминал", "администратор: cmd", "administrator: cmd",
+        )
+        return exe in terminal_exes or any(term in title for term in terminal_titles)
 
     def needs_confirm(self, step: dict) -> bool:
         blob = " ".join(str(step.get(k, "")) for k in ("thought", "target", "text", "keys", "message", "name"))
-        if self.terminal_open and step.get("action") in ("type", "key"):
+        if step.get("action") in ("type", "key") and (self.terminal_open or self._terminal_is_foreground()):
             return True
         if step.get("action") == "click" and re.search(
-                r"\b(?:sign\s?in|log\s?in|login)\b|войти(?:\s+в\s+аккаунт)?|авториз\w*",
+                r"\\b(?:sign\\s?in|log\\s?in|login)\\b|войти(?:\\s+в\\s+аккаунт)?|авториз\\w*",
                 str(step.get("target", "")), re.I):
             return True
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or step.get("keys", "").lower() in ("alt+f4", "delete", "shift+delete")
@@ -130,6 +200,9 @@ class Agent:
             if not self.running:
                 self.cancel_event.clear()
                 self.running = True
+        if isinstance(max_steps, bool) or not isinstance(max_steps, int):
+            max_steps = 15
+        max_steps = max(1, min(30, max_steps))
         history, fails = [], 0
         try:
             desktop.dpi_aware_thread()
@@ -172,7 +245,7 @@ class Agent:
                         return "Остановился: вы не разрешили это действие."
                 if self.cancelled:
                     return "Остановлено по вашей команде."
-                result = self._do(step, scale)
+                result = self._do(step, scale, w, h)
                 history.append(f"{i}. {act} {step.get('name', '') or step.get('target', '') or step.get('keys', '') or ''} — {note}"
                                + (f" → {result}" if result else ""))
                 time.sleep({"wait": 2.5, "open": 2.0}.get(act, 0.8))
@@ -185,23 +258,32 @@ class Agent:
             self.terminal_open = False
             self.release()
 
-    def _do(self, step: dict, scale: float):
+    def _do(self, step: dict, scale: float, image_width=None, image_height=None):
         act = step["action"]
         if act == "open":
             if not self.open_app:
                 return "действие open недоступно"
             name = str(step.get("name") or step.get("text") or step.get("target") or "")
-            self.terminal_open = bool(re.search(r"\b(terminal|powershell|pwsh|cmd(?:\.exe)?|bash|shell|терминал|консоль)\b", name, re.I))
+            self.terminal_open = bool(re.search(r"\\b(terminal|powershell|pwsh|cmd(?:\\.exe)?|bash|shell|терминал|консоль)\\b", name, re.I))
             return self.open_app(name)
-        x, y = int(float(step.get("x", 0)) * scale), int(float(step.get("y", 0)) * scale)
+        if act in ("click", "double_click", "right_click", "scroll"):
+            default_x = image_width / 2 if image_width else 640
+            default_y = image_height / 2 if image_height else 400
+            raw_x, raw_y = step.get("x", default_x), step.get("y", default_y)
+            if (isinstance(raw_x, bool) or not isinstance(raw_x, (int, float)) or not math.isfinite(raw_x)
+                    or isinstance(raw_y, bool) or not isinstance(raw_y, (int, float)) or not math.isfinite(raw_y)):
+                raise ValueError("некорректные координаты")
+            if raw_x < 0 or raw_y < 0 or (image_width is not None and raw_x >= image_width) or (
+                    image_height is not None and raw_y >= image_height):
+                raise ValueError("координаты за пределами снимка экрана")
+            x, y = int(raw_x * scale), int(raw_y * scale)
         if act in ("click", "double_click", "right_click"):
             desktop.click(x, y, "right" if act == "right_click" else "left", double=act == "double_click")
         elif act == "type":
-            self.type_text(str(step.get("text", "")))
+            self.type_text(step["text"])
         elif act == "key":
             import keyboard
-            keys = str(step.get("keys", "")).lower().replace("win+", "windows+")
-            if KEY_OK.match(keys):
-                keyboard.send(keys)
+            keys = step["keys"].lower().replace("win+", "windows+")
+            keyboard.send(keys)
         elif act == "scroll":
-            desktop.scroll(x or 640, y or 400, int(step.get("amount", -5)))
+            desktop.scroll(x, y, step["amount"])
