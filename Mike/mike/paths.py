@@ -62,7 +62,7 @@ def docs_mike() -> str:
 def migrate_old_docs(new: str, old: str = OLD_DOCS_MIKE, stamp: str = None) -> int:
     """Один раз скопировать старую папку «Documents/Mike» в папку данных. Уже существующие файлы
     не перезаписываются, старая папка остаётся как есть. Возвращает число скопированных файлов."""
-    if _same(new, old) or not os.path.isdir(old):
+    if _same(new, old) or not os.path.isdir(old) or _is_link_or_junction(old):
         return 0
     stamp = stamp or os.path.join(local_dir(), "documents_copied.txt")
     try:
