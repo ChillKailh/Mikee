@@ -555,10 +555,11 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     level = next((key for key, value in config.OLLAMA_MODELS.items() if value == model), "deep")
     edited, answer = set(), ""
     approval_denied = False
+    operation_cancelled = False
     start = time.monotonic()
 
     def handle_local_tool(name, args):
-        nonlocal approval_denied
+        nonlocal approval_denied, operation_cancelled
         tid = "local-" + str(time.monotonic_ns())
         title = _tool_title(name, args)
         detail = json.dumps(args, ensure_ascii=False, indent=2)[:3000]
@@ -569,6 +570,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                 raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
             if cancel and cancel():
                 approval_denied = True
+                operation_cancelled = True
                 raise ProjectPathError("Операция отменена пользователем.")
             if name == "run_command":
                 if not writable:
@@ -581,6 +583,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                 decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
                 if cancel and cancel():
                     approval_denied = True
+                    operation_cancelled = True
                     raise ProjectPathError("Операция отменена пользователем.")
                 if not decision.get("allow"):
                     approval_denied = True
@@ -597,6 +600,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                     decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
                     if cancel and cancel():
                         approval_denied = True
+                        operation_cancelled = True
                         raise ProjectPathError("Операция отменена пользователем.")
                     if not decision.get("allow"):
                         approval_denied = True
@@ -625,7 +629,9 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     )
     mcp_denied = bool(response.get("mcp_approval_denied")) if isinstance(response, dict) else False
     if approval_denied or mcp_denied:
-        answer = "Остановился: действие не получило подтверждение и не выполнялось."
+        answer = ("Операция отменена пользователем; действие не выполнялось."
+                  if operation_cancelled else
+                  "Остановился: действие не получило подтверждение и не выполнялось.")
     else:
         answer = str((response.get("message") or {}).get("content") or "").strip()
     if not answer:
