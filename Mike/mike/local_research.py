@@ -23,7 +23,13 @@ def _parse_json(text):
     match = re.search(r"\{[\s\S]*\}", str(text or ""))
     if not match:
         raise ValueError("Локальная модель не вернула JSON-план.")
-    return json.loads(match.group(0))
+    try:
+        data = json.loads(match.group(0))
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("Локальная модель вернула некорректный JSON-план.") from exc
+    if not isinstance(data, dict):
+        raise ValueError("JSON-план должен быть объектом.")
+    return data
 
 
 AGENT_ROLES = {
