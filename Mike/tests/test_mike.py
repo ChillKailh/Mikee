@@ -3166,6 +3166,18 @@ class TestPendingConfirmation(unittest.TestCase):
 
 
 class TestSelfBuildEnvironment(unittest.TestCase):
+    def test_sandbox_test_rejects_non_object_worker_protocol(self):
+        import selfbuild
+        class Completed:
+            returncode = 0
+            stdout = "@@RESULT@@[]\\n"
+            stderr = ""
+        with mock.patch.object(selfbuild.subprocess, "run", return_value=Completed()):
+            result = selfbuild.sandbox_test("TRIGGERS = ['demo']\\ndef run(text): return 'ok'\\n")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["tests"], [])
+        self.assertIn("неверной структуры", result["error"])
+
     def test_sandbox_environment_removes_secret_variables_and_keeps_system_paths(self):
         import selfbuild
         source = {
