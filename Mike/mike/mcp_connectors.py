@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 from contextlib import AsyncExitStack
 from urllib.parse import urlsplit
 
@@ -20,6 +21,37 @@ _SENSITIVE = re.compile(r"(?:secret|token|password|credential|private[-_]?key|ac
 
 class MCPError(RuntimeError):
     pass
+
+
+def _validate_public_host(host, port):
+    """Отклонить домены, DNS которых указывает на непубличные IP-адреса."""
+    try:
+        literal = ipaddress.ip_address(str(host).split("%", 1)[0])
+    except ValueError:
+        try:
+            records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except (OSError, ValueError) as exc:
+            raise MCPError("Не удалось проверить DNS-адрес MCP-сервера.") from exc
+        addresses = []
+        for record in records:
+            try:
+                addresses.append(ipaddress.ip_address(record[4][0].split("%", 1)[0]))
+            except (IndexError, TypeError, ValueError):
+                raise MCPError("DNS MCP-сервера вернул некорректный IP-адрес.")
+    else:
+        addresses = [literal]
+
+    if not addresses:
+        raise MCPError("У MCP-сервера нет IP-адресов для подключения.")
+    normalized = [
+        address.ipv4_mapped
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped
+        else address
+        for address in addresses
+    ]
+    if any(not address.is_global for address in normalized):
+        raise MCPError("MCP-сервер разрешается в локальный или непубличный IP-адрес.")
+    return normalized
 
 
 def validate_config(value):
@@ -246,6 +278,8 @@ class _Hub:
             read_stream, write_stream = await asyncio.wait_for(
                 self.stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
+            parts = urlsplit(server["url"])
+            _validate_public_host(parts.hostname, parts.port or 443)
             import httpx
             headers = {key: _expand(val) for key, val in server["headers"].items()}
             client = await self.stack.enter_async_context(httpx.AsyncClient(
