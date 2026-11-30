@@ -13,7 +13,7 @@
 Плагин выполняется с правами Mike — кладите только то, чему доверяете. Python-файл загружается при обновлении плагинов и повторно в worker при запуске команды: на верхнем уровне оставляйте только объявления, а побочные действия выполняйте внутри run(text).
 """
 import difflib
-import importlib.util
+import ast
 import json
 import os
 import re
@@ -36,15 +36,29 @@ def norm(s: str) -> str:
 
 
 def _load_py(path: str):
-    name = os.path.splitext(os.path.basename(path))[0]
-    spec = importlib.util.spec_from_file_location(f"mike_plugin_{name}", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    trig = getattr(mod, "TRIGGERS", None)
-    run = getattr(mod, "run", None)
-    if not isinstance(trig, (list, tuple)) or not trig or not callable(run):
-        raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
-    return {"triggers": [str(t) for t in trig], "ps1": None, "path": path}
+    """Read plugin metadata statically; do not execute plugin top-level code in Mike."""
+    with open(path, encoding="utf-8") as f:
+        source = f.read(100_000)
+    tree = ast.parse(source, filename=path)
+    triggers_value = None
+    has_run = False
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(target, ast.Name) and target.id == "TRIGGERS" for target in targets):
+                try:
+                    triggers_value = ast.literal_eval(node.value)
+                except (ValueError, TypeError):
+                    triggers_value = None
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "run":
+            has_run = True
+    if not isinstance(triggers_value, (list, tuple)) or not triggers_value or len(triggers_value) > 50 or not has_run:
+        raise ValueError("нужны статические TRIGGERS = [...] и функция run(text)")
+    triggers = [str(trigger)[:200] for trigger in triggers_value]
+    if any(not trigger.strip() for trigger in triggers):
+        raise ValueError("триггеры должны быть непустыми строками")
+    return {"triggers": triggers, "ps1": None, "path": path}
+
 
 
 def reload() -> tuple:
