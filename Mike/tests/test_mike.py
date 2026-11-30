@@ -2398,6 +2398,7 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
                 self.assertEqual(conditions.load(), [])
 
                 experts.ROOT = root
+                self.write_invalid_utf8(os.path.join(root, "experts.json"))
                 self.assertEqual(experts.load(), [])
 
                 ui.HISTORY_FILE = invalid
