@@ -3938,6 +3938,25 @@ class TestPlugins(unittest.TestCase):
         plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
         plugins.reload()
 
+    def test_plugin_rejects_nonstring_and_invalid_regex_triggers(self):
+        bad_types = os.path.join(self.dir, "bad-types.py")
+        bad_regex = os.path.join(self.dir, "bad-regex.py")
+        with open(bad_types, "w", encoding="utf-8") as f:
+            f.write("TRIGGERS = [None]\\ndef run(text):\\n    return 'x'\\n")
+        with open(bad_regex, "w", encoding="utf-8") as f:
+            f.write("TRIGGERS = ['re:[']\\ndef run(text):\\n    return 'x'\\n")
+        loaded, errors = plugins.reload()
+        self.assertNotIn("bad-types", loaded)
+        self.assertNotIn("bad-regex", loaded)
+        self.assertIn("bad-types", errors)
+        self.assertIn("bad-regex", errors)
+
+    def test_plugin_directory_junction_is_rejected(self):
+        with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == self.dir, create=True):
+            loaded, errors = plugins.reload()
+        self.assertEqual(loaded, [])
+        self.assertEqual(errors, ["plugins_dir"])
+
     def test_plugin_metadata_load_does_not_execute_top_level(self):
         marker = os.path.join(self.dir, "side-effect.txt")
         plugin = os.path.join(self.dir, "side-effect.py")
