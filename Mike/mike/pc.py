@@ -208,8 +208,11 @@ def hung_windows() -> list:
             if name in PROTECTED_PROCESSES:
                 continue
             exe = process.exe()
-            if not exe:
+            reported_exe = str(window.get("exe") or "")
+            if not exe or not reported_exe:
                 continue
+            if os.path.normcase(os.path.abspath(exe)) != os.path.normcase(os.path.abspath(reported_exe)):
+                continue  # HWND мог успеть закрыться, а Windows — повторно выдать его PID
             item = dict(window)
             item["exe"] = exe
             item["_create_time"] = process.create_time()
