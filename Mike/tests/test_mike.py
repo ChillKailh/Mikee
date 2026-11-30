@@ -3042,6 +3042,32 @@ class TestKnowledge(unittest.TestCase):
         self.assertEqual(self.kb.stats()["items"], 1)
         self.assertFalse(any("Иваном" in h["text"] for h in self.kb.search("Иван", k=5)))
 
+    def test_sync_failed_loader_is_retried_without_recording_hash(self):
+        calls = []
+        docs = [("new", "hash-1", "New doc", 0, lambda: (_ for _ in ()).throw(OSError("read failed")))]
+        self.assertEqual(self.kb.sync_source("files", docs), 0)
+        self.assertIsNone(self.kb.db.execute(
+            "SELECT hash FROM docs WHERE source='files' AND ref='new'").fetchone())
+        retry_docs = [("new", "hash-1", "New doc", 0, lambda: calls.append(1) or ["Recovered content"])]
+        self.assertEqual(self.kb.sync_source("files", retry_docs), 1)
+        self.assertEqual(calls, [1])
+        self.assertEqual(self.kb.db.execute(
+            "SELECT hash FROM docs WHERE source='files' AND ref='new'").fetchone()[0], "hash-1")
+
+    def test_sync_failed_update_preserves_previous_index_and_hash(self):
+        first = [("doc", "hash-old", "Doc", 0, lambda: ["Old indexed content"])]
+        self.assertEqual(self.kb.sync_source("files", first), 1)
+        old_embed = self.kb.embed
+        self.kb.embed = lambda _texts: (_ for _ in ()).throw(RuntimeError("embedding failure"))
+        changed = [("doc", "hash-new", "Doc", 0, lambda: ["New content"])]
+        try:
+            self.assertEqual(self.kb.sync_source("files", changed), 0)
+        finally:
+            self.kb.embed = old_embed
+        row = self.kb.db.execute("SELECT hash FROM docs WHERE source='files' AND ref='doc'").fetchone()
+        self.assertEqual(row[0], "hash-old")
+        self.assertIn("Old indexed content", [r["text"] for r in self.kb.search("Old indexed content", k=5)])
+
     def test_files_and_context(self):
         folder = os.path.join(self.dir, "docs")
         os.makedirs(os.path.join(folder, "node_modules"))
