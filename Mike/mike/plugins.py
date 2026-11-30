@@ -14,9 +14,11 @@
 """
 import difflib
 import importlib.util
+import json
 import os
 import re
 import subprocess
+import sys
 import threading
 
 import config
@@ -43,7 +45,7 @@ def _load_py(path: str):
     run = getattr(mod, "run", None)
     if not isinstance(trig, (list, tuple)) or not trig or not callable(run):
         raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
-    return {"triggers": [str(t) for t in trig], "run": run, "ps1": None}
+    return {"triggers": [str(t) for t in trig], "run": run, "ps1": None, "path": path}
 
 
 def reload() -> tuple:
@@ -110,24 +112,32 @@ def run(name: str, text: str = "") -> str:
             if r.returncode != 0:
                 return f"Скрипт «{name}» завершился с ошибкой."
             return out[0][:300] if out else "Готово."
-        # Python-плагин — в отдельном потоке с таймаутом: зависший плагин не держит Mike
-        box = {}
-
-        def work():
-            try:
-                box["r"] = p["run"](text)
-            except Exception as e:       # noqa: BLE001 — ошибку плагина отдаём человеку понятным текстом
-                box["e"] = e
-        th = threading.Thread(target=work, daemon=True, name=f"plugin-{name}")
-        th.start()
-        th.join(getattr(config, "PLUGIN_TIMEOUT", 30))
-        if th.is_alive():
-            print(f"плагин {name}: не ответил за {getattr(config, 'PLUGIN_TIMEOUT', 30)} с")
+        # Python-плагин запускается в отдельном процессе: таймаут завершает worker,
+        # а не оставляет зависший поток внутри Mike.
+        payload = json.dumps({"path": p["path"], "text": text}, ensure_ascii=False)
+        try:
+            proc = subprocess.run(
+                [sys.executable, os.path.join(HERE, "plugin_runner.py")],
+                input=payload, capture_output=True, text=True,
+                timeout=getattr(config, "PLUGIN_TIMEOUT", 30),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                cwd=HERE,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"плагин {name}: таймаут {getattr(config, 'PLUGIN_TIMEOUT', 30)} с")
             return f"Плагин «{name}» не ответил вовремя."
-        if "e" in box:
-            raise box["e"]
-        reply = box.get("r")
-        return "" if reply is None else str(reply)
+        if proc.returncode != 0:
+            print(f"плагин {name}: worker завершился с кодом {proc.returncode}")
+            return f"Плагин «{name}» завершился с ошибкой."
+        try:
+            result = json.loads(proc.stdout)
+        except (json.JSONDecodeError, TypeError):
+            return f"Плагин «{name}» вернул некорректный результат."
+        if not result.get("ok"):
+            print(f"плагин {name}: {result.get('error', 'ошибка выполнения')}")
+            return f"Плагин «{name}» не сработал."
+        reply = result.get("result")
+        return "" if reply is None else str(reply)[:4000]
     except Exception as e:
         print(f"плагин {name}: {type(e).__name__}: {e}")
         return f"Плагин «{name}» не сработал: {e}"
