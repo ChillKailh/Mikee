@@ -3423,6 +3423,14 @@ class TestPlugins(unittest.TestCase):
         result = plugins.run("pid", "pid")
         self.assertNotEqual(int(result), os.getpid())
 
+    def test_python_plugin_stdout_does_not_break_worker_protocol(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "prints.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["prints"]\ndef run(text):\n    print("plugin diagnostic")\n    return "clean reply"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        self.assertEqual(plugins.run("prints", "prints"), "clean reply")
+
     def test_match_exclude(self):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "кубик.py"), "w", encoding="utf-8") as f:
