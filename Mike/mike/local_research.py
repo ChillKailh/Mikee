@@ -29,7 +29,7 @@ def _parse_json(text):
 def _plan(topic, system, cancel, deadline):
     _check(cancel, deadline)
     prompt = (
-        "Разбей задачу на 3 независимых подвопроса для последовательного веб-исследования. "
+        "Разбей задачу на 3 непересекающихся подвопроса для последовательного веб-исследования. "
         "Учитывай указания и контекст эксперта ниже, если они переданы. "
         "Верни строго JSON без Markdown: {\"questions\":[\"подвопрос 1\",\"подвопрос 2\",\"подвопрос 3\"]}. "
         "Подвопросы должны покрывать разные стороны темы и содержать поисковые формулировки. "
@@ -117,6 +117,34 @@ def _synthesize(topic, prompt, findings, system, cancel, deadline, progress):
     return _text(response)
 
 
+
+def _followup_questions(topic, findings, cancel, deadline):
+    """На основе первых выжимок выбирает максимум два уточнения для проверки пробелов."""
+    _check(cancel, deadline)
+    material = "\\n\\n".join(f"## Источник/подвопрос {i}\\n{item}" for i, item in enumerate(findings, 1))
+    prompt = (
+        "Проверь предварительные результаты исследования на важные пробелы, устаревшие сведения, "
+        "противоречия и неподтверждённые ключевые утверждения. Если дополнительный поиск действительно "
+        "улучшит точность, предложи максимум 2 конкретных неповторяющихся поисковых вопроса. "
+        "Если результаты достаточны, верни пустой список. Строго JSON без Markdown: "
+        "{\"questions\":[\"уточнение\"]}. Не добавляй выводы и не выдумывай."
+        "\\nТема: " + str(topic) + "\\nМатериалы: " + material
+    )
+    response = local_llm.chat(
+        [{"role": "system", "content": "Ты проверяешь полноту исследования. Только JSON, русский язык."},
+         {"role": "user", "content": prompt}],
+        model=config.OLLAMA_MODELS["deep"], think=True,
+        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": 350},
+        timeout=max(1, min(120, deadline - time.monotonic())), cancel=cancel,
+    )
+    try:
+        questions = _parse_json(_text(response)).get("questions", [])
+        if isinstance(questions, list):
+            return [str(q).strip() for q in questions if str(q).strip()][:2]
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return []
+    return []
+
 def run_research(topic, *, progress=None, cancel=None, timeout=900):
     """Планирует тему, последовательно ищет и читает сайты, синтезирует отчёт."""
     deadline = time.monotonic() + max(1, float(timeout))
@@ -124,6 +152,10 @@ def run_research(topic, *, progress=None, cancel=None, timeout=900):
     findings = []
     for index, question in enumerate(questions, 1):
         findings.append(_research_one(question, index, len(questions), cancel, deadline, progress))
+    gaps = _followup_questions(topic, findings, cancel, deadline)
+    for index, question in enumerate(gaps, 1):
+        findings.append(_research_one(question, len(questions) + index, len(questions) + len(gaps),
+                                     cancel, deadline, progress))
     result = _synthesize(topic, topic, findings, "", cancel, deadline, progress)
     if not result:
         raise RuntimeError("Локальная модель не сформировала отчёт.")
@@ -137,6 +169,10 @@ def run_expert(system, prompt, *, progress=None, cancel=None, timeout=900):
     findings = []
     for index, question in enumerate(questions, 1):
         findings.append(_research_one(question, index, len(questions), cancel, deadline, progress))
+    gaps = _followup_questions(prompt, findings, cancel, deadline)
+    for index, question in enumerate(gaps, 1):
+        findings.append(_research_one(question, len(questions) + index, len(questions) + len(gaps),
+                                     cancel, deadline, progress))
     result = _synthesize(prompt, prompt, findings, system, cancel, deadline, progress)
     if not result:
         raise RuntimeError("Локальная модель не вернула результат эксперта.")
