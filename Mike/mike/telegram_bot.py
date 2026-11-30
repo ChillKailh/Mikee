@@ -111,7 +111,7 @@ class Bot:
         owner = data.get("owner")
         if isinstance(owner, str) and owner.isdigit():
             owner = int(owner)
-        if isinstance(owner, bool) or not isinstance(owner, int):
+        if isinstance(owner, bool) or not isinstance(owner, int) or owner <= 0:
             owner = None
         name = data.get("owner_name", "")
         if not isinstance(name, str):
@@ -120,7 +120,7 @@ class Bot:
 
     def _save(self):
         path = STATE_FILE
-        tmp = path + ".tmp"
+        tmp = path + f".{os.getpid()}.{threading.get_ident()}.tmp"
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         try:
             with open(tmp, "w", encoding="utf-8") as f:
