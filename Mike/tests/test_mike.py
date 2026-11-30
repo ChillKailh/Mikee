@@ -1677,6 +1677,11 @@ class TestSkills(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertNotIn("new", json.load(f).get("reply", ""))
 
+    def test_validate_rejects_nonstring_name_and_oversized_reply(self):
+        base = {"name": "valid", "triggers": ["valid"], "steps": [{"type": "wait", "seconds": 0}]}
+        self.assertFalse(skills.validate(dict(base, name=123))[0])
+        self.assertFalse(skills.validate(dict(base, reply="x" * 2001))[0])
+
     def test_validate_rejects(self):
         self.assertFalse(skills.validate({"name": "x", "triggers": [], "steps": []})[0])
         self.assertFalse(skills.validate({"name": "x", "triggers": ["x"], "steps": [{"type": "rm"}]})[0])
