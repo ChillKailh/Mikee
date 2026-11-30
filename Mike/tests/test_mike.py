@@ -1563,6 +1563,7 @@ class TestExpertsUndo(unittest.TestCase):
             {"confidence": "high", "sources": [123], "date": 123,
              "edit": {"action": "add", "new": "Новый проверяемый факт"}}
         ]}
+        experts.update(exp)
         done, missing = experts.apply(exp, numbers="1")
         self.assertEqual((done, missing), (0, 0))
         self.assertIsNotNone(experts.find("python")["pending"])
