@@ -192,8 +192,9 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_local_models_are_defaults(self):
         self.assertEqual(config.ASSISTANT_BACKEND, "ollama")
-        self.assertEqual(config.CODE_MODEL, config.OLLAMA_MODEL)
-        self.assertEqual(config.OLLAMA_VISION_MODEL, "qwen3.5:4b")
+        self.assertEqual(config.CODE_MODEL, config.OLLAMA_MODELS["deep"])
+        self.assertEqual(config.OLLAMA_VISION_MODEL, config.OLLAMA_MODELS["default"])
+        self.assertEqual(set(config.OLLAMA_MODELS), {"fast", "default", "deep"})
 
     def test_mike_personal_files_are_blocked_when_folder_is_project_root(self):
         root = os.path.join(self.project, "mike")
@@ -485,12 +486,14 @@ class TestEffortAndIntegrations(unittest.TestCase):
         import tempfile
         import code_agent
         d = tempfile.mkdtemp()
-        with open(os.path.join(d, "CLAUDE.md"), "w", encoding="utf-8") as f:
+        brain_dir = os.path.join(d, ".mike-ai")
+        os.makedirs(brain_dir, exist_ok=True)
+        with open(os.path.join(brain_dir, "RULES.md"), "w", encoding="utf-8") as f:
             f.write("# Проект\n\nОписание.\n\n## Сборка\n- npm run build\n")
         self.assertTrue(code_agent.add_project_rule(d, "используй pytest"))
         self.assertTrue(code_agent.add_project_rule(d, "не трогай папку legacy"))
         self.assertEqual(code_agent.project_rules(d), ["Используй pytest.", "Не трогай папку legacy."])
-        with open(os.path.join(d, "CLAUDE.md"), encoding="utf-8") as f:
+        with open(os.path.join(brain_dir, "RULES.md"), encoding="utf-8") as f:
             body = f.read()
         self.assertIn("## Сборка\n- npm run build", body)          # старое содержимое на месте
         self.assertTrue(code_agent.is_lessons_file("LESSONS.md", d))
