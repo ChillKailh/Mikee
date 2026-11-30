@@ -395,11 +395,11 @@ def apply(exp: dict, numbers=None) -> tuple:
     edits = applicable(pend.get("items", []))
     if numbers is None or numbers == []:
         chosen = edits
-    elif isinstance(numbers, (list, tuple)) and all(
-            isinstance(n, int) and not isinstance(n, bool) for n in numbers):
-        chosen = [edits[n - 1] for n in numbers if 1 <= n <= len(edits)]
+    elif isinstance(numbers, (list, tuple)) and numbers and all(
+            isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(edits) for n in numbers):
+        chosen = [edits[n - 1] for n in dict.fromkeys(numbers)]
     else:
-        chosen = []
+        return 0, 0
     points = read_points(exp)
     if chosen:
         backup(exp)
