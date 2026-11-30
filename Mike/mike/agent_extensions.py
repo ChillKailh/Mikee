@@ -1,6 +1,7 @@
 """Локальные skills для агента Mike; загружаются только когда подходят задаче."""
 import os
 import re
+import tempfile
 
 MAX_SKILL_BYTES = 32_000
 MAX_SKILLS = 100
@@ -161,8 +162,18 @@ def save_project_skill(project, slug, name, description, body, triggers=None):
         if os.path.lexists(current) and os.path.islink(current):
             raise ValueError("Папка skill не должна быть символьной ссылкой.")
     os.makedirs(target_dir, exist_ok=True)
-    tmp = target + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, target)
+    tmp = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=target_dir,
+                                        prefix=".SKILL-", suffix=".tmp", delete=False) as f:
+            tmp = f.name
+            f.write(text)
+        os.replace(tmp, target)
+        tmp = ""
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return target
