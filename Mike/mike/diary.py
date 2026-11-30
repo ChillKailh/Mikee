@@ -30,7 +30,7 @@ def entries(days: int = 7) -> list:
                     when = dt.datetime.strptime(m.group(1), "%d.%m.%Y %H:%M")
                     if when >= since:
                         out.append((when, m.group(2)))
-    except OSError:
+    except (OSError, UnicodeError):
         pass
     return out
 
