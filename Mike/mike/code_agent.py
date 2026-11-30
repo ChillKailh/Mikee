@@ -1,9 +1,4 @@
-"""Режим «Код»: Mike — окно и голос для Claude Code.
-
-Каждое сообщение запускает `claude -p` в папке проекта с потоковым выводом (stream-json).
-Сессия продолжается через --resume. Разрешения на правки и команды Claude Code спрашивает
-через MCP-инструмент mike.approve (mike_mcp.py) → локальный мост → карточка в окне Mike.
-"""
+"""Режим «Код»: локальные модели Ollama и инструменты выбранного проекта."""
 import atexit
 import glob
 import http.server
@@ -305,119 +300,25 @@ class CodeSession:
         save_projects(self.projects)
 
     def has_session(self):
-        if self.model == config.OLLAMA_MODEL:
-            return bool(self.local_history.get(self.project))
-        return bool(self.session_id())
+        return bool(self.local_history.get(self.project))
 
     def info(self) -> dict:
-        if self.project and self.model == config.OLLAMA_MODEL:
+        if self.project:
             import local_code
             rules = local_code.project_rules(self.project)
         else:
-            rules = project_rules(self.project) if self.project else []
+            rules = []
         return {"project": self.project, "recent": [p for p in self.projects["recent"] if os.path.isdir(p)],
                 "mode": self.mode, "modes": MODES, "model": self.model, "model_options": MODEL_OPTIONS,
                 "busy": self.busy, "effort": self.effort, "efforts": EFFORTS, "has_session": self.has_session(),
                 "has_lessons": bool(self.project) and os.path.exists(lessons_path(self.project)), "rules": rules}
 
     # запуск задачи
-    def run(self, prompt: str, mcp_config: str) -> dict:
-        """Выполнить запрос (блокирует до конца). Возвращает итог {text, ok, edited}."""
+    def run(self, prompt: str, mcp_config: str = "") -> dict:
+        """Все профили модели работают только через локальную Ollama."""
         if not self.project:
             return self._fail("Сначала выберите папку проекта.")
-        if self.model == config.OLLAMA_MODEL:
-            return self._run_local(prompt)
-        exe = self.find_claude()
-        if not exe:
-            return self._fail("Claude Code не найден.")
-        cmd = [exe, "-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-               "--model", self.model, "--permission-mode", self.mode,
-               "--mcp-config", mcp_config, "--permission-prompt-tool", "mcp__mike__approve",
-               "--append-system-prompt", config.CODE_SYSTEM_PROMPT]
-        # экономия токенов: только нужные для кода инструменты, без ваших MCP-серверов и навыков (настраивается)
-        if not config.CODE_ALL_TOOLS:
-            tools = config.CODE_TOOLS
-            if config.CODE_USER_MCP:
-                # без ToolSearch описания всех инструментов ваших коннекторов грузились бы в каждый запрос
-                # (замер: 650 тыс. токенов на вопрос вместо ~14 тыс. за шаг)
-                tools += ",ToolSearch"
-            cmd += ["--tools", tools]
-        if config.CODE_CONTEXT7:
-            cmd += ["--allowedTools", "mcp__context7"]   # чтение документации — без вопросов
-        if config.CODE_SUBAGENTS:
-            cmd += ["--agents", json.dumps(subagents(), ensure_ascii=False)]
-        level, why = self.effort_for(prompt)
-        cmd += ["--effort", level]
-        self.emit({"t": "effort", "level": level, "why": why})
-        if not config.CODE_USER_MCP:
-            cmd += ["--strict-mcp-config"]          # остаётся только mike (подтверждения)
-        if not config.CODE_SKILLS:
-            cmd += ["--disable-slash-commands"]
-        if self.session_id():
-            cmd += ["--resume", self.session_id()]
-        self.busy, self.edited = True, set()
-        self.emit({"t": "start", "prompt": prompt, "project": self.project})
-        final = {"text": "", "ok": False, "edited": []}
-        t0 = time.time()
-        err_path = os.path.join(HERE, "cache", "code_stderr.txt")
-        err_file = open(err_path, "w+b")  # поток ошибок — в файл: непрочитанный PIPE мог бы «подвесить» процесс
-        try:
-            self.proc = subprocess.Popen(cmd, cwd=self.project, stdout=subprocess.PIPE, stderr=err_file,
-                                         stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-            streamed = False
-            for raw in self.proc.stdout:
-                try:
-                    ev = json.loads(raw.decode("utf-8", "replace"))
-                except json.JSONDecodeError:
-                    continue
-                typ = ev.get("type")
-                if typ == "system" and ev.get("subtype") == "init" and ev.get("session_id"):
-                    self.projects["sessions"][self.project] = ev["session_id"]
-                    save_projects(self.projects)
-                elif typ == "stream_event":
-                    se = ev.get("event", {})
-                    if se.get("type") == "content_block_delta" and se.get("delta", {}).get("type") == "text_delta":
-                        streamed = True
-                        self.emit({"t": "text_delta", "text": se["delta"]["text"]})
-                    elif se.get("type") == "message_start":
-                        streamed = False
-                elif typ == "assistant":
-                    for block in ev.get("message", {}).get("content", []):
-                        if block.get("type") == "text" and block.get("text", "").strip():
-                            self.emit({"t": "text", "text": block["text"], "streamed": streamed})
-                        elif block.get("type") == "tool_use":
-                            name, inp = block.get("name", ""), block.get("input", {})
-                            title, detail = describe_tool(name, inp)
-                            if name in ("Write", "Edit", "MultiEdit") and inp.get("file_path"):
-                                self.edited.add(inp["file_path"])
-                            self.emit({"t": "tool", "id": block.get("id"), "name": name, "title": title, "detail": detail})
-                elif typ == "user":
-                    for block in ev.get("message", {}).get("content", []) if isinstance(ev.get("message", {}).get("content"), list) else []:
-                        if block.get("type") == "tool_result":
-                            self.emit({"t": "tool_result", "id": block.get("tool_use_id"),
-                                       "ok": not block.get("is_error"), "output": _result_text(block.get("content"))})
-                elif typ == "result":
-                    u = ev.get("usage", {}) or {}
-                    ctx = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
-                    final = {"text": ev.get("result", "") or "", "ok": not ev.get("is_error"),
-                             "edited": sorted(self.edited), "context": int(ctx), "turns": ev.get("num_turns", 0)}
-                    if ev.get("session_id"):
-                        self.projects["sessions"][self.project] = ev["session_id"]
-                        save_projects(self.projects)
-            self.proc.wait(timeout=10)
-            if self.proc.returncode not in (0, None) and not final["text"]:
-                err_file.seek(0)
-                err = err_file.read().decode("utf-8", "replace")[:500]
-                final = self._fail(err or "Остановлено." if self.proc.returncode == 1 else err or "Claude Code завершился с ошибкой.", emit=False)
-        except Exception as e:
-            final = self._fail(f"{type(e).__name__}: {e}", emit=False)
-        finally:
-            err_file.close()
-            self.busy, self.proc = False, None
-        final["seconds"] = round(time.time() - t0)
-        final["effort"] = level
-        self.emit({"t": "result", **final})
-        return final
+        return self._run_local(prompt)
 
     def _run_local(self, prompt: str) -> dict:
         import local_code
@@ -432,7 +333,7 @@ class CodeSession:
             result = local_code.run(prompt, self.project, self.mode,
                                     self.local_history.setdefault(self.project, []),
                                     approve=self.approve, emit=self.emit,
-                                    cancel=self.cancel_event.is_set, effort=level)
+                                    cancel=self.cancel_event.is_set, effort=level, model=self.model)
             self.edited.update(result.get("edited", []))
             final = {"text": result.get("text", ""), "ok": True, "edited": sorted(self.edited)}
         except local_llm.LocalCancelled:
