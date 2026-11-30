@@ -160,7 +160,6 @@ class TestTelegramWorkerQueues(unittest.TestCase):
         old_event = threading.Event()
         entered = threading.Event()
         release = threading.Event()
-        finished = threading.Event()
         new_queue = telegram_bot.queue.Queue(maxsize=1)
         new_queue.put_nowait(("new", (), {}))
 
@@ -1786,6 +1785,27 @@ class TestHandnotes(unittest.TestCase):
         res = svc.scan()
         self.assertEqual((res["done"], res["pending"]), (1, 2))
 
+    def test_background_service_start_stop_is_idempotent(self):
+        import threading
+
+        service = self.h.Service(self.ocr, None, log=lambda *a: None)
+        scanned = threading.Event()
+        service.scan = lambda: scanned.set()
+        with mock.patch.object(self.h, "folder", return_value=self.folder):
+            self.assertTrue(service.start(every=60, delay=0))
+            worker = service._thread
+            self.assertTrue(service.start(every=60, delay=0))
+            self.assertIs(service._thread, worker)
+            self.assertTrue(scanned.wait(1))
+            self.assertTrue(service.stop(timeout=1))
+        self.assertIsNone(service._thread)
+
+    def test_stop_interrupts_initial_delay(self):
+        service = self.h.Service(self.ocr, None, log=lambda *a: None)
+        self.assertTrue(service.start(every=60, delay=60))
+        self.assertTrue(service.stop(timeout=1))
+        self.assertIsNone(service._thread)
+
     def test_failure_resumes(self):
         pdf = os.path.join(self.folder, "История.pdf")
         self.make_pdf(pdf, ["one", "two"])
@@ -2209,7 +2229,7 @@ class TestKnowledge(unittest.TestCase):
         self.kb = knowledge.KB(os.path.join(self.dir, "t.db"), embed=self.fake_embed, dim=64)
 
     def tearDown(self):
-        self.kb.db.close()
+        self.kb.close()
 
     def test_chunks(self):
         self.assertEqual(self.k.chunk_text("Коротко."), ["Коротко."])
@@ -2242,6 +2262,60 @@ class TestKnowledge(unittest.TestCase):
         ctx = svc.context_for("до какого числа оплата поставщику кофе", min_score=0.2)
         self.assertIn("договор.md", ctx)
         self.assertEqual(svc.context_for("расскажи анекдот", min_score=0.5), "")
+
+    def test_embedder_warm_is_deduplicated_and_close_disables_future_loads(self):
+        import threading
+
+        embedder = self.k.Embedder()
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+
+        def fake_model():
+            calls.append(1)
+            entered.set()
+            release.wait(2)
+            return object()
+
+        with mock.patch.object(embedder, "_model", side_effect=fake_model):
+            self.assertTrue(embedder.warm())
+            self.assertTrue(embedder.warm())
+            self.assertTrue(entered.wait(1))
+            worker = embedder._warm_thread
+            release.set()
+            worker.join(1)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(len(calls), 1)
+        embedder.close()
+        self.assertFalse(embedder.warm())
+
+    def test_kb_close_is_idempotent(self):
+        self.kb.close()
+        self.kb.close()
+        self.assertTrue(self.kb._closed)
+
+    def test_service_start_is_idempotent_and_stop_closes_database(self):
+        class FakeKB:
+            def __init__(self):
+                self.closed = False
+            def close(self):
+                self.closed = True
+
+        fake = FakeKB()
+        service = self.k.Service("", "", "")
+        syncs = []
+        service.sync = lambda full=True: syncs.append(full)
+
+        with mock.patch.object(self.k, "KB", return_value=fake):
+            self.assertTrue(service.start(delay=0, every=60))
+            self.assertTrue(service.ready.wait(1))
+            worker = service._thread
+            self.assertTrue(service.start(delay=0, every=60))
+            self.assertIs(service._thread, worker)
+            self.assertTrue(service.stop(timeout=1))
+        self.assertEqual(syncs, [True])
+        self.assertTrue(fake.closed)
+        self.assertIsNone(service.kb)
+        self.assertFalse(service.ready.is_set())
 
     def test_history_time_formats(self):
         old = {"role": "user", "text": "q", "time": "16.11 18:04"}

@@ -2594,11 +2594,31 @@ from core import busy  # noqa: E402
 
 
 # ---------- приложение: трей, настройки, перезапуск, выход ----------
+def _stop_background_services(timeout=5.0):
+    """Остановить индексатор базы знаний и сканер конспектов до закрытия/перезапуска."""
+    stopped = True
+    for label, service in (("конспекты", globals().get("notes_hw")),
+                           ("база знаний", globals().get("kb"))):
+        if service is None:
+            continue
+        try:
+            if not service.stop(timeout=timeout):
+                print(f"[{label}] поток не завершился за {timeout:g} с; выход отменён.")
+                stopped = False
+        except Exception as exc:
+            print(f"[{label}] ошибка остановки: {type(exc).__name__}: {exc}")
+            stopped = False
+    return stopped
+
+
 def restart_mike():
     """Перезапуск (нужен после смены клавиши, микрофона или движка распознавания)."""
     print("перезапуск…")
     if not _stop_code_worker():
         ui.toast("Не удалось дождаться завершения задачи Code Agent. Перезапуск отменён.")
+        return False
+    if not _stop_background_services():
+        ui.toast("Фоновые службы ещё работают. Перезапуск отменён; попробуйте позже.")
         return False
     try:
         tg.stop()
@@ -2620,14 +2640,17 @@ def restart_mike():
     if ui.visible:
         args.append("--show")
     subprocess.Popen(args, cwd=HERE, creationflags=subprocess.DETACHED_PROCESS)
-    quit_mike(silent=True, code_stopped=True)
+    quit_mike(silent=True, code_stopped=True, services_stopped=True)
 
 
-def quit_mike(silent: bool = False, *, code_stopped: bool = False):
+def quit_mike(silent: bool = False, *, code_stopped: bool = False, services_stopped: bool = False):
     if not silent:
         print("выход")
     if not code_stopped and not _stop_code_worker():
         ui.toast("Задача Code Agent ещё работает. Mike останется открыт; повторите выход позже.")
+        return False
+    if not services_stopped and not _stop_background_services():
+        ui.toast("Фоновые службы ещё работают. Mike останется открыт; повторите выход позже.")
         return False
     try:
         tg.stop()

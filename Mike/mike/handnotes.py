@@ -120,19 +120,61 @@ class Service:
         self.max_per_day = max_per_day
         self._wake = threading.Event()
         self._lock = threading.Lock()
+        self._lifecycle_lock = threading.RLock()
+        self._stop_event = threading.Event()
+        self._stop_event.set()
+        self._thread = None
         self.last_scan, self.error, self.pending = 0.0, "", 0
         self.paused_until = 0.0
 
-    def start(self, every: float = 180):
-        threading.Thread(target=self._loop, args=(every,), daemon=True).start()
+    def start(self, every: float = 180, delay: float = 40):
+        """Запустить один цикл сканирования; повторный вызов не создаёт второй поток."""
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return True
+            stop_event, wake_event = threading.Event(), threading.Event()
+            self._stop_event, self._wake = stop_event, wake_event
+            thread = threading.Thread(
+                target=self._loop,
+                args=(max(0.1, float(every)), max(0.0, float(delay)), stop_event, wake_event),
+                name="Mike-handnotes-scan", daemon=True)
+            self._thread = thread
+            try:
+                thread.start()
+            except Exception:
+                stop_event.set()
+                self._thread = None
+                raise
+            return True
+
+    def stop(self, timeout=5.0):
+        """Остановить сканирование и дождаться текущей страницы в пределах тайм-аута."""
+        with self._lifecycle_lock:
+            stop_event, wake_event, thread = self._stop_event, self._wake, self._thread
+            stop_event.set()
+            wake_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, float(timeout)))
+        stopped = thread is None or not thread.is_alive()
+        if stopped:
+            with self._lifecycle_lock:
+                if self._thread is thread:
+                    self._thread = None
+        return stopped
 
     def scan_soon(self):
         self.paused_until = 0
-        self._wake.set()
+        with self._lifecycle_lock:
+            wake_event = self._wake
+        wake_event.set()
 
-    def _loop(self, every):
-        time.sleep(40)
-        while True:
+    def _loop(self, every, delay, stop_event, wake_event):
+        if stop_event.wait(delay):
+            return
+        while not stop_event.is_set():
+            wake_event.clear()
+            if stop_event.is_set():
+                break
             try:
                 if not folder():   # папка не выбрана — пробуем найти сами (одна подходящая — берём)
                     cands = find_candidates()
@@ -144,8 +186,9 @@ class Service:
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"[:200]
                 self.log("конспекты:", self.error)
-            self._wake.wait(every)
-            self._wake.clear()
+            if stop_event.wait(0):
+                break
+            wake_event.wait(every)
 
     # --- основное: найти изменённые страницы и распознать ---
     def scan(self) -> dict:

@@ -105,42 +105,83 @@ class Embedder:
         self._m = None
         self._lock = threading.Lock()
         self.last_used = 0.0
-        self._watching = False
+        self._watch_stop = threading.Event()
+        self._watch_thread = None
+        self._warm_thread = None
+        self._closed = False
 
     def _model(self):
         with self._lock:
+            if self._closed:
+                raise RuntimeError("Модель базы знаний уже закрыта.")
             self.last_used = time.time()
             if self._m is None:
                 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
                 from fastembed import TextEmbedding
                 os.makedirs(MODELS_DIR, exist_ok=True)
                 try:   # уже скачана — без обращения к интернету
-                    self._m = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2, local_files_only=True)
+                    model = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2, local_files_only=True)
                 except Exception:
-                    self._m = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2)
-                if not self._watching:
-                    self._watching = True
-                    threading.Thread(target=self._watch, daemon=True).start()
+                    model = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2)
+                if self._closed:
+                    raise RuntimeError("Загрузка модели отменена: Embedder закрывается.")
+                self._m = model
+            if self._watch_thread is None or not self._watch_thread.is_alive():
+                self._watch_stop.clear()
+                self._watch_thread = threading.Thread(
+                    target=self._watch, args=(self._watch_stop,), name="Mike-KB-embedder-watch", daemon=True)
+                self._watch_thread.start()
             return self._m
 
-    def _watch(self):
+    def _watch(self, stop_event):
         import gc
-        while True:
-            time.sleep(60)
+        while not stop_event.wait(60):
             with self._lock:
+                if self._closed:
+                    return
                 if self._m is not None and time.time() - self.last_used > IDLE_UNLOAD:
                     self._m = None
                     gc.collect()
 
+    def _warm_load(self):
+        try:
+            self._model()
+        except Exception as exc:
+            if not self._closed:
+                print(f"база знаний: предварительная загрузка не удалась ({type(exc).__name__})")
+
     @property
     def loaded(self) -> bool:
-        return self._m is not None
+        with self._lock:
+            return self._m is not None
 
     def warm(self):
-        if self._m is None:
-            threading.Thread(target=self._model, daemon=True).start()
-        else:
-            self.last_used = time.time()
+        with self._lock:
+            if self._closed:
+                return False
+            if self._m is not None:
+                self.last_used = time.time()
+                return True
+            if self._warm_thread is not None and self._warm_thread.is_alive():
+                return True
+            self._warm_thread = threading.Thread(
+                target=self._warm_load, name="Mike-KB-embedder-warm", daemon=True)
+            self._warm_thread.start()
+            return True
+
+    def close(self, timeout=0.5):
+        """Остановить watcher и не допустить публикации модели после закрытия."""
+        self._closed = True
+        self._watch_stop.set()
+        threads = (self._warm_thread, self._watch_thread)
+        for thread in threads:
+            if thread and thread is not threading.current_thread():
+                thread.join(timeout=max(0.0, float(timeout)))
+        if self._lock.acquire(timeout=max(0.0, float(timeout))):
+            try:
+                self._m = None
+            finally:
+                self._lock.release()
 
     def __call__(self, texts: list, query: bool = False) -> np.ndarray:
         m = self._model()
@@ -158,6 +199,7 @@ class KB:
         self.embed = embed or Embedder()
         self.dim = dim
         self.lock = threading.RLock()
+        self._closed = False
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.enable_load_extension(True)
         sqlite_vec.load(self.db)
@@ -173,6 +215,17 @@ class KB:
             CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
         """)
         self.db.commit()
+
+    def close(self):
+        """Закрыть SQLite и связанные с ним фоновые ресурсы один раз."""
+        with self.lock:
+            if self._closed:
+                return
+            self._closed = True
+            self.db.close()
+        closer = getattr(self.embed, "close", None)
+        if callable(closer):
+            closer()
 
     # --- запись ---
     def _delete_doc(self, source: str, ref: str):
@@ -394,37 +447,88 @@ class Service:
         self.error = ""
         self.last_sync = 0.0
         self.last_full = 0.0
+        self._lifecycle_lock = threading.RLock()
+        self._stop_event = threading.Event()
+        self._stop_event.set()
+        self._thread = None
 
     def start(self, delay: float = 20, every: float = 120, full_every: float = 600):
-        threading.Thread(target=self._loop, args=(delay, every, full_every), daemon=True).start()
+        """Запустить один цикл индексации; повторный вызов не создаёт второй поток."""
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return True
+            stop_event, wake_event = threading.Event(), threading.Event()
+            self._stop_event, self._wake = stop_event, wake_event
+            thread = threading.Thread(
+                target=self._loop,
+                args=(max(0.0, float(delay)), max(0.1, float(every)),
+                      max(0.1, float(full_every)), stop_event, wake_event),
+                name="Mike-KB-index", daemon=True)
+            self._thread = thread
+            try:
+                thread.start()
+            except Exception:
+                stop_event.set()
+                self._thread = None
+                raise
+            return True
+
+    def stop(self, timeout=5.0):
+        """Остановить индексатор; SQLite закрывается только после завершения его потока."""
+        with self._lifecycle_lock:
+            stop_event, wake_event, thread = self._stop_event, self._wake, self._thread
+            stop_event.set()
+            wake_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, float(timeout)))
+        stopped = thread is None or not thread.is_alive()
+        if not stopped:
+            return False
+        with self._lifecycle_lock:
+            if self._thread is thread:
+                self._thread = None
+            kb, self.kb = self.kb, None
+            self.ready.clear()
+        if kb is not None:
+            kb.close()
+        return True
 
     def warm(self):
         """Заранее загрузить модель смысла (вы начали говорить — скоро может понадобиться поиск)."""
-        if self.kb is not None and hasattr(self.kb.embed, "warm"):
-            self.kb.embed.warm()
+        kb = self.kb
+        if kb is not None and hasattr(kb.embed, "warm"):
+            kb.embed.warm()
 
     def sync_soon(self, full: bool = False):
         """Обновить индекс сейчас: после ответа Mike — только память, заметки и историю;
         full=True — ещё и ваши папки (обход папок дороже, обычно раз в 10 минут)."""
-        self._full = self._full or full
-        self._wake.set()
+        with self._lifecycle_lock:
+            self._full = self._full or full
+            wake_event = self._wake
+        wake_event.set()
 
-    def _loop(self, delay, every, full_every):
-        time.sleep(delay)   # не мешаем запуску Mike
-        while True:
+    def _loop(self, delay, every, full_every, stop_event, wake_event):
+        if stop_event.wait(delay):   # не мешаем запуску Mike
+            return
+        while not stop_event.is_set():
+            wake_event.clear()
+            if stop_event.is_set():
+                break
             try:
                 if self.kb is None:
                     self.kb = KB()
-                full = self._full or time.time() - self.last_full > full_every
-                self._full = False
+                with self._lifecycle_lock:
+                    full = self._full or time.time() - self.last_full > full_every
+                    self._full = False
                 self.sync(full=full)
                 self.ready.set()
                 self.error = ""
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"
                 print("база знаний:", self.error)
-            self._wake.wait(every)
-            self._wake.clear()
+            if stop_event.wait(0):
+                break
+            wake_event.wait(every)
 
     def sync(self, full: bool = True) -> int:
         t0 = time.time()
