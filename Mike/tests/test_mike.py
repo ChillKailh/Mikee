@@ -90,6 +90,27 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertEqual(registry.active_names, ())
 
 
+    def test_exclusive_operation_rejects_parallel_invocation_and_releases_lock(self):
+        lock = threading.Lock()
+        entered, release = threading.Event(), threading.Event()
+        result = []
+
+        def operation():
+            entered.set()
+            release.wait(2)
+            return "finished"
+
+        worker = threading.Thread(
+            target=lambda: result.append(background_tasks.run_exclusive(lock, operation)))
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        self.assertEqual(background_tasks.run_exclusive(lock, lambda: "duplicate"), (False, None))
+        release.set()
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result, [(True, "finished")])
+        self.assertEqual(background_tasks.run_exclusive(lock, lambda: "again"), (True, "again"))
+
     def test_replacement_start_failure_restores_current_instance(self):
         calls = []
         def fail_start():
