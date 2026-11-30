@@ -189,7 +189,7 @@ def run_research(topic, *, progress=None, cancel=None, timeout=900):
                                      role=task["role"]))
     gaps = _followup_questions(topic, findings, cancel, deadline)
     for index, question in enumerate(gaps, 1):
-        findings.append(_research_one(question, len(questions) + index, len(questions) + len(gaps),
+        findings.append(_research_one(question, len(tasks) + index, len(tasks) + len(gaps),
                                      cancel, deadline, progress))
     result = _synthesize(topic, topic, findings, "", cancel, deadline, progress)
     if not result:
@@ -207,7 +207,7 @@ def run_expert(system, prompt, *, progress=None, cancel=None, timeout=900):
                                      role=task["role"]))
     gaps = _followup_questions(prompt, findings, cancel, deadline)
     for index, question in enumerate(gaps, 1):
-        findings.append(_research_one(question, len(questions) + index, len(questions) + len(gaps),
+        findings.append(_research_one(question, len(tasks) + index, len(tasks) + len(gaps),
                                      cancel, deadline, progress))
     result = _synthesize(prompt, prompt, findings, system, cancel, deadline, progress)
     if not result:
