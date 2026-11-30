@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1994,6 +1995,41 @@ class TestTelegramAndTasks(unittest.TestCase):
 
 
 class TestAgentAndDiary(unittest.TestCase):
+    def test_agent_reservation_preserves_stop_before_worker_starts(self):
+        import agent
+        a = agent.Agent(None, None, None, None)
+        self.assertTrue(a.reserve())
+        a.stop()
+        self.assertTrue(a.cancelled)
+        self.assertIn("остановлено", a.run("задача", 1).lower())
+        self.assertFalse(a.running)
+        self.assertTrue(a.reserve())
+        self.assertFalse(a.cancelled)
+        a.release()
+
+    def test_agent_stop_interrupts_confirmation_wait(self):
+        import agent
+        entered = threading.Event()
+        holder = {}
+        def confirm(*_args):
+            entered.set()
+            holder["agent"].cancel_event.wait(1)
+            return not holder["agent"].cancelled
+        a = agent.Agent(lambda *args: '{"action":"click","target":"Отправить"}',
+                        confirm, lambda *args: None, lambda _text: None)
+        holder["agent"] = a
+        a._shot = lambda: (1280, 720, 1.0)
+        self.assertTrue(a.reserve())
+        def stop_after_confirmation():
+            entered.wait(1)
+            a.stop()
+        stopper = threading.Thread(target=stop_after_confirmation)
+        stopper.start()
+        result = a.run("задача", 1)
+        stopper.join(1)
+        self.assertIn("остановлено", result.lower())
+        self.assertFalse(a.running)
+
     def test_agent_safety(self):
         import agent
         a = agent.Agent(None, None, None, None)
