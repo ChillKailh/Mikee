@@ -337,6 +337,9 @@ class Expander:
         self.maps = []
         self.hooked = False
         self.on_expand = None   # callback(text) — печать в активное окно (через буфер обмена)
+        self._lock = threading.RLock()
+        self._workers = set()
+        self._accepting = False
 
     def rebuild(self):
         if not self.maps:
@@ -352,15 +355,35 @@ class Expander:
                     self.seqs[(self.PREFIX_SCAN, *codes)] = name
 
     def start(self, on_expand):
-        self.on_expand = on_expand
         self.rebuild()
-        if not self.hooked:
-            keyboard.hook(self._on_key)
-            self.hooked = True
+        with self._lock:
+            self.on_expand = on_expand
+            self._accepting = True
+            if not self.hooked:
+                keyboard.hook(self._on_key)
+                self.hooked = True
+
+    def stop(self, timeout=1.0):
+        """Отключить новые вставки и дождаться уже начатых клавиатурных действий."""
+        with self._lock:
+            self._accepting = False
+            if self.hooked:
+                keyboard.unhook(self._on_key)
+                self.hooked = False
+            workers = list(self._workers)
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        for worker in workers:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+        with self._lock:
+            alive = [worker for worker in self._workers if worker.is_alive()]
+        return not alive
 
     def _on_key(self, e):
-        if e.event_type != "down" or not self.seqs:
+        if e.event_type != "down":
             return
+        with self._lock:
+            if not self._accepting or not self.seqs:
+                return
         sc = e.scan_code
         if sc == 0x0E:                                   # Backspace
             if self.buf:
@@ -374,7 +397,14 @@ class Expander:
             for codes, name in self.seqs.items():
                 if seq[-len(codes):] == codes:
                     self.buf.clear()
-                    threading.Thread(target=self._expand, args=(len(codes) + 1, name), daemon=True).start()
+                    worker = threading.Thread(target=self._run_expand, args=(len(codes) + 1, name),
+                                              name="Mike-snippet-expand", daemon=True)
+                    self._workers.add(worker)
+                    try:
+                        worker.start()
+                    except Exception:
+                        self._workers.discard(worker)
+                        raise
                     return
             self.buf.clear()
             return
@@ -383,13 +413,24 @@ class Expander:
             return
         self.buf.append(sc)
 
+    def _run_expand(self, erase: int, name: str):
+        try:
+            self._expand(erase, name)
+        except Exception as exc:
+            print(f"[быстрые вставки] ошибка: {type(exc).__name__}: {exc}")
+        finally:
+            with self._lock:
+                self._workers.discard(threading.current_thread())
+
     def _expand(self, erase: int, name: str):
         time.sleep(0.05)
         for _ in range(erase):
             keyboard.send("backspace")
         text = snippets().get(name, "")
-        if text and self.on_expand:
-            self.on_expand(text)
+        with self._lock:
+            callback = self.on_expand if self._accepting else None
+        if text and callback:
+            callback(text)
 
 
 _expander = Expander()
@@ -397,6 +438,10 @@ _expander = Expander()
 
 def start_snippets(on_expand):
     _expander.start(on_expand)
+
+
+def stop_snippets(timeout=1.0):
+    return _expander.stop(timeout=timeout)
 
 
 # ---------- мышь и клавиатура для агента ----------
