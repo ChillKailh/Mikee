@@ -330,7 +330,7 @@ def confirm_pending(pend: dict) -> str:
     return "Не понял, что подтверждать."
 
 
-# ---------- запуски Claude, которые можно прервать (кнопка «Прервать», F10 во время «думаю») ----------
+# ---------- запускаемые задачи ИИ, которые можно прервать (кнопка «Прервать», F10 во время «думаю») ----------
 from brain import Cancelled, SentenceSplitter, local_oneshot, local_vision, needs_web, save_conversation  # noqa: E402
 from core import _cancel_flag  # noqa: E402
 
@@ -1562,7 +1562,7 @@ def research_command(t: str, text: str):
 _expert_lock = threading.Lock()
 
 
-def _expert_claude(system: str, prompt: str) -> str:
+def _expert_local(system: str, prompt: str) -> str:
     """Совместимый вызов: эксперт использует локальные последовательные веб-субагенты."""
     from local_research import run_expert
     return run_expert(
@@ -1586,7 +1586,7 @@ def _expert_deliver(exp: dict, text: str, origin: str, buttons=None, say: str = 
 def expert_seed(exp: dict, origin: str, auto: bool = False):
     """Собрать базовые знания эксперта. Вызывать под _expert_lock."""
     try:
-        raw = _expert_claude(experts.SEED_SYSTEM.format(topic=exp["topic"], n=config.EXPERT_MAX_AGENTS),
+        raw = _expert_local(experts.SEED_SYSTEM.format(topic=exp["topic"], n=config.EXPERT_MAX_AGENTS),
                              f"Тема эксперта: {exp['topic']}")
         n = experts.seed(exp, experts.parse_json(raw))
         if not n:
@@ -1627,7 +1627,7 @@ def expert_check(exp: dict, origin: str = "assistant", auto: bool = False):
                   + ("Доверенные сайты: " + ", ".join(srcs[:15]) + "\n" if srcs else "")
                   + "Проверь актуальность и верни JSON.")
         try:
-            raw = _expert_claude(experts.CHECK_SYSTEM.format(topic=exp["topic"], today=f"{datetime.date.today():%d.%m.%Y}",
+            raw = _expert_local(experts.CHECK_SYSTEM.format(topic=exp["topic"], today=f"{datetime.date.today():%d.%m.%Y}",
                                                              n=config.EXPERT_MAX_AGENTS, max_points=experts.MAX_POINTS), prompt)
             report = experts.parse_json(raw)
         except Exception as e:
