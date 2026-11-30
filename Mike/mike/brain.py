@@ -167,65 +167,63 @@ class SentenceSplitter:
 
 
 
-def ollama_chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None):
+def _ollama_model_name(model=None):
+    """Преобразовать прежнее имя уровня в установленный тег Ollama."""
+    if model in config.OLLAMA_MODELS:
+        return config.OLLAMA_MODELS[model]
+    if model in config.OLLAMA_MODELS.values():
+        return model
+    return config.OLLAMA_MODELS["default"]
+
+
+def ollama_chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None,
+                model=None, think=False):
     """Запрос к локальной модели Ollama."""
     import local_llm
     return local_llm.chat(messages, tools=tools, options=options, on_text=on_text, cancel=cancel,
-                          timeout=timeout, model=model)
+                          timeout=timeout, model=_ollama_model_name(model), think=think)
 
 
 def claude_oneshot(prompt: str, system: str, model: str, tools: str = "", cwd: str = None,
                    effort: str = "", status: bool = True, timeout: int = 0, foreground: bool = True) -> str:
-    """Один запрос к Claude без памяти разговора. tools — разрешённые инструменты (пусто — никаких)."""
-    exe = find_claude()
-    if not exe:
-        raise RuntimeError("Claude Code не найден")
+    """Совместимость со старыми вызовами: один запрос к локальной Ollama без истории."""
     if status:
         ui.status("thinking")
-    cmd = [exe, "-p", prompt, "--model", model, "--output-format", "json", *lean_args(system, tools),
-           "--no-session-persistence"]
-    if effort:
-        cmd += ["--effort", effort]
-    r = run_claude(cmd, timeout or config.CLAUDE_TIMEOUT, cwd=cwd or config.WORKDIR, foreground=foreground)
-    if r.returncode != 0:
-        raise RuntimeError(claude_error_text(r.stdout) if r.stdout else (r.stderr or "")[:300])
-    return json.loads(r.stdout).get("result", "")
+    import local_llm
+    import mcp_connectors
+    level = next((key for key, value in config.OLLAMA_MODELS.items()
+                  if value == _ollama_model_name(model)), "default")
+    messages = [{"role": "system", "content": str(system or "")},
+                {"role": "user", "content": str(prompt or "")}]
+    options = {"temperature": 0.2 if level == "deep" else 0.4,
+               "num_ctx": config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.OLLAMA_CONTEXT),
+               "num_predict": 1600 if level == "deep" else 1000}
+    if tools:
+        result = mcp_connectors.chat(
+            messages, mcp_config=config.MCP_SERVERS, prompt=prompt,
+            options=options, timeout=timeout or config.OLLAMA_TIMEOUT,
+            model=_ollama_model_name(model), think=(level == "deep"),
+        )
+    else:
+        result = local_llm.chat(
+            messages, options=options, timeout=timeout or config.OLLAMA_TIMEOUT,
+            model=_ollama_model_name(model), think=(level == "deep"),
+        )
+    return str((result.get("message") or {}).get("content") or "").strip()
 
 
 def claude_vision(prompt: str, system: str, model: str, image_path: str, effort: str = "low",
                   status: bool = False, timeout: int = 180, foreground: bool = True) -> str:
-    """Запрос к Claude с картинкой прямо в сообщении (stream-json), без инструментов вообще.
-    Вдвое дешевле и быстрее, чем через инструмент Read (замер: ~3,2 тыс. токенов и 5 с на страницу против ~6,9 тыс.
-    и 10 с), и безопаснее: у Claude нет ни одного инструмента — только ответить текстом."""
-    import base64
-    exe = find_claude()
-    if not exe:
-        raise RuntimeError("Claude Code не найден")
+    """Совместимость со старым названием: анализ изображения полностью локальной Vision-моделью."""
     if status:
         ui.status("thinking")
-    with open(image_path, "rb") as f:
-        data = base64.b64encode(f.read()).decode("ascii")
-    media = "image/png" if image_path.lower().endswith(".png") else "image/jpeg"
-    msg = {"type": "user", "message": {"role": "user", "content": [
-        {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}},
-        {"type": "text", "text": prompt}]}}
-    cmd = [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-           "--model", model, *lean_args(system, ""), "--no-session-persistence"]
-    if effort:
-        cmd += ["--effort", effort]
-    r = run_claude(cmd, timeout, stdin_text=json.dumps(msg, ensure_ascii=False) + "\n", foreground=foreground)
-    result = None
-    for line in (r.stdout or "").splitlines():
-        if line.startswith("{") and '"result"' in line:
-            try:
-                ev = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if ev.get("type") == "result":
-                result = ev
-    if not result or result.get("is_error"):
-        raise RuntimeError(claude_error_text(json.dumps(result)) if result else (r.stderr or "нет ответа")[:300])
-    return result.get("result", "")
+    import local_llm
+    return local_llm.vision_chat(
+        prompt, system, image_path, timeout=timeout or config.OLLAMA_TIMEOUT,
+        model=config.OLLAMA_VISION_MODEL,
+        options={"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200},
+    )
+
 
 
 # ---------- Claude Code CLI ----------
