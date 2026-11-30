@@ -95,19 +95,11 @@ CODE_OLLAMA_CONTEXT = 8192
 OLLAMA_KEEP_ALIVE = "2m"
 MCP_SERVERS = {"servers": []}
 CODE_USER_MCP = True
-CODE_CONTEXT7 = False
 INTEGRATION_PATTERN = r"\b(календар|почт|gmail|notion|vercel|slack|jira|todoist|trello|задач|drive|диск)\w*"
-INTEGRATION_READONLY = r"^(list|get|search|fetch|read|query|find|describe|view|show)"
-CODE_USER_MCP = True
-CODE_CONTEXT7 = False
-INTEGRATION_PATTERN = r"\\b(календар|почт|gmail|notion|vercel|slack|jira|todoist|trello|задач|drive|диск)\\w*"
 INTEGRATION_READONLY = r"^(list|get|search|fetch|read|query|find|describe|view|show)"
 ASSISTANT_BACKEND = "ollama"
 MODELS = dict(OLLAMA_MODELS)
 WORKDIR = os.path.expanduser("~")
-CLAUDE_TIMEOUT = OLLAMA_TIMEOUT
-USAGE_ALERTS = False
-USAGE_SPEAK = False
 
 # ----- Экономия токенов -----
 # Веб-поиск подключается к вопросу, только если в нём есть эти слова (иначе ответ без инструментов —
