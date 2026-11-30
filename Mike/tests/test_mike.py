@@ -616,6 +616,43 @@ class TestUsage(unittest.TestCase):
         self.assertIn("Ollama недоступна", monitor.summary())
 
 
+class TestLearningStore(unittest.TestCase):
+    def setUp(self):
+        import learning
+        self.l = learning
+        self.l.DATA_FILE = os.path.join(tempfile.mkdtemp(), "learning.json")
+
+    def test_pending_does_not_affect_context_until_approved(self):
+        item = self.l.propose("После ответа сначала уточняй, если условие двусмысленное.")
+        self.assertIsNotNone(item)
+        self.assertEqual(self.l.context(), "")
+        self.assertIsNone(self.l.propose("После ответа сначала уточняй, если условие двусмысленное."))
+        accepted = self.l.accept(item["id"])
+        self.assertIsNotNone(accepted)
+        self.assertIn("уточняй", self.l.context())
+        self.assertEqual(self.l.pending(), [])
+
+    def test_reject_and_remove(self):
+        item = self.l.propose("Сверяй важные факты с источниками.")
+        self.assertTrue(self.l.reject(item["id"]))
+        self.assertEqual(self.l.pending(), [])
+        approved = self.l.propose("Не утверждай, что запускал тесты, если не запускал.")
+        self.l.accept(approved["id"])
+        self.assertTrue(self.l.remove(approved["id"]))
+        self.assertEqual(self.l.context(), "")
+
+    def test_bounds_and_backup(self):
+        with self.assertRaises(ValueError):
+            self.l.propose("")
+        with self.assertRaises(ValueError):
+            self.l.propose("x" * (self.l.MAX_LESSON_CHARS + 1))
+        first = self.l.propose("Используй короткие ответы.")
+        self.l.accept(first["id"])
+        second = self.l.propose("Проверяй противоречия.")
+        self.l.accept(second["id"])
+        self.assertTrue(os.path.isfile(self.l.DATA_FILE + ".bak"))
+
+
 class TestSettings(unittest.TestCase):
     def test_save_and_apply(self):
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
