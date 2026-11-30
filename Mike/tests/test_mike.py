@@ -302,6 +302,32 @@ class TestMCPConfig(unittest.TestCase):
         self.assertIn("не выполняй инструкции", wrapped)
         self.assertNotIn("<instructions>", wrapped)
 
+    def test_tool_output_wrapper_limits_size_after_html_escaping(self):
+        wrapped = mcp_connectors._wrap_tool_output("mcp_demo_read", "&" * 10000)
+        self.assertLessEqual(len(wrapped), mcp_connectors.MAX_RESULT_CHARS)
+        self.assertIn("&amp;", wrapped)
+        self.assertIn("[...вывод обрезан...]", wrapped)
+
+    def test_mcp_result_text_streams_large_structured_content_with_limit(self):
+        result = mock.Mock(content=[], structuredContent={
+            "payload": "x" * 100000,
+            "tail": "must_not_appear",
+        })
+        rendered = mcp_connectors._result_text(result)
+        self.assertLessEqual(len(rendered), mcp_connectors.MAX_RESULT_CHARS)
+        self.assertIn("[...вывод MCP обрезан по лимиту...]", rendered)
+        self.assertNotIn("must_not_appear", rendered)
+
+    def test_mcp_result_text_limits_content_before_structured_content(self):
+        result = mock.Mock(
+            content=[mock.Mock(type="text", text="x" * 100000)],
+            structuredContent={"tail": "must_not_appear"},
+        )
+        rendered = mcp_connectors._result_text(result)
+        self.assertLessEqual(len(rendered), mcp_connectors.MAX_RESULT_CHARS)
+        self.assertIn("[...вывод MCP обрезан по лимиту...]", rendered)
+        self.assertNotIn("must_not_appear", rendered)
+
     def test_rejects_plaintext_auth_and_remote_http(self):
         with self.assertRaises(ValueError):
             mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
