@@ -3170,10 +3170,10 @@ class TestSelfBuildEnvironment(unittest.TestCase):
         import selfbuild
         class Completed:
             returncode = 0
-            stdout = "@@RESULT@@[]\\n"
+            stdout = "@@RESULT@@[]"
             stderr = ""
         with mock.patch.object(selfbuild.subprocess, "run", return_value=Completed()):
-            result = selfbuild.sandbox_test("TRIGGERS = ['demo']\\ndef run(text): return 'ok'\\n")
+            result = selfbuild.sandbox_test("TRIGGERS = ['demo']")
         self.assertFalse(result["ok"])
         self.assertEqual(result["tests"], [])
         self.assertIn("неверной структуры", result["error"])
