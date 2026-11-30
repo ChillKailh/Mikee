@@ -3374,6 +3374,19 @@ class TestKnowledge(unittest.TestCase):
             self.assertFalse(any("linked-dir" in p for p in paths))
         self.assertFalse(any("junction-dir" in p for p in paths))
 
+    def test_kb_supports_in_memory_database(self):
+        kb = self.k.KB(":memory:", embed=self.fake_embed, dim=64)
+        try:
+            self.assertEqual(kb.stats()["items"], 0)
+        finally:
+            kb.close()
+
+    def test_load_json_uses_default_for_invalid_encoding(self):
+        path = os.path.join(self.dir, "invalid.json")
+        with open(path, "wb") as f:
+            f.write(b"\\xff\\xfe\\xfa")
+        self.assertEqual(self.k._load_json(path, {"fallback": True}), {"fallback": True})
+
     def test_chunks(self):
         self.assertEqual(self.k.chunk_text("Коротко."), ["Коротко."])
         chunks = self.k.chunk_text("Первое предложение про погоду. " * 100)
