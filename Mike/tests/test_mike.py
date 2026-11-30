@@ -2922,7 +2922,20 @@ class TestDesktopWindowSafety(unittest.TestCase):
         with mock.patch.object(desktop, "windows", return_value=live), \
                 mock.patch.object(desktop, "close_window") as close:
             self.assertEqual(desktop.close_windows_matching(snapshots), 1)
-            close.assert_called_once_with(100)
+            close.assert_called_once_with(100, expected_pid=10)
+
+    def test_close_window_rechecks_hwnd_process_before_posting(self):
+        import desktop
+        with mock.patch.object(desktop.user32, "IsWindow", return_value=True), \
+                mock.patch.object(desktop, "_pid", return_value=99), \
+                mock.patch.object(desktop.user32, "PostMessageW") as post:
+            self.assertFalse(desktop.close_window(123, expected_pid=100))
+            post.assert_not_called()
+        with mock.patch.object(desktop.user32, "IsWindow", return_value=True), \
+                mock.patch.object(desktop, "_pid", return_value=100), \
+                mock.patch.object(desktop.user32, "PostMessageW", return_value=1) as post:
+            self.assertTrue(desktop.close_window(123, expected_pid=100))
+            post.assert_called_once()
 
     def test_close_windows_rejects_malformed_snapshot(self):
         import desktop
