@@ -1,0 +1,7 @@
+
+# Python local environment
+Python/Python313/
+
+# Local AI models
+Python/*.gguf
+Python/*.exe
