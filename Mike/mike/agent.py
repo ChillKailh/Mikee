@@ -12,6 +12,7 @@
 import json
 import os
 import re
+import threading
 import time
 
 import desktop
@@ -64,11 +65,29 @@ class Agent:
         self.before_shot, self.after_shot = before_shot, after_shot
         self.open_app = open_app
         self.terminal_open = False
-        self.cancelled = False
+        self.cancel_event = threading.Event()
+        self._state_lock = threading.RLock()
         self.running = False
 
+    @property
+    def cancelled(self):
+        return self.cancel_event.is_set()
+
+    def reserve(self):
+        """Занять экранного агента до запуска worker, исключив гонку с остановкой."""
+        with self._state_lock:
+            if self.running:
+                return False
+            self.cancel_event.clear()
+            self.running = True
+            return True
+
     def stop(self):
-        self.cancelled = True
+        self.cancel_event.set()
+
+    def release(self):
+        with self._state_lock:
+            self.running = False
 
     def _shot(self) -> tuple:
         from PIL import ImageGrab
@@ -107,7 +126,10 @@ class Agent:
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or step.get("keys", "").lower() in ("alt+f4", "delete", "shift+delete")
 
     def run(self, goal: str, max_steps: int = 15) -> str:
-        self.cancelled, self.running = False, True
+        with self._state_lock:
+            if not self.running:
+                self.cancel_event.clear()
+                self.running = True
         desktop.dpi_aware_thread()
         history, fails = [], 0
         try:
@@ -143,7 +165,11 @@ class Agent:
                     detail = f"{note}\nДействие: {act}" + (f" «{step.get('text')}»" if step.get("text") else "") + \
                              (f" {step.get('keys')}" if step.get("keys") else "")
                     if not self.confirm(title, detail):
+                        if self.cancelled:
+                            return "Остановлено по вашей команде."
                         return "Остановился: вы не разрешили это действие."
+                if self.cancelled:
+                    return "Остановлено по вашей команде."
                 result = self._do(step, scale)
                 history.append(f"{i}. {act} {step.get('name', '') or step.get('target', '') or step.get('keys', '') or ''} — {note}"
                                + (f" → {result}" if result else ""))
@@ -155,7 +181,7 @@ class Agent:
             except OSError:
                 pass
             self.terminal_open = False
-            self.running = False
+            self.release()
 
     def _do(self, step: dict, scale: float):
         act = step["action"]
