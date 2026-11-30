@@ -106,7 +106,9 @@ def _validate_url(url, *, resolve=True):
             raise WebError("У сайта нет доступного сетевого адреса.")
     else:
         addresses = []
-    if any(not address.is_global for address in addresses):
+    normalized = [address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped else address
+                  for address in addresses]
+    if any(not address.is_global for address in normalized):
         raise WebError("Локальные, зарезервированные и частные IP-адреса недоступны.")
     return urllib.parse.urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, parts.fragment))
 

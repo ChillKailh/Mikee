@@ -326,6 +326,23 @@ class TestWebTools(unittest.TestCase):
         self.assertNotIn("ignore me", result)
         self.assertIn("https://example.com/", result)
 
+    def test_ipv4_mapped_ipv6_private_addresses_are_blocked(self):
+        for url in ("https://[::ffff:127.0.0.1]/", "https://[::ffff:192.168.1.1]/",
+                    "https://[::ffff:10.0.0.1]/"):
+            with self.subTest(url=url), self.assertRaises(web_tools.WebError):
+                web_tools.validate_public_url(url)
+
+    def test_dns_with_mixed_public_and_private_answers_is_blocked(self):
+        public = ("8.8.8.8", 443)
+        private = ("127.0.0.1", 443)
+        answers = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", public),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", private),
+        ]
+        with mock.patch.object(web_tools.socket, "getaddrinfo", return_value=answers):
+            with self.assertRaises(web_tools.WebError):
+                web_tools.validate_public_url("https://mixed.example/")
+
     def test_private_urls_and_secret_queries_are_blocked(self):
         for url in ("file:///tmp/secret", "http://localhost/", "http://127.0.0.1/",
                     "http://192.168.1.2/", "https://example.com/?access_token=abc"):
