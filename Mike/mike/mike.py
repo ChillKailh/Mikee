@@ -331,9 +331,10 @@ def confirm_pending(pend: dict) -> str:
     if pend["kind"] == "selfbuild":
         return install_selfbuild(pend["res"])
     if pend["kind"] == "close_windows":
-        for h in pend["hwnds"]:
-            desktop.close_window(h)
-        return f"Закрываю {', '.join(pend['names'])}."
+        closed = desktop.close_windows_matching(pend.get("windows", []))
+        if not closed:
+            return "Не закрыл окна: они уже закрыты или изменились после запроса."
+        return f"Закрываю окон: {closed} из {len(pend.get('windows', []))}."
     if pend["kind"] == "empty_bin":
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
                        capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -1004,7 +1005,14 @@ def app_window_command(t: str):
         if not wins:
             return None
         names = sorted({desktop.app_name(w["exe"]) for w in wins})
-        set_pending({"kind": "close_windows", "hwnds": [w["hwnd"] for w in wins], "names": names})
+        set_pending({
+            "kind": "close_windows",
+            "windows": [
+                {"hwnd": w["hwnd"], "pid": w["pid"], "exe": w["exe"], "title": w["title"]}
+                for w in wins
+            ],
+            "names": names,
+        })
         return f"Закрыть {', '.join(names)} (окон: {len(wins)})? Скажите да или нет."
     return None
 
