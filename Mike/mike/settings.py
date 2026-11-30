@@ -1,0 +1,225 @@
+"""Пользовательские настройки Mike (settings.json) поверх значений по умолчанию из config.py.
+
+Окно настроек в приложении читает SCHEMA и сохраняет изменения сюда; config.py править не нужно.
+"""
+import json
+import os
+import sys
+
+import config
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SETTINGS_FILE = os.path.join(HERE, "settings.json")
+STARTUP_FILE = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup\Mike.vbs")
+
+# key: (подпись, тип, варианты, нужен ли перезапуск)
+SCHEMA = {
+    "ASSISTANT_BACKEND": ("Модель для обычного чата", "choice", ["ollama", "claude"], False),
+    "MCP_SERVERS": ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
+    "WAKE_ENABLED":   ("Слушать слово «Майк»", "bool", None, False),
+    "MIC_DEVICE":     ("Микрофон", "mic", None, True),
+    "WINDOW_KEY":     ("Клавиша окна Mike (нажать — открыть, ещё раз — спрятать)", "choice",
+                       ["f8", "f7", "f9", "f10", "f12", "pause", "scroll lock", "off"], True),
+    "DICTATE_HOTKEY": ("Клавиша диктовки (зажать — текст в активное окно)", "choice",
+                       ["f9", "f8", "f7", "f10", "f12", "pause", "scroll lock", "off"], True),
+    "HOTKEY":         ("Клавиша «говорить с Mike» (зажать)", "choice",
+                       ["f10", "f9", "f8", "f7", "f12", "pause", "scroll lock", "off"], True),
+    "STT_ENGINE":     ("Распознавание речи", "choice", ["gigaam", "whisper-gpu", "whisper-cpu"], True),
+    "TTS_ENGINE":     ("Голос", "choice", ["fish", "edge", "piper"], False),
+    "FISH_MODEL":     ("Модель голоса Fish Audio", "choice", ["s2.1-pro-free", "s2.1-pro"], False),
+    "FISH_SPEED":     ("Скорость речи", "choice", [0.9, 1.0, 1.1, 1.2], False),
+    "SOUND_CUES":     ("Звук, когда Mike начинает слушать и принимает команду", "bool", None, False),
+    "OVERLAY_ENABLED": ("Плашка «слушаю / говорю» на экране", "bool", None, False),
+    "USAGE_ALERTS":   ("Сообщать о каждых 10% лимита Claude", "bool", None, False),
+    "USAGE_SPEAK":    ("Говорить уведомления о лимите голосом", "bool", None, False),
+    "STOP_BY_VOICE":  ("Останавливать речь словом «стоп» (экспериментально)", "bool", None, False),
+    "FOLLOWUP_CONVERSATION": ("Слушать уточнение после ответа без «Майк»", "bool", None, False),
+    "MORNING_BRIEFING": ("Утренняя сводка при первом запуске за день", "bool", None, False),
+    "HOME_CITY":      ("Город для погоды", "text", None, False),
+    "CALENDAR_ICS_URL": ("Google Календарь: секретная ссылка iCal (Настройки календаря → «Секретный адрес в формате iCal»)",
+                         "secret", None, False),
+    "TODOIST_TOKEN":  ("Todoist: токен API (Настройки → Интеграции → Для разработчиков)", "secret", None, False),
+    "ASSIST_EFFORT":  ("Усилие модели для вопросов (авто — по модели и вашей просьбе)", "choice",
+                       ["auto", "low", "medium", "high", "xhigh", "max"], False),
+    "TG_ENABLED":     ("Telegram: Mike отвечает в вашем боте (команды — только от привязанного владельца)", "bool", None, True),
+    "TG_NOTIFY":      ("Telegram: присылать напоминания, лимит, разрешения, когда окна Mike не видно", "bool", None, False),
+    "TASK_MODEL":     ("Регулярные задачи ИИ: модель", "choice", ["fast", "default"], False),
+    "HANDNOTES_ENABLED": ("Конспекты с планшета: распознавать рукописные тетради из папки в OneDrive", "bool", None, True),
+    "HANDNOTES_MAX_PER_DAY": ("Конспекты: не больше страниц в день (~3 тыс. токенов каждая)", "choice",
+                              [20, 40, 80, 150], False),
+    "KB_ENABLED":     ("База знаний: поиск по смыслу в разговорах, заметках и ваших папках (локально)", "bool", None, True),
+    "KB_RAG":         ("Подсказывать Claude найденное в базе (+~300 токенов, только если нашлось похожее)", "bool", None, False),
+    "CODE_CONTEXT7":  ("Код: Context7 — актуальная документация библиотек", "bool", None, True),
+    "CODE_USER_MCP":  ("Код: подключать мои MCP-серверы (+~3 тыс. токенов на запрос)", "bool", None, False),
+    "CODE_SKILLS":    ("Код: мои навыки и плагины Claude Code (+~6 тыс.)", "bool", None, False),
+    "CODE_ALL_TOOLS": ("Код: все инструменты Claude Code (+~20 тыс.)", "bool", None, False),
+    "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
+}
+LABELS = {"ollama": "Qwen3.5 4B · локально", "claude": "Claude · облако", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
+          "whisper-cpu": "Whisper small (процессор)", "fish": "Джарвис (Fish Audio)",
+          "edge": "Microsoft (Edge)", "piper": "Офлайн (Piper)", "s2.1-pro-free": "бесплатная",
+          "s2.1-pro": "платная, качественнее", "f9": "F9", "f8": "F8", "f7": "F7", "f10": "F10", "f12": "F12",
+          "pause": "Pause", "scroll lock": "Scroll Lock", "off": "выключена",
+          "fast": "Haiku — экономно", "default": "Sonnet — подробнее"}
+EFFORT_LABELS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое",
+                 "xhigh": "очень высокое", "max": "максимум (дорого)"}
+
+
+def _load():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def apply():
+    """Подставить сохранённые настройки в config при запуске."""
+    import secret_store
+    data, migrate = _load(), False
+    for key, value in data.items():
+        if key in SCHEMA and key != "AUTOSTART":
+            if key == "MCP_SERVERS":
+                try:
+                    from mcp_connectors import validate_config
+                    value = validate_config(value)
+                except (ValueError, TypeError) as exc:
+                    print(f"настройки MCP повреждены; коннекторы отключены: {type(exc).__name__}")
+                    value = {"servers": []}
+            if SCHEMA[key][1] == "secret" and value:
+                if not str(value).startswith(secret_store.PREFIX):
+                    data[key], migrate = secret_store.protect(value), True     # старый открытый ключ — шифруем
+                value = secret_store.unprotect(data[key])
+            setattr(config, key, value)
+    if migrate:
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def current() -> dict:
+    """Текущие значения и описание полей — для окна настроек."""
+    out = []
+    for key, (label, kind, options, restart) in SCHEMA.items():
+        value = autostart_enabled() if key == "AUTOSTART" else getattr(config, key, None)
+        if kind == "secret":
+            value = bool(value)        # сам секрет в окно не отдаём — только «сохранён ли»
+        elif kind == "json":
+            value = json.dumps(value or {"servers": []}, ensure_ascii=False, indent=2)
+        if kind == "mic":
+            options = ["auto"] + [name for _, name in audio_devices_list()]
+            kind = "choice"
+        labels = EFFORT_LABELS if key == "ASSIST_EFFORT" else LABELS
+        out.append({"key": key, "label": label, "kind": kind, "value": value, "restart": restart,
+                    "options": [{"value": o, "label": labels.get(o, str(o))} for o in (options or [])]})
+    return out
+
+
+def audio_devices_list():
+    import audio_devices
+    return audio_devices.list_inputs()
+
+
+def save(changes: dict) -> bool:
+    """Сохранить изменения. Возвращает True, если нужен перезапуск."""
+    data = _load()
+    changes = dict(changes)
+    if "MCP_SERVERS" in changes:
+        try:
+            from mcp_connectors import validate_config
+            raw = changes["MCP_SERVERS"]
+            changes["MCP_SERVERS"] = validate_config(json.loads(raw) if isinstance(raw, str) else raw)
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Настройки MCP: {exc}") from exc
+    need_restart = False
+    for key, value in changes.items():
+        if key not in SCHEMA:
+            continue
+        kind, options, restart = SCHEMA[key][1], SCHEMA[key][2], SCHEMA[key][3]
+        if kind == "mic":
+            options = ["auto"] + [name for _, name in audio_devices_list()]
+        if kind == "bool":
+            value = bool(value)
+        elif kind == "text":
+            value = str(value).strip()[:80]
+            if not value:
+                continue
+        elif kind == "json":
+            pass
+        elif kind == "secret":
+            value = str(value).strip()
+            if not value:
+                continue
+            value = "" if value == "-" else value[:600]
+        elif options and value not in options:
+            matched = [o for o in options if str(o) == str(value)]
+            if not matched:
+                continue
+            value = matched[0]
+        if key == "AUTOSTART":
+            set_autostart(value)
+            data[key] = value          # запоминаем выбор: Mike сам восстановит пропавшую запись
+            continue
+        if getattr(config, key, None) != value and restart:
+            need_restart = True
+        if kind == "secret":
+            import secret_store
+            data[key] = secret_store.protect(value) if value else ""   # в файле — только зашифрованное
+        else:
+            data[key] = value
+        setattr(config, key, value)
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    return need_restart
+
+
+# ---------- автозапуск ----------
+# Обычная запись автозагрузки пользователя (HKCU\...\Run), как у Telegram и Discord: видна в
+# «Диспетчер задач → Автозагрузка». Задержку 30 с делает сам Mike (ключ --autostart) — без скриптов .vbs,
+# которые удаляют «чистильщики» и антивирусы. При каждом запуске Mike проверяет, что запись на месте.
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "Mike"
+
+
+def autostart_command() -> str:
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if not os.path.exists(pythonw):
+        pythonw = sys.executable
+    return f'"{pythonw}" "{os.path.join(HERE, "mike.py")}" --autostart'
+
+
+def _run_value():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, RUN_NAME)[0]
+    except OSError:
+        return None
+
+
+def autostart_enabled() -> bool:
+    return bool(_run_value()) or os.path.exists(STARTUP_FILE)
+
+
+def set_autostart(on: bool):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        if on:
+            winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(k, RUN_NAME)
+            except OSError:
+                pass
+    if os.path.exists(STARTUP_FILE):   # старый способ (Mike.vbs) больше не нужен
+        os.remove(STARTUP_FILE)
+
+
+def ensure_autostart() -> str:
+    """При запуске Mike: если автозапуск включён, а запись пропала или указывает на старый путь — вернуть."""
+    if not _load().get("AUTOSTART", False):
+        return ""
+    if _run_value() == autostart_command():
+        return ""
+    set_autostart(True)
+    return "автозапуск восстановлен"

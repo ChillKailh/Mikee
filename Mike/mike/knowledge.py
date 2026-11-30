@@ -1,0 +1,501 @@
+"""База знаний Mike — локальная векторная база: поиск по смыслу во всём, что Mike о вас знает.
+
+Что в ней: долгая память («запомни, что…»), заметки, история разговоров, записи «добавь в базу…»
+(файл knowledge.md), дневники проектов «Кода» (LESSONS.md) и ваши папки с документами (.md .txt .pdf .docx).
+
+Как устроена:
+- смысл текста — вектор из локальной модели paraphrase-multilingual-MiniLM-L12-v2 (fastembed/ONNX, ~220 МБ,
+  русский язык; ничего не уходит в интернет, лимит Claude не тратит);
+- хранилище — SQLite: векторы в sqlite-vec, плюс полнотекстовый индекс FTS5 для имён и редких слов;
+  поиск гибридный (оба списка сливаются по RRF);
+- индекс — производные данные (%LOCALAPPDATA%\\Mike\\knowledge.db): его можно удалить, Mike построит заново.
+  Исходники остаются в папке mike и в ваших папках.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HERE, "cache"), "Mike")
+DB_FILE = os.path.join(DATA_DIR, "knowledge.db")
+MODELS_DIR = os.path.join(DATA_DIR, "models")
+MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DIM = 384
+KB_NOTES_FILE = os.path.join(HERE, "knowledge.md")          # записи «добавь в базу…» (человекочитаемо)
+FOLDERS_FILE = os.path.join(HERE, "knowledge_folders.json")  # ваши папки с документами
+
+FILE_TYPES = (".md", ".txt", ".pdf", ".docx")
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "cache"}
+MAX_FILE_MB = 15
+CHUNK, OVERLAP = 900, 150
+
+SOURCE_RU = {"memory": "память", "notes": "заметка", "history": "разговор", "kb": "база", "diary": "дневник",
+             "handnotes": "конспект",
+             "files": "файл", "project": "проект"}
+
+
+# ---------- текст → куски ----------
+def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list:
+    """Куски ~size символов с перекрытием; режем по абзацам и предложениям, а не посреди слова."""
+    text = re.sub(r"[ \t]+", " ", text.replace("\r", "")).strip()
+    if len(text) <= size:
+        return [text] if text else []
+    parts = re.split(r"(?<=[.!?…])\s+|\n{2,}", text)
+    chunks, cur = [], ""
+    for p in parts:
+        p = p.strip()
+        if not p:
+            continue
+        while len(p) > size:                      # очень длинное «предложение» (таблица, код)
+            cut = p.rfind(" ", 0, size)
+            cut = cut if cut > size // 2 else size
+            parts_head, p = p[:cut], p[cut:].strip()
+            if cur:
+                chunks.append(cur); cur = ""
+            chunks.append(parts_head)
+        if len(cur) + len(p) + 1 > size and cur:
+            chunks.append(cur)
+            cur = cur[-overlap:].split(" ", 1)[-1] + " " + p   # хвост прошлого куска — для связности
+        else:
+            cur = (cur + " " + p).strip()
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def read_file(path: str) -> str:
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".md", ".txt"):
+        for enc in ("utf-8", "cp1251"):
+            try:
+                with open(path, encoding=enc) as f:
+                    return f.read()
+            except UnicodeDecodeError:
+                continue
+        return ""
+    if ext == ".pdf":
+        from pypdf import PdfReader
+        return "\n\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
+    if ext == ".docx":
+        import docx
+        return "\n\n".join(p.text for p in docx.Document(path).paragraphs)
+    return ""
+
+
+def _h(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+# ---------- модель эмбеддингов ----------
+IDLE_UNLOAD = 600   # модель смысла (~500 МБ) выгружается после 10 минут без поиска и индексации
+
+
+class Embedder:
+    """Ленивая модель: грузится при поиске или индексации (~1,7 с) и выгружается после IDLE_UNLOAD простоя.
+    warm() — загрузить заранее в фоне (Mike зовёт её, когда вы начинаете говорить), чтобы не ждать."""
+
+    def __init__(self):
+        self._m = None
+        self._lock = threading.Lock()
+        self.last_used = 0.0
+        self._watching = False
+
+    def _model(self):
+        with self._lock:
+            self.last_used = time.time()
+            if self._m is None:
+                os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+                from fastembed import TextEmbedding
+                os.makedirs(MODELS_DIR, exist_ok=True)
+                try:   # уже скачана — без обращения к интернету
+                    self._m = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2, local_files_only=True)
+                except Exception:
+                    self._m = TextEmbedding(MODEL, cache_dir=MODELS_DIR, threads=2)
+                if not self._watching:
+                    self._watching = True
+                    threading.Thread(target=self._watch, daemon=True).start()
+            return self._m
+
+    def _watch(self):
+        import gc
+        while True:
+            time.sleep(60)
+            with self._lock:
+                if self._m is not None and time.time() - self.last_used > IDLE_UNLOAD:
+                    self._m = None
+                    gc.collect()
+
+    @property
+    def loaded(self) -> bool:
+        return self._m is not None
+
+    def warm(self):
+        if self._m is None:
+            threading.Thread(target=self._model, daemon=True).start()
+        else:
+            self.last_used = time.time()
+
+    def __call__(self, texts: list, query: bool = False) -> np.ndarray:
+        m = self._model()
+        # пачки по 8: меньше пиковая память onnxruntime, на скорости почти не сказывается
+        vecs = np.array(list(m.query_embed(texts) if query else m.embed(texts, batch_size=8)), dtype=np.float32)
+        self.last_used = time.time()
+        return vecs / np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9)
+
+
+# ---------- база ----------
+class KB:
+    def __init__(self, path: str = DB_FILE, embed=None, dim: int = DIM):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        import sqlite_vec
+        self.embed = embed or Embedder()
+        self.dim = dim
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.enable_load_extension(True)
+        sqlite_vec.load(self.db)
+        self.db.enable_load_extension(False)
+        self.db.executescript(f"""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS docs(source TEXT, ref TEXT, hash TEXT, title TEXT, ts REAL,
+                                            PRIMARY KEY(source, ref));
+            CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, source TEXT, ref TEXT, chunk INTEGER,
+                                             text TEXT, title TEXT, ts REAL);
+            CREATE INDEX IF NOT EXISTS items_doc ON items(source, ref);
+            CREATE VIRTUAL TABLE IF NOT EXISTS vec USING vec0(embedding float[{dim}]);
+            CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+        """)
+        self.db.commit()
+
+    # --- запись ---
+    def _delete_doc(self, source: str, ref: str):
+        ids = [r[0] for r in self.db.execute("SELECT id FROM items WHERE source=? AND ref=?", (source, ref))]
+        for i in ids:
+            self.db.execute("DELETE FROM vec WHERE rowid=?", (i,))
+            self.db.execute("DELETE FROM fts WHERE rowid=?", (i,))
+        self.db.execute("DELETE FROM items WHERE source=? AND ref=?", (source, ref))
+        self.db.execute("DELETE FROM docs WHERE source=? AND ref=?", (source, ref))
+
+    def _put_doc(self, source: str, ref: str, hsh: str, title: str, ts: float, chunks: list, vecs):
+        self._delete_doc(source, ref)
+        for n, (text, v) in enumerate(zip(chunks, vecs)):
+            cur = self.db.execute("INSERT INTO items(source, ref, chunk, text, title, ts) VALUES(?,?,?,?,?,?)",
+                                  (source, ref, n, text, title, ts))
+            self.db.execute("INSERT INTO vec(rowid, embedding) VALUES(?, ?)", (cur.lastrowid, v.astype(np.float32).tobytes()))
+            self.db.execute("INSERT INTO fts(rowid, text) VALUES(?, ?)", (cur.lastrowid, text))
+        self.db.execute("INSERT INTO docs(source, ref, hash, title, ts) VALUES(?,?,?,?,?)", (source, ref, hsh, title, ts))
+
+    def sync_source(self, source: str, docs: list, complete: bool = True) -> int:
+        """docs: [(ref, hash, title, ts, loader)], loader() → список кусков текста.
+        Меняется только то, что изменилось; complete=True — удалить документы, которых больше нет."""
+        changed = 0
+        with self.lock:
+            known = dict(self.db.execute("SELECT ref, hash FROM docs WHERE source=?", (source,)).fetchall())
+        seen = set()
+        for ref, hsh, title, ts, loader in docs:
+            seen.add(ref)
+            if known.get(ref) == hsh:
+                continue
+            # чтение файла и векторы — без блокировки: поиск в это время работает
+            try:
+                chunks = [c for c in loader() if c.strip()]
+                vecs = self.embed(chunks) if chunks else []
+            except Exception as e:
+                print(f"база знаний: не прочитал {title}: {type(e).__name__}")
+                chunks, vecs = [], []
+            with self.lock:
+                self._put_doc(source, ref, hsh, title, ts, chunks, vecs)
+                self.db.commit()
+            changed += 1
+        if complete:
+            with self.lock:
+                for ref in set(known) - seen:
+                    self._delete_doc(source, ref)
+                    changed += 1
+                self.db.commit()
+        return changed
+
+    # --- поиск ---
+    def search(self, query: str, k: int = 5, sources=None, min_score: float = 0.0) -> list:
+        """Гибридный поиск: по смыслу (векторы) + по словам (FTS5), слияние RRF.
+        score — косинусная близость (0…1) для найденного по смыслу, иначе 0."""
+        query = (query or "").strip()
+        if not query:
+            return []
+        qv = self.embed([query], query=True)[0]
+        with self.lock:
+            n_items = self.db.execute("SELECT count(*) FROM items").fetchone()[0]
+            if not n_items:
+                return []
+            pool = min(max(k * 6, 30), n_items)
+            vec_hits = self.db.execute("SELECT rowid, distance FROM vec WHERE embedding MATCH ? AND k = ?",
+                                       (qv.astype(np.float32).tobytes(), pool)).fetchall()
+            words = [w for w in re.findall(r"\w+", query.lower()) if len(w) >= 3][:12]
+            fts_hits = []
+            if words:
+                # грубая «основа» слова: «микрофона» найдёт «микрофон», «микрофоны»
+                q = " OR ".join(f'"{w[:max(4, len(w) - 2)]}"*' for w in words)
+                try:
+                    fts_hits = self.db.execute("SELECT rowid FROM fts WHERE fts MATCH ? ORDER BY rank LIMIT ?",
+                                               (q, pool)).fetchall()
+                except sqlite3.OperationalError:
+                    fts_hits = []
+            scores, cos = {}, {}
+            fts_ids = {r[0] for r in fts_hits}
+            for rank, (rid, dist) in enumerate(vec_hits):
+                scores[rid] = scores.get(rid, 0) + 1 / (60 + rank)
+                cos[rid] = max(0.0, 1 - float(dist) ** 2 / 2)       # векторы нормированы: L2 → косинус
+            for rank, (rid,) in enumerate(fts_hits):
+                scores[rid] = scores.get(rid, 0) + 1 / (60 + rank)
+            out = []
+            for rid in sorted(scores, key=scores.get, reverse=True):
+                row = self.db.execute("SELECT source, ref, chunk, text, title, ts FROM items WHERE id=?", (rid,)).fetchone()
+                if not row or (sources and row[0] not in sources):
+                    continue
+                score = cos.get(rid, 0.0)
+                keyword = rid in fts_ids
+                if score < min_score and not (keyword and score >= min_score * 0.75):
+                    continue
+                out.append({"source": row[0], "ref": row[1], "chunk": row[2], "text": row[3], "title": row[4],
+                            "ts": row[5], "score": round(score, 3), "keyword": keyword})
+                if len(out) >= k:
+                    break
+            return out
+
+    def stats(self) -> dict:
+        with self.lock:
+            by = dict(self.db.execute("SELECT source, count(*) FROM items GROUP BY source").fetchall())
+            docs = dict(self.db.execute("SELECT source, count(*) FROM docs GROUP BY source").fetchall())
+        return {"items": sum(by.values()), "by_source": by, "docs": docs}
+
+
+# ---------- источники Mike ----------
+def _load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def folders() -> list:
+    data = _load_json(FOLDERS_FILE, [])
+    return [p for p in data if isinstance(p, str)]
+
+
+def set_folders(paths: list):
+    uniq = []
+    for p in paths:
+        p = os.path.normpath(p)
+        if os.path.isdir(p) and os.path.normcase(p) not in [os.path.normcase(x) for x in uniq]:
+            uniq.append(p)
+    with open(FOLDERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(uniq, f, ensure_ascii=False, indent=1)
+    return uniq
+
+
+def add_entry(text: str) -> str:
+    """«Добавь в базу: …» — строка в knowledge.md (её Mike проиндексирует)."""
+    text = " ".join(text.split())
+    with open(KB_NOTES_FILE, "a", encoding="utf-8") as f:
+        f.write(f"- {dt.datetime.now():%d.%m.%Y %H:%M} — {text}\n")
+    return text
+
+
+def _lines_docs(path: str) -> list:
+    """Файл со строками «- …» (заметки, knowledge.md): каждая строка — отдельная запись."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [ln.strip()[2:].strip() for ln in f if ln.startswith("- ")]
+    except OSError:
+        return []
+    return [(_h(ln), _h(ln), ln[:60], time.time(), (lambda t=ln: [t])) for ln in lines if ln]
+
+
+def memory_docs(memory_file: str) -> list:
+    facts = _load_json(memory_file, [])
+    return [(_h(f), _h(f), f[:60], time.time(), (lambda t=f: [t])) for f in facts if isinstance(f, str) and f.strip()]
+
+
+def history_docs(history_file: str) -> list:
+    """Пары «вопрос — ответ» из истории окна."""
+    hist = _load_json(history_file, [])
+    docs = []
+    for i, m in enumerate(hist):
+        if m.get("role") != "user" or i + 1 >= len(hist) or hist[i + 1].get("role") != "mike":
+            continue
+        q, a = str(m.get("text", "")).strip(), str(hist[i + 1].get("text", "")).strip()
+        # команды без ИИ («открой блокнот» → «Открываю») и служебные сообщения — не знания, только шум в поиске
+        if not q or not a or hist[i + 1].get("model") in ("лимит", "напоминание", "без ИИ"):
+            continue
+        ts = _msg_time(m)
+        when = dt.datetime.fromtimestamp(ts).strftime("%d.%m.%Y") if ts else ""
+        body = f"Вопрос: {q}\nОтвет: {a}"
+        docs.append((f"{m.get('time', '')}|{_h(q)}", _h(body), (when + " " + q)[:80].strip(), ts,
+                     (lambda b=body: chunk_text(b, 1200, 0)[:3])))
+    return docs
+
+
+def _msg_time(m: dict) -> float:
+    """Время сообщения: поле ts (новые записи) или «ДД.ММ ЧЧ:ММ» без года (старые) — год подбираем."""
+    if isinstance(m.get("ts"), (int, float)):
+        return float(m["ts"])
+    try:
+        now = dt.datetime.now()
+        t = dt.datetime.strptime(f"{m.get('time', '')} {now.year}", "%d.%m %H:%M %Y")
+        if t > now + dt.timedelta(days=1):
+            t = t.replace(year=now.year - 1)
+        return t.timestamp()
+    except ValueError:
+        return 0.0
+
+
+def file_docs(paths: list, source: str = "files") -> list:
+    """Файлы ваших папок: переиндексация, только если файл изменился (время и размер)."""
+    docs = []
+    for root_dir in paths:
+        if os.path.isfile(root_dir):
+            candidates = [root_dir]
+        else:
+            candidates = []
+            for root, dirs, files in os.walk(root_dir):
+                dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+                candidates += [os.path.join(root, f) for f in files if f.lower().endswith(FILE_TYPES)]
+        for p in candidates:
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if st.st_size > MAX_FILE_MB * 1024 * 1024:
+                continue
+            docs.append((os.path.normcase(os.path.abspath(p)), f"{int(st.st_mtime)}:{st.st_size}",
+                         os.path.basename(p), st.st_mtime, (lambda path=p: chunk_text(read_file(path)))))
+    return docs
+
+
+# ---------- служба: фоновая индексация + ответы Mike ----------
+class Service:
+    def __init__(self, memory_file: str, notes_file: str, history_file: str, project_dirs=lambda: [],
+                 diary_file: str = "", handnotes_dir: str = ""):
+        self.memory_file, self.notes_file, self.history_file = memory_file, notes_file, history_file
+        self.diary_file, self.handnotes_dir = diary_file, handnotes_dir
+        self.project_dirs = project_dirs
+        self.kb = None
+        self.ready = threading.Event()
+        self._wake = threading.Event()
+        self._full = True
+        self.error = ""
+        self.last_sync = 0.0
+        self.last_full = 0.0
+
+    def start(self, delay: float = 20, every: float = 120, full_every: float = 600):
+        threading.Thread(target=self._loop, args=(delay, every, full_every), daemon=True).start()
+
+    def warm(self):
+        """Заранее загрузить модель смысла (вы начали говорить — скоро может понадобиться поиск)."""
+        if self.kb is not None and hasattr(self.kb.embed, "warm"):
+            self.kb.embed.warm()
+
+    def sync_soon(self, full: bool = False):
+        """Обновить индекс сейчас: после ответа Mike — только память, заметки и историю;
+        full=True — ещё и ваши папки (обход папок дороже, обычно раз в 10 минут)."""
+        self._full = self._full or full
+        self._wake.set()
+
+    def _loop(self, delay, every, full_every):
+        time.sleep(delay)   # не мешаем запуску Mike
+        while True:
+            try:
+                if self.kb is None:
+                    self.kb = KB()
+                full = self._full or time.time() - self.last_full > full_every
+                self._full = False
+                self.sync(full=full)
+                self.ready.set()
+                self.error = ""
+            except Exception as e:
+                self.error = f"{type(e).__name__}: {e}"
+                print("база знаний:", self.error)
+            self._wake.wait(every)
+            self._wake.clear()
+
+    def sync(self, full: bool = True) -> int:
+        t0 = time.time()
+        kb = self.kb
+        n = kb.sync_source("memory", memory_docs(self.memory_file))
+        n += kb.sync_source("notes", _lines_docs(self.notes_file))
+        n += kb.sync_source("kb", _lines_docs(KB_NOTES_FILE))
+        if self.diary_file:
+            n += kb.sync_source("diary", _lines_docs(self.diary_file))
+        if self.handnotes_dir and os.path.isdir(self.handnotes_dir):   # распознанные конспекты (несколько .md)
+            n += kb.sync_source("handnotes", file_docs([self.handnotes_dir], "handnotes"))
+        n += kb.sync_source("history", history_docs(self.history_file))
+        if full:
+            lessons = [os.path.join(p, "LESSONS.md") for p in self.project_dirs()
+                       if os.path.exists(os.path.join(p, "LESSONS.md"))]
+            n += kb.sync_source("project", file_docs(lessons, "project"))
+            n += kb.sync_source("files", file_docs(folders()))
+            self.last_full = time.time()
+        self.last_sync = time.time()
+        if n:
+            print(f"[база знаний] обновлено документов: {n} за {time.time() - t0:.1f} с · всего кусков: {kb.stats()['items']}")
+        return n
+
+    # --- для Mike ---
+    def search(self, query: str, k: int = 5, sources=None, min_score: float = 0.0) -> list:
+        if not self.ready.is_set() or self.kb is None:
+            return []
+        return self.kb.search(query, k=k, sources=sources, min_score=min_score)
+
+    def context_for(self, question: str, limit_chars: int = 1400, min_score: float = 0.55,
+                    skip_recent_sec: float = 2 * 3600) -> str:
+        """Найденное в базе — подсказка к вопросу для Claude. Память не берём: она и так в системном промпте;
+        свежий разговор тоже: он уже в контексте сессии."""
+        hits = self.search(question, k=6, sources=("notes", "kb", "history", "files", "project", "diary", "handnotes"),
+                           min_score=min_score)
+        now = time.time()
+        lines, used = [], 0
+        for h in hits:
+            if h["source"] == "history" and h["ts"] and now - h["ts"] < skip_recent_sec:
+                continue
+            label = SOURCE_RU.get(h["source"], h["source"])
+            if h["source"] in ("files", "project", "handnotes"):
+                label += f" {h['title']}"
+            elif h["source"] == "history" and h["ts"]:
+                label += f" {dt.datetime.fromtimestamp(h['ts']):%d.%m.%Y}"
+            text = " ".join(h["text"].split())
+            room = limit_chars - used
+            if room < 120:
+                break
+            text = text[:room - len(label) - 6]
+            lines.append(f"- [{label}] {text}")
+            used += len(lines[-1])
+        if not lines:
+            return ""
+        return ("Из личной базы знаний пользователя (используй, только если относится к вопросу; не упоминай базу без повода):\n"
+                + "\n".join(lines))
+
+    def describe(self, hits: list) -> str:
+        """Ответ на «найди в базе …»: коротко, для голоса."""
+        if not hits:
+            return "В базе знаний ничего похожего не нашёл."
+        h = hits[0]
+        what = SOURCE_RU.get(h["source"], h["source"])
+        src = f"{what} «{h['title']}»" if h["source"] in ("files", "project", "handnotes") else what
+        text = " ".join(h["text"].split())
+        text = text[:260] + ("…" if len(text) > 260 else "")
+        more = f" Ещё совпадений: {len(hits) - 1}, они в окне." if len(hits) > 1 else ""
+        return f"Нашёл ({src}): {text}{more}"
+
+    def stats(self) -> dict:
+        if self.kb is None:
+            return {"items": 0, "by_source": {}, "docs": {}, "ready": False, "error": self.error, "folders": folders()}
+        return dict(self.kb.stats(), ready=self.ready.is_set(), error=self.error, folders=folders(),
+                    last_sync=self.last_sync)

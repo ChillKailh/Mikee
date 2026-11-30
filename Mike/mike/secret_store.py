@@ -1,0 +1,94 @@
+"""Ключи и токены Mike — в зашифрованном виде (Windows DPAPI).
+
+Расшифровать может только ваша учётная запись Windows на этом компьютере: копия файла из OneDrive,
+с другого ПК или под другим пользователем бесполезна. Старые открытые файлы (*.txt) при первом чтении
+шифруются в *.secret, а открытый файл удаляется.
+"""
+import base64
+import ctypes
+import ctypes.wintypes as wt
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PREFIX = "dpapi:"
+_ENTROPY = b"Mike voice assistant"
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _blob(data: bytes) -> _Blob:
+    buf = ctypes.create_string_buffer(data, len(data))
+    b = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    b._buf = buf    # не даём буферу исчезнуть раньше времени
+    return b
+
+
+def _take(out: _Blob) -> bytes:
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.pbData)
+
+
+def protect(text: str) -> str:
+    if not text:
+        return ""
+    out = _Blob()
+    ok = ctypes.windll.crypt32.CryptProtectData(ctypes.byref(_blob(text.encode("utf-8"))), "Mike", ctypes.byref(_blob(_ENTROPY)),
+                                                None, None, 0x1, ctypes.byref(out))   # 0x1 — без окон Windows
+    if not ok:
+        raise OSError("не получилось зашифровать")
+    return PREFIX + base64.b64encode(_take(out)).decode("ascii")
+
+
+def unprotect(value: str) -> str:
+    """Расшифровать. Значение без префикса dpapi: — старое открытое, отдаём как есть."""
+    if not isinstance(value, str) or not value.startswith(PREFIX):
+        return value or ""
+    out = _Blob()
+    data = base64.b64decode(value[len(PREFIX):])
+    if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(_blob(data)), None, ctypes.byref(_blob(_ENTROPY)),
+                                                    None, None, 0x1, ctypes.byref(out)):
+        return ""      # чужой пользователь или другой ПК
+    return _take(out).decode("utf-8")
+
+
+def read(name: str) -> str:
+    """Ключ из name.secret; если есть старый открытый name.txt — переносим в зашифрованный и удаляем."""
+    enc, plain = os.path.join(HERE, name + ".secret"), os.path.join(HERE, name + ".txt")
+    if os.path.exists(plain):
+        try:
+            with open(plain, encoding="utf-8") as f:
+                value = f.read().strip()
+            if value:
+                write(name, value)
+                if read_encrypted(enc) == value:
+                    os.remove(plain)
+            return value
+        except OSError:
+            pass
+    return read_encrypted(enc)
+
+
+def read_encrypted(path: str) -> str:
+    try:
+        with open(path, encoding="ascii") as f:
+            return unprotect(f.read().strip())
+    except (OSError, ValueError):
+        return ""
+
+
+def write(name: str, value: str):
+    path = os.path.join(HERE, name + ".secret")
+    if not value:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w", encoding="ascii") as f:
+        f.write(protect(value))
+
+
+def exists(name: str) -> bool:
+    return any(os.path.exists(os.path.join(HERE, name + ext)) for ext in (".secret", ".txt"))

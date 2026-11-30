@@ -1,0 +1,1456 @@
+"""Автотесты Mike: логика без микрофона, звука и обращений к ИИ.
+Запуск:  python -m unittest discover -s tests -v   (из папки Mike)"""
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
+sys.path.insert(0, MIKE_DIR)
+
+import builtin  # noqa: E402
+import config  # noqa: E402
+import local_code  # noqa: E402
+import agent_extensions  # noqa: E402
+import mcp_connectors  # noqa: E402
+import web_tools  # noqa: E402
+import stt  # noqa: E402
+import vad_gate  # noqa: E402
+import router  # noqa: E402
+import settings  # noqa: E402
+import skills  # noqa: E402
+import usage  # noqa: E402
+import apps  # noqa: E402
+import macros  # noqa: E402
+import plugins  # noqa: E402
+
+
+class TestResourceGates(unittest.TestCase):
+    def test_silence_skips_neural_vad_but_speech_level_runs_it(self):
+        self.assertFalse(vad_gate.should_run_vad(0.004, 0.005))
+        self.assertTrue(vad_gate.should_run_vad(0.01, 0.005))
+        self.assertFalse(vad_gate.should_run_vad(0.0005, 0.0))
+
+    def test_idle_stt_unloads_only_after_timeout(self):
+        old_engine, old_name = stt._engine, stt.NAME
+        old_active, old_last = stt._active, stt._last_used
+        try:
+            stt._engine = lambda *_: ""
+            stt._active = 0
+            stt._last_used = 100.0
+            self.assertFalse(stt.unload_if_idle(now=100 + stt.IDLE_UNLOAD - 1))
+            self.assertTrue(stt.unload_if_idle(now=100 + stt.IDLE_UNLOAD + 1))
+            self.assertIsNone(stt._engine)
+        finally:
+            stt._engine, stt.NAME = old_engine, old_name
+            stt._active, stt._last_used = old_active, old_last
+
+
+class TestAgentExtensions(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+        self.skill_dir = os.path.join(self.project, ".mike-ai", "skills", "docs-style")
+        os.makedirs(self.skill_dir)
+        with open(os.path.join(self.skill_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+            f.write("---\nname: Docs style\ndescription: Keep project docs consistent\n"
+                    "triggers:\n  - format-docs\n---\nUse the project terminology.\n")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_skill_is_loaded_only_for_its_trigger_and_listed_for_code_agent(self):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(self.temp.name, "local")}):
+            skills_found = agent_extensions.list_skills(self.project)
+            self.assertIn("project:docs-style", {item["id"] for item in skills_found})
+            context = agent_extensions.matching_skill_context(self.project, "please format-docs")
+            self.assertIn("Use the project terminology.", context)
+            self.assertEqual(agent_extensions.matching_skill_context(self.project, "unrelated"), "")
+            catalog = local_code._tool_definitions(False, self.project)
+            skill_tool = next(t for t in catalog if t["function"]["name"] == "load_skill")
+            self.assertIn("project:docs-style", skill_tool["function"]["description"])
+
+
+class TestMCPConfig(unittest.TestCase):
+    def test_http_connector_is_matched_by_keyword_and_secret_reference_is_allowed(self):
+        token_ref = "$" + "{secret:mcp_demo_token}"
+        raw = {"servers": [{"name": "demo", "transport": "http",
+                            "url": "https://mcp.example.test/mcp",
+                            "keywords": ["demo", "проект"],
+                            "headers": {"Authorization": token_ref}}]}
+        cfg = mcp_connectors.validate_config(raw)
+        self.assertEqual([s["name"] for s in mcp_connectors.matching_servers(cfg, "помоги с проектом")], ["demo"])
+
+    def test_non_matching_prompt_uses_local_chat_without_connecting(self):
+        cfg = {"servers": [{"name": "demo", "transport": "http",
+                            "url": "https://mcp.example.test/mcp", "keywords": ["demo"]}]}
+        expected = {"message": {"content": "local"}}
+        with mock.patch("local_llm.chat", return_value=expected) as local_chat:
+            result = mcp_connectors.chat([{"role": "user", "content": "обычный вопрос"}],
+                                        mcp_config=cfg, prompt="обычный вопрос")
+        self.assertEqual(result, expected)
+        local_chat.assert_called_once()
+
+    def test_builtin_web_tools_run_only_for_matching_requests(self):
+        replies = [
+            {"message": {"tool_calls": [{"id": "web-1", "function": {
+                "name": "mike_web_search", "arguments": {"query": "Python docs"}}}]}},
+            {"message": {"content": "Официальные документы: https://docs.python.org/"}},
+        ]
+        with mock.patch("local_llm.chat", side_effect=replies) as model, \
+                mock.patch("web_tools.search", return_value="1. Python docs\\nhttps://docs.python.org/") as search:
+            result = mcp_connectors.chat([{"role": "user", "content": "поищи документацию"}],
+                                         mcp_config={"servers": []}, prompt="поищи документацию")
+        self.assertIn("https://docs.python.org/", result["message"]["content"])
+        search.assert_called_once_with("Python docs")
+        self.assertEqual(model.call_count, 2)
+        second_messages = model.call_args_list[1].args[0]
+        self.assertEqual([i for i, item in enumerate(second_messages) if item.get("role") == "system"], [0])
+        self.assertEqual(second_messages[-1]["role"], "tool")
+        self.assertEqual(second_messages[-1]["tool_name"], "mike_web_search")
+        self.assertNotIn("name", second_messages[-1])
+
+    def test_rejects_plaintext_auth_and_remote_http(self):
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
+                "url": "https://mcp.example.test/mcp", "keywords": ["demo"],
+                "headers": {"Authorization": "Bearer plain-text-token"}}]})
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
+                "url": "http://mcp.example.test/mcp", "keywords": ["demo"]}]})
+
+
+class TestWebTools(unittest.TestCase):
+    def test_search_triggers_only_for_fresh_or_explicit_web_requests(self):
+        self.assertTrue(web_tools.needs_search("найди актуальную документацию Python"))
+        self.assertTrue(web_tools.needs_search("прочитай страницу https://docs.python.org/"))
+        self.assertFalse(web_tools.needs_search("обычный вопрос", hints=("сегодня", "поиск")))
+
+    def test_search_parses_bing_rss_without_network_in_test(self):
+        feed = (b'<?xml version="1.0"?><rss><channel><item><title>Python docs</title>'
+                b'<link>https://docs.python.org/</link><description>Official documentation</description>'
+                b'</item></channel></rss>')
+        with mock.patch.object(web_tools, "_request", return_value=(feed, "application/rss+xml", "utf-8", "https://www.bing.com/")):
+            result = web_tools.search("Python docs")
+        self.assertIn("Python docs", result)
+        self.assertIn("https://docs.python.org/", result)
+        self.assertIn("Official documentation", result)
+
+    def test_page_reader_strips_scripts_and_keeps_source(self):
+        body = (b"<html><head><title>Demo</title><script>ignore me</script></head>"
+                b"<body><h1>Hello</h1><p>Readable text</p></body></html>")
+        with mock.patch.object(web_tools, "_request", return_value=(body, "text/html", "utf-8", "https://example.com/")):
+            result = web_tools.open_page("https://example.com/")
+        self.assertIn("Demo", result)
+        self.assertIn("Readable text", result)
+        self.assertNotIn("ignore me", result)
+        self.assertIn("https://example.com/", result)
+
+    def test_private_urls_and_secret_queries_are_blocked(self):
+        for url in ("file:///tmp/secret", "http://localhost/", "http://127.0.0.1/",
+                    "http://192.168.1.2/", "https://example.com/?access_token=abc"):
+            with self.subTest(url=url), self.assertRaises(web_tools.WebError):
+                web_tools.validate_public_url(url)
+        with self.assertRaises(web_tools.WebError):
+            web_tools.search("my password: abc123")
+        with self.assertRaises(web_tools.WebError):
+            web_tools.search("mail me at kid@example.com")
+
+
+class FakeScheduler:
+    def __init__(self):
+        self.items = []
+
+    def add(self, when, text, kind):
+        self.items.append((when, text, kind))
+
+    def upcoming(self):
+        return [{"when": w, "text": t, "kind": k} for w, t, k in self.items]
+
+    def cancel_all(self, kind=None):
+        n = len(self.items)
+        self.items = []
+        return n
+
+
+class TestLocalCodeSafety(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_blocks_paths_outside_project_and_sensitive_files(self):
+        for path in ("../outside.txt", ".env", "token.json", "mike/settings.json",
+                     "mike/telegram_token.secret", "mike/history.json"):
+            with self.subTest(path=path), self.assertRaises(local_code.ProjectPathError):
+                local_code.safe_project_path(self.project, path, allow_missing=True)
+
+    def test_local_models_are_defaults(self):
+        self.assertEqual(config.ASSISTANT_BACKEND, "ollama")
+        self.assertEqual(config.CODE_MODEL, config.OLLAMA_MODEL)
+        self.assertEqual(config.OLLAMA_VISION_MODEL, "qwen3.5:4b")
+
+    def test_mike_personal_files_are_blocked_when_folder_is_project_root(self):
+        root = os.path.join(self.project, "mike")
+        os.makedirs(root)
+        for name in ("settings.json", "history.json", "telegram.json", "notes.md"):
+            with self.subTest(name=name), self.assertRaises(local_code.ProjectPathError):
+                local_code.safe_project_path(root, name, allow_missing=True)
+
+    def test_plan_mode_omits_write_tools(self):
+        names = {tool["function"]["name"] for tool in local_code._tool_definitions(False)}
+        self.assertEqual(names, {"list_files", "read_file", "search_files"})
+
+    def test_web_tools_are_added_only_for_web_requests(self):
+        offline = {tool["function"]["name"] for tool in local_code._tool_definitions(False)}
+        online = {tool["function"]["name"] for tool in
+                  local_code._tool_definitions(False, web_enabled=True)}
+        self.assertNotIn("mike_web_search", offline)
+        self.assertIn("mike_web_search", online)
+        self.assertIn("mike_open_page", online)
+
+    def test_code_mode_can_search_public_web_read_only(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "mike_web_search", "arguments": {"query": "Python docs"}}}] }},
+            {"message": {"role": "assistant", "content": "Нашёл документацию: https://docs.python.org/"}},
+        ]
+        seen = []
+        def reply(messages, **kwargs):
+            seen.append(messages)
+            return replies.pop(0)
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=reply), \
+                mock.patch.object(web_tools, "call", return_value="Python docs\\nhttps://docs.python.org/") as web_call:
+            result = local_code.run("поищи документацию Python", self.project, "plan", [])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["edited"], [])
+        self.assertIn("https://docs.python.org/", result["text"])
+        web_call.assert_called_once_with("mike_web_search", {"query": "Python docs"})
+        self.assertEqual(seen[1][-1]["tool_name"], "mike_web_search")
+
+    def test_tool_results_use_ollama_tool_name_field(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "list_files", "arguments": {}}}] }},
+            {"message": {"role": "assistant", "content": "Файл показан."}},
+        ]
+        seen = []
+        def reply(messages, **kwargs):
+            seen.append(messages)
+            return replies.pop(0)
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=reply):
+            local_code.run("покажи файлы", self.project, "plan", [])
+        tool_message = seen[1][-1]
+        self.assertEqual(tool_message["role"], "tool")
+        self.assertEqual(tool_message["tool_name"], "list_files")
+        self.assertNotIn("name", tool_message)
+
+    def test_command_validation_rejects_shells_and_requires_argument_list(self):
+        for args in (
+            {"command": "python --version"},
+            {"command": ["powershell.exe", "-Command", "Get-Process"]},
+            {"command": ["cmd", "/c", "dir"]},
+            {"command": ["python", "bad\0arg"]},
+        ):
+            with self.subTest(args=args), self.assertRaises(local_code.ProjectPathError):
+                local_code._command_argv(args)
+        self.assertEqual(local_code._command_argv({"command": ["python", "--version"]}),
+                         ["python", "--version"])
+
+    def test_command_needs_approval_even_in_accept_edits_mode(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "run_command", "arguments": {"command": ["python", "--version"]}}
+            }]}},
+            {"message": {"role": "assistant", "content": "Команду не разрешили."}},
+        ]
+        approvals = []
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies), \
+                mock.patch.object(local_code, "_run_command") as execute:
+            local_code.run("проверь Python", self.project, "acceptEdits", [],
+                           approve=lambda payload: approvals.append(payload) or {"allow": False})
+        self.assertEqual(approvals[0]["tool_name"], "LocalCommand")
+        self.assertIn("правами пользователя", approvals[0]["input"]["description"])
+        execute.assert_not_called()
+
+    def test_approved_command_runs_in_project_folder(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "run_command", "arguments": {"command": ["python", "--version"]}}
+            }]}},
+            {"message": {"role": "assistant", "content": "Python готов."}},
+        ]
+        approved = []
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies), \
+                mock.patch.object(local_code, "_run_command", return_value="Код выхода: 0.") as execute:
+            result = local_code.run("проверь Python", self.project, "acceptEdits", [],
+                                    approve=lambda payload: approved.append(payload) or {"allow": True})
+        self.assertTrue(result["ok"])
+        execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
+        self.assertEqual(approved[0]["input"]["working_dir"], self.project)
+
+    def test_project_brain_persists_rules_and_private_memory(self):
+        local_code.ensure_project_brain(self.project)
+        self.assertTrue(local_code.add_project_rule(self.project, "используй unittest"))
+        self.assertTrue(local_code.add_project_memory(self.project, "проект проверяется локально"))
+        with open(os.path.join(self.project, "LESSONS.md"), "w", encoding="utf-8") as f:
+            f.write("- Ошибка: проверяй UTF-8.\n")
+        context = local_code.project_context(self.project)
+        self.assertIn("Используй unittest", context)
+        self.assertIn("Проект проверяется локально", context)
+        self.assertIn("проверяй UTF-8", context)
+        files = local_code.list_files(self.project)
+        self.assertIn(".mike-ai/RULES.md", files)
+        self.assertIn(".mike-ai/RULES.md", local_code.list_files(self.project, "."))
+        self.assertNotIn(".mike-ai/MEMORY.md", files)
+        with open(os.path.join(self.project, ".mike-ai", ".gitignore"), encoding="utf-8") as f:
+            self.assertIn("MEMORY.md", f.read())
+
+    def test_default_mode_requires_approval_before_writing(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "write_file", "arguments": {"path": "result.txt", "content": "ok"}}
+            }]}},
+            {"message": {"role": "assistant", "content": "Запись отклонена."}},
+        ]
+        approvals = []
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+            local_code.run("создай result.txt", self.project, "default", [],
+                           approve=lambda payload: approvals.append(payload) or {"allow": False})
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]["_origin"], "code")
+        self.assertFalse(os.path.exists(os.path.join(self.project, "result.txt")))
+
+    def test_accept_edits_writes_without_prompting(self):
+        replies = [
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "write_file", "arguments": {"path": "result.txt", "content": "ok"}}
+            }]}},
+            {"message": {"role": "assistant", "content": "Файл создан."}},
+        ]
+        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+            result = local_code.run("создай result.txt", self.project, "acceptEdits", [],
+                                    approve=lambda _payload: self.fail("approval should not be requested"))
+        self.assertTrue(result["ok"])
+        with open(os.path.join(self.project, "result.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ok")
+
+
+class TestLocalVision(unittest.TestCase):
+    def test_image_is_sent_as_base64_only_with_the_user_message(self):
+        import base64
+        with tempfile.TemporaryDirectory() as temp:
+            image_path = os.path.join(temp, "screen.png")
+            with open(image_path, "wb") as image:
+                image.write(b"local screenshot bytes")
+            messages = local_code.local_llm.vision_messages("Что на экране?", "Локальная модель", image_path)
+        self.assertEqual(messages[0], {"role": "system", "content": "Локальная модель"})
+        self.assertEqual(messages[1]["role"], "user")
+        self.assertEqual(messages[1]["content"], "Что на экране?")
+        self.assertEqual(messages[1]["images"], [base64.b64encode(b"local screenshot bytes").decode("ascii")])
+
+    def test_vision_chat_returns_local_model_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image_path = os.path.join(temp, "screen.png")
+            with open(image_path, "wb") as image:
+                image.write(b"image")
+            with mock.patch.object(local_code.local_llm, "chat", return_value={
+                    "message": {"content": "  Вижу окно браузера.  "}}) as chat:
+                answer = local_code.local_llm.vision_chat("Посмотри", "Правила", image_path, model="qwen-test")
+        self.assertEqual(answer, "Вижу окно браузера.")
+        self.assertEqual(chat.call_args.kwargs["model"], "qwen-test")
+
+    def test_vision_chat_explains_text_only_model_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image_path = os.path.join(temp, "screen.png")
+            with open(image_path, "wb") as image:
+                image.write(b"image")
+            with mock.patch.object(local_code.local_llm, "chat", side_effect=local_code.local_llm.LocalModelError(
+                    "image input is not supported - hint: you may need to provide the mmproj")):
+                with self.assertRaisesRegex(local_code.local_llm.LocalModelError, r"ollama pull qwen-test"):
+                    local_code.local_llm.vision_chat("Посмотри", "Правила", image_path, model="qwen-test")
+
+
+class TestBuiltin(unittest.TestCase):
+    def setUp(self):
+        self.s = FakeScheduler()
+
+    def test_words_to_numbers(self):
+        self.assertEqual(builtin.words_to_numbers("через двадцать пять минут"), "через 25 минут")
+        self.assertEqual(builtin.words_to_numbers("через полчаса"), "через 30 минут")
+        self.assertIn("1 минуту", builtin.words_to_numbers("таймер на минуту"))
+
+    def test_parse_duration(self):
+        self.assertEqual(builtin.parse_duration("5 минут 30 секунд"), 330)
+        self.assertEqual(builtin.parse_duration("2 часа"), 7200)
+        self.assertEqual(builtin.parse_duration("скоро"), 0)
+
+    def test_time_and_date(self):
+        self.assertTrue(builtin.handle("который час", self.s).startswith("Сейчас"))
+        self.assertTrue(builtin.handle("какое сегодня число", self.s).startswith("Сегодня"))
+
+    def test_timer(self):
+        r = builtin.handle("поставь таймер на пять минут", self.s)
+        self.assertIn("5 мин", r)
+        self.assertAlmostEqual(self.s.items[0][0], time.time() + 300, delta=3)
+
+    def test_reminder_relative(self):
+        r = builtin.handle("напомни через десять минут позвонить маме", self.s)
+        self.assertIn("позвонить маме", r)
+        self.assertAlmostEqual(self.s.items[0][0], time.time() + 600, delta=3)
+
+    def test_reminder_relative_variants(self):
+        for phrase, sec in (("напомни через полчаса что надо выйти", 1800),
+                            ("напомни мне через 1 час и 15 минут про созвон", 4500),
+                            ("напомните через пять минут о чайнике", 300)):
+            self.s.items.clear()
+            builtin.handle(phrase, self.s)
+            self.assertAlmostEqual(self.s.items[0][0], time.time() + sec, delta=3, msg=phrase)
+            self.assertNotIn("через", self.s.items[0][1], msg=phrase)
+
+    def test_reminder_absolute(self):
+        builtin.handle("напомни в 18:30 выключить плиту", self.s)
+        when = time.localtime(self.s.items[0][0])
+        self.assertEqual((when.tm_hour, when.tm_min), (18, 30))
+        self.assertIn("выключить плиту", self.s.items[0][1])
+
+    def test_reminder_tomorrow_words(self):
+        builtin.handle("напомни мне завтра в девять утра позвонить в банк", self.s)
+        when = time.localtime(self.s.items[0][0])
+        self.assertEqual(when.tm_hour, 9)
+        self.assertGreater(self.s.items[0][0], time.time() + 3600)
+
+    def test_reminder_without_time_asks(self):
+        self.assertIn("Когда", builtin.handle("напомни позвонить маме", self.s))
+
+    def test_not_builtin(self):
+        self.assertIsNone(builtin.handle("расскажи анекдот", self.s))
+        self.assertIsNone(builtin.handle("открой телеграм", self.s))  # это программа, не сайт
+
+    def test_scheduler_persistence(self):
+        builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
+        fired = []
+        sch = builtin.Scheduler(fired.append)
+        sch.add(time.time() + 1, "проверка", "timer")
+        self.assertEqual(len(builtin.Scheduler(lambda t: None).items), 1)   # сохранилось на диск
+        time.sleep(3.5)
+        self.assertEqual(fired, ["проверка"])
+
+
+class TestRouter(unittest.TestCase):
+    def test_levels(self):
+        self.assertEqual(router.route("Который час?")[0], "fast")
+        self.assertEqual(router.route("Напиши скрипт на Python, который переименует фото по дате")[0], "deep")
+        self.assertEqual(router.route("Расскажи, что интересного произошло в мире технологий на этой неделе")[0], "default")
+        self.assertEqual(router.route("Подумай, стоит ли менять работу")[0], "deep")
+        self.assertEqual(router.route("Коротко: что такое квантовый компьютер")[0], "fast")
+        self.assertEqual(router.route("А почему?", last_level="deep")[0], "deep")
+        self.assertEqual(router.route("Который час?", manual="deep")[0], "deep")
+
+
+class TestEffortAndIntegrations(unittest.TestCase):
+    def test_effort_auto(self):
+        self.assertEqual(router.route_effort("Переименуй переменную x в count")[0], "low")
+        self.assertEqual(router.route_effort("Почини баг: таймер не срабатывает после перезапуска")[0], "medium")
+        self.assertEqual(router.route_effort("Сделай рефакторинг модуля tts и убери дублирование")[0], "high")
+        self.assertEqual(router.route_effort("Спроектируй архитектуру плагинов с нуля и перепиши загрузку")[0], "xhigh")
+        self.assertEqual(router.route_effort("Подумай как следует, почему зависает окно")[0], "xhigh")
+        self.assertEqual(router.route_effort("Быстро добавь комментарий")[0], "low")
+        self.assertEqual(router.route_effort("Сделай максимально тщательный аудит")[0], "max")
+
+    def test_effort_never_auto_max(self):
+        long_hard = "архитектура безопасность многопоточность миграция с нуля " * 20
+        self.assertNotEqual(router.route_effort(long_hard)[0], "max")
+
+    def test_integration_pattern(self):
+        import re
+        hit = lambda t: bool(re.search(config.INTEGRATION_PATTERN, t.lower()))  # noqa: E731
+        self.assertTrue(hit("Что у меня в календаре завтра?"))
+        self.assertTrue(hit("Проверь почту"))
+        self.assertTrue(hit("Сколько проектов в Vercel"))
+        self.assertTrue(hit("Найди на гугл диске договор"))
+        self.assertTrue(hit("Добавь задачу купить молоко"))
+        self.assertTrue(hit("Какие задачи в Todoist на сегодня"))
+        self.assertFalse(hit("Я почти закончил"))
+        self.assertFalse(hit("Расскажи анекдот"))
+        self.assertFalse(hit("Реши задачу по физике"))
+        self.assertFalse(hit("Сколько места на диске"))
+
+    def test_project_rules_and_lessons(self):
+        import tempfile
+        import code_agent
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "CLAUDE.md"), "w", encoding="utf-8") as f:
+            f.write("# Проект\n\nОписание.\n\n## Сборка\n- npm run build\n")
+        self.assertTrue(code_agent.add_project_rule(d, "используй pytest"))
+        self.assertTrue(code_agent.add_project_rule(d, "не трогай папку legacy"))
+        self.assertEqual(code_agent.project_rules(d), ["Используй pytest.", "Не трогай папку legacy."])
+        with open(os.path.join(d, "CLAUDE.md"), encoding="utf-8") as f:
+            body = f.read()
+        self.assertIn("## Сборка\n- npm run build", body)          # старое содержимое на месте
+        self.assertTrue(code_agent.is_lessons_file("LESSONS.md", d))
+        self.assertTrue(code_agent.is_lessons_file(os.path.join(d, "LESSONS.md"), d))
+        self.assertFalse(code_agent.is_lessons_file(os.path.join(d, "src", "LESSONS.md"), d))
+        self.assertFalse(code_agent.is_lessons_file("main.py", d))
+
+    def test_describe_connector_tool(self):
+        import code_agent
+        title, _ = code_agent.describe_tool("mcp__claude_ai_Vercel__list_projects", {})
+        self.assertEqual(title, "Vercel: list projects")
+
+
+class TestSkills(unittest.TestCase):
+    def setUp(self):
+        skills.SKILLS_DIR = tempfile.mkdtemp()
+
+    def test_cache_follows_folder_changes(self):
+        spec = {"name": "Кино", "triggers": ["режим кино"], "reply": "Ок", "steps": [{"type": "wait", "seconds": 0}]}
+        skills.save(spec)
+        first = skills.load_all()
+        first[0]["reply"] = "испорчено"                           # копия: кэш не портится
+        self.assertEqual(skills.load_all()[0]["reply"], "Ок")
+        time.sleep(0.02)
+        skills.save(dict(spec, reply="Новый ответ, длиннее"))       # правка файла — перечитывается
+        self.assertEqual(skills.load_all()[0]["reply"], "Новый ответ, длиннее")
+        skills.save({"name": "Тишина", "triggers": ["тишина"], "reply": "", "steps": [{"type": "wait", "seconds": 0}]})
+        self.assertEqual(len(skills.load_all()), 2)                 # новый файл
+        skills.delete("Кино")
+        self.assertEqual([s["name"] for s in skills.load_all()], ["Тишина"])   # удалённый
+
+    def test_save_match_run_delete(self):
+        spec = {"name": "Рабочий режим", "triggers": ["рабочий режим", "включи рабочий режим"],
+                "reply": "Готово", "steps": [{"type": "wait", "seconds": 0}]}
+        self.assertTrue(skills.validate(spec)[0])
+        skills.save(spec)
+        self.assertEqual(skills.match("Майк, рабочий режим")["name"], "Рабочий режим")
+        self.assertIsNone(skills.match("какая погода"))
+        self.assertEqual(skills.run(spec, speak=lambda t: None, ask=lambda p: "", show=lambda t: None), "Готово")
+        self.assertTrue(skills.delete("Рабочий режим"))
+
+    def test_validate_rejects(self):
+        self.assertFalse(skills.validate({"name": "x", "triggers": [], "steps": []})[0])
+        self.assertFalse(skills.validate({"name": "x", "triggers": ["x"], "steps": [{"type": "rm"}]})[0])
+
+
+class TestUsage(unittest.TestCase):
+    def test_alerts_every_step(self):
+        usage.STATE_FILE = os.path.join(tempfile.mkdtemp(), "u.json")
+        outputs = iter(["Current session: 45% used · resets Nov 16, 6:39pm (Europe/Moscow)",
+                        "Current session: 52% used · resets Nov 16, 6:39pm (Europe/Moscow)",
+                        "Current session: 58% used · resets Nov 16, 6:39pm (Europe/Moscow)",
+                        "Current session: 3% used · resets Nov 16, 11:39pm (Europe/Moscow)",
+                        "Current session: 12% used · resets Nov 16, 11:39pm (Europe/Moscow)"])
+        usage.fetch = lambda exe: [dict(key="session:all", label="лимита текущей сессии", short="сессия",
+                                        pct=int(o.split(": ")[1].split("%")[0]), resets="")
+                                   for o in [next(outputs)]]
+        msgs = []
+        m = usage.Monitor(lambda: "claude", msgs.append, lambda l: None)
+        for _ in range(5):
+            m.check()
+        self.assertEqual(len(msgs), 2)            # 50% и (после сброса лимита) 10%
+        self.assertIn("50%", msgs[0])
+        self.assertIn("10%", msgs[1])
+
+    def test_reset_time_ru(self):
+        self.assertEqual(usage._reset_ru("Nov 16, 6:39pm (Europe/Moscow)"), "16 ноя, 18:39")
+        self.assertEqual(usage._reset_ru("Nov 17, 8am (Europe/Moscow)"), "17 ноя, 08:00")
+
+
+class TestSettings(unittest.TestCase):
+    def test_save_and_apply(self):
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
+        old = config.FISH_SPEED
+        try:
+            self.assertFalse(settings.save({"FISH_SPEED": "1.1"}))     # строка из окна -> число
+            self.assertEqual(config.FISH_SPEED, 1.1)
+            self.assertTrue(settings.save({"HOTKEY": "f8" if config.HOTKEY != "f8" else "f10"}))  # нужен перезапуск
+            settings.save({"NOT_A_SETTING": 1, "STT_ENGINE": "bad-engine"})                    # мусор игнорируется
+            with open(settings.SETTINGS_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertNotIn("NOT_A_SETTING", data)
+            self.assertNotEqual(data.get("STT_ENGINE"), "bad-engine")
+        finally:
+            config.FISH_SPEED = old
+
+    def test_current_lists_fields(self):
+        keys = [f["key"] for f in settings.current()]
+        for k in ("WAKE_ENABLED", "MIC_DEVICE", "STT_ENGINE", "AUTOSTART"):
+            self.assertIn(k, keys)
+
+
+class TestFeatures(unittest.TestCase):
+    def setUp(self):
+        import features
+        self.f = features
+        tmp = tempfile.mkdtemp()
+        features.NOTES_FILE = os.path.join(tmp, "notes.md")
+        features.MEMORY_FILE = os.path.join(tmp, "memory.json")
+
+    def test_memory(self):
+        self.assertEqual(self.f.memory_prompt(), "")
+        self.f.remember("я пью кофе без сахара.")
+        self.f.remember("меня зовут Алекс")
+        self.f.remember("меня зовут Алекс")                       # без дубликатов
+        self.assertEqual(len(self.f.memory_list()), 2)
+        self.assertIn("кофе без сахара", self.f.memory_prompt())
+        self.assertIn("Забыл", self.f.forget("пью кофе"))
+        self.assertEqual(self.f.memory_list(), ["меня зовут Алекс"])
+        self.f.forget_all()
+        self.assertEqual(self.f.memory_list(), [])
+
+    def test_notes(self):
+        self.assertEqual(self.f.read_notes(), [])
+        self.f.add_note("купить молоко")
+        self.f.add_note("позвонить в банк")
+        notes = self.f.read_notes()
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(notes[-1].endswith("позвонить в банк"))
+
+    def test_greeting(self):
+        self.assertTrue(self.f.greeting().endswith("сэр."))
+
+    def test_clipboard_roundtrip(self):
+        old = self.f.get_clipboard()
+        try:
+            self.f.set_clipboard("Проверка буфера ✓")
+            self.assertEqual(self.f.get_clipboard(), "Проверка буфера ✓")
+        finally:
+            self.f.set_clipboard(old)
+
+
+class TestUIState(unittest.TestCase):
+    """Окно без запуска: настоящие add/history/clear (раньше тесты подменяли их и пропустили поломку)."""
+
+    def test_history_add_and_clear(self):
+        import ui as ui_mod
+        ui_mod.HISTORY_FILE = os.path.join(tempfile.mkdtemp(), "history.json")
+        u = ui_mod.UI()
+        for attr in ("_lock", "on_status", "code_log", "on_code_action"):
+            self.assertTrue(hasattr(u, attr), attr)
+        u.add("user", "привет")
+        u.add("mike", "здравствуйте, сэр", "sonnet", "причина")
+        self.assertEqual(u.last_answer(), "здравствуйте, сэр")
+        self.assertEqual(len(ui_mod.UI._load_history()), 2)
+        u.status("thinking")
+        u.code_event({"t": "tool", "id": "1", "title": "Читаю x"})
+        self.assertEqual(len(u.code_log), 1)
+        u.clear_history()
+        self.assertEqual(ui_mod.UI._load_history(), [])
+
+
+class TestApps(unittest.TestCase):
+    def test_builtin_windows_apps(self):
+        self.assertEqual(apps.find("блокнот")[0], "notepad")
+        self.assertEqual(apps.find("калькулятор")[0], "calc")
+
+    def test_unknown(self):
+        self.assertIsNone(apps.find("несуществующая программа абвгд")[0])
+
+
+class TestScenariosAndEffort(unittest.TestCase):
+    def test_schedule_hotkey_import(self):
+        import datetime
+        import skills
+        base = {"name": "Рабочий режим", "triggers": ["рабочий режим"], "steps": [{"type": "volume", "level": 30}]}
+        self.assertTrue(skills.validate(dict(base, hotkey="ctrl+alt+w", schedule={"days": [0, 4], "time": "09:00"}))[0])
+        self.assertFalse(skills.validate(dict(base, schedule={"days": [0], "time": "25:00"}))[0])
+        self.assertFalse(skills.validate(dict(base, schedule={"days": [], "time": "09:00"}))[0])
+        spec = dict(base, schedule={"days": [0], "time": "09:00"})
+        self.assertTrue(skills.due(spec, datetime.datetime(2026, 11, 16, 9, 0)))     # понедельник
+        self.assertFalse(skills.due(spec, datetime.datetime(2026, 11, 17, 9, 0)))    # вторник
+        self.assertFalse(skills.due(base, datetime.datetime(2026, 11, 16, 9, 0)))
+        imported, err = skills.parse_import(json.dumps(dict(base, extra="лишнее поле")))
+        self.assertIsNone(err)
+        self.assertNotIn("extra", imported)
+        self.assertIsNotNone(skills.parse_import("не json")[1])
+
+    def test_assist_effort(self):
+        self.assertEqual(router.route_assist_effort("какая погода", "fast")[0], "low")
+        self.assertEqual(router.route_assist_effort("объясни теорию относительности", "deep")[0], "high")
+        self.assertEqual(router.route_assist_effort("подумай как следует, что выбрать", "fast")[0], "xhigh")
+        self.assertEqual(router.route_assist_effort("что угодно", "fast", manual="max")[0], "max")
+
+
+def _mike_functions(*names):
+    """Функции из mike.py без запуска Mike (он занимает микрофон): берём из исходника."""
+    import ast
+    import re as _re
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike", "mike.py"),
+               encoding="utf-8").read()
+    nodes = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in names) or
+             (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in names for t in n.targets))]
+    ns = {"json": json, "re": _re}
+    exec(compile(ast.Module(nodes, []), "mike.py", "exec"), ns)
+    return ns
+
+
+class TestTelegramAndTasks(unittest.TestCase):
+    def test_parse_recurring(self):
+        ns = _mike_functions("RECUR_DAYS", "parse_recurring")
+        p = ns["parse_recurring"]
+        self.assertEqual(p("Каждое утро в 9 присылай новости про ИИ"), (list(range(7)), "09:00", "новости про ии", False))
+        self.assertEqual(p("По будням в 18:30 напоминай выпить воду"), ([0, 1, 2, 3, 4], "18:30", "выпить воду", True))
+        self.assertEqual(p("Каждый вечер присылай курс доллара")[1], "20:00")
+        self.assertEqual(p("По пятницам в 7 вечера делай обзор недели")[:2], ([4], "19:00"))
+        self.assertIsNone(p("Напомни через 10 минут позвонить маме"))      # разовое — не регулярное
+        self.assertIsNone(p("Расскажи анекдот"))
+
+    def test_bot_pairing_and_strangers(self):
+        import telegram_bot as tb
+        tb.STATE_FILE = os.path.join(tempfile.mkdtemp(), "telegram.json")
+        asked, sent = [], []
+        bot = tb.Bot(lambda t: (asked.append(t), "ответ")[1], None, None, log=lambda *a: None)
+        bot.token, bot.owner = "test", None
+        bot.send = lambda text, buttons=None, chat_id=None: sent.append((chat_id or bot.owner, text))
+        bot.typing = lambda chat_id: None
+        msg = lambda chat, text: {"message": {"chat": {"id": chat, "type": "private"}, "from": {"first_name": "Я"}, "text": text}}  # noqa: E731
+        code = bot.new_pair_code()
+        bot._handle(msg(111, "открой ютуб"))           # чужой до привязки — ничего не выполняется
+        bot._handle(msg(111, "000000"))                # неверный код
+        self.assertIsNone(bot.owner)
+        bot._handle(msg(222, f"/start {code}"))        # верный код — владелец
+        self.assertEqual(bot.owner, 222)
+        bot._handle(msg(111, code))                    # код одноразовый
+        bot._handle(msg(111, "выключи компьютер"))
+        self.assertEqual(bot.owner, 222)
+        bot._handle(msg(222, "который час"))
+        self.assertEqual(asked, ["который час"])       # выполнено только сообщение владельца
+
+    def test_sounds(self):
+        import wave
+        import sounds
+        sounds.CACHE = tempfile.mkdtemp()
+        for name in sounds.SOUNDS:
+            with wave.open(sounds.path(name)) as w:
+                self.assertEqual(w.getframerate(), sounds.RATE)
+                self.assertLess(w.getnframes() / w.getframerate(), 0.4)   # короткие — не мешают говорить
+
+    def test_html(self):
+        import telegram_bot as tb
+        self.assertEqual(tb.to_html("<b>x</b> **жирный** `код`"), "&lt;b&gt;x&lt;/b&gt; <b>жирный</b> <code>код</code>")
+        self.assertEqual(len(tb.chunks("а" * 9000)), 3)
+
+
+class TestAgentAndDiary(unittest.TestCase):
+    def test_agent_safety(self):
+        import agent
+        a = agent.Agent(None, None, None, None)
+        step = a.parse('Думаю... {"thought": "жму", "action": "click", "x": 10, "y": 20, "target": "Отправить"}')
+        self.assertEqual(step["action"], "click")
+        self.assertTrue(a.needs_confirm(step))                                 # «Отправить» — с подтверждением
+        self.assertTrue(a.needs_confirm({"action": "click", "target": "Delete file"}))
+        self.assertTrue(a.needs_confirm({"action": "key", "keys": "alt+f4"}))
+        self.assertTrue(a.needs_confirm({"action": "click", "target": "Войти в аккаунт"}))
+        self.assertFalse(a.needs_confirm({"action": "click", "target": "Поле поиска"}))
+        self.assertTrue(agent.SECRET.search("поле Пароль"))
+        with self.assertRaises(ValueError):
+            a.parse('{"action": "format_disk"}')
+
+    def test_agent_loop_stops_on_secret_and_done(self):
+        import agent
+        agent.SHOT_DIR = tempfile.mkdtemp()
+        answers = iter(['{"action": "type", "text": "x", "target": "Пароль", "thought": "ввожу"}'])
+        a = agent.Agent(lambda *a: next(answers), lambda *a: True, lambda *a: None, lambda *a: None)
+        a._shot = lambda: (1280, 720, 1.0)
+        self.assertIn("пароль", a.run("войди в почту", 3).lower())
+        answers3 = iter(['{"action": "type", "text": "пароль: secret", "target": "Поле ввода", "thought": "ввожу текст"}'])
+        typed = []
+        c = agent.Agent(lambda *a: next(answers3), lambda *a: True, lambda *a: None, typed.append)
+        c._shot = lambda: (1280, 720, 1.0)
+        self.assertIn("не ввожу", c.run("введи текст", 3).lower())
+        self.assertEqual(typed, [])
+        answers2 = iter(['{"action": "done", "message": "Готово: открыл."}'])
+        b = agent.Agent(lambda *a: next(answers2), None, lambda *a: None, None)
+        b._shot = lambda: (1280, 720, 1.0)
+        self.assertEqual(b.run("открой", 3), "Готово: открыл.")
+
+    def test_review_schedule(self):
+        import datetime
+        import diary
+        diary.STAMPS_FILE = os.path.join(tempfile.mkdtemp(), "h.json")
+        sun = datetime.datetime(2026, 11, 22, 21, 0)                           # воскресенье, 21:00
+        self.assertEqual(diary.last_review_slot(sun, 6, "20:00"), datetime.datetime(2026, 11, 22, 20, 0))
+        self.assertFalse(diary.due("review", sun))                             # первый запуск — только отсчёт
+        diary.mark("review", datetime.datetime(2026, 11, 20))
+        self.assertTrue(diary.due("review", sun))
+        self.assertTrue(diary.due("review", datetime.datetime(2026, 11, 23, 9)))   # ПК был выключен — догоняем
+        self.assertFalse(diary.due("review", datetime.datetime(2026, 11, 26, 9)))  # слишком поздно — ждём следующего
+        diary.mark("review", sun)
+        self.assertFalse(diary.due("review", sun))
+
+
+class TestSnippetExpander(unittest.TestCase):
+    def test_expands_in_both_layouts(self):
+        import types
+        import desktop
+        desktop.SNIPPETS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
+        desktop._save(desktop.SNIPPETS_FILE, {"почта": "me@example.com"})
+        sent, typed = [], []
+        orig_send, orig_pressed, orig_thread = desktop.keyboard.send, desktop.keyboard.is_pressed, desktop.threading.Thread
+        desktop.keyboard.send = lambda k: sent.append(k)
+        desktop.keyboard.is_pressed = lambda k: False
+
+        class Now:   # запускаем «поток» сразу — для проверки
+            def __init__(self, target, args=(), daemon=None):
+                self.t, self.a = target, args
+
+            def start(self):
+                self.t(*self.a)
+        desktop.threading.Thread = Now
+        try:
+            ex = desktop.Expander()
+            ex.maps = [{"п": 0x22, "о": 0x24, "ч": 0x2D, "т": 0x31, "а": 0x21}]   # ЙЦУКЕН: п=G, о=J, ч=X, т=N, а=F
+            ex.on_expand = typed.append
+            ex.rebuild()
+            key = lambda sc: ex._on_key(types.SimpleNamespace(event_type="down", scan_code=sc))  # noqa: E731
+            for sc in (0x10, 0x27, 0x22, 0x24, 0x2D, 0x31, 0x21, 0x39):          # «й;почта » (лишняя буква перед — ок)
+                key(sc)
+            self.assertEqual(typed, ["me@example.com"])
+            self.assertEqual(sent.count("backspace"), 7)                         # «;почта» + пробел стираются
+            typed.clear()
+            for sc in (0x22, 0x24, 0x2D, 0x31, 0x21, 0x39):                      # без «;» — обычное слово
+                key(sc)
+            for sc in (0x27, 0x22, 0x24, 0x0E, 0x24, 0x2D, 0x31, 0x21, 0x39):   # с опечаткой и Backspace
+                key(sc)
+            self.assertEqual(typed, ["me@example.com"])
+        finally:
+            desktop.keyboard.send, desktop.keyboard.is_pressed = orig_send, orig_pressed
+            desktop.threading.Thread = orig_thread
+
+
+class TestHome(unittest.TestCase):
+    class Resp:
+        def __init__(self, content=b"", data=None, status=200):
+            self.content, self._data, self.status_code = content, data, status
+
+        def json(self):
+            return self._data
+
+        def raise_for_status(self):
+            pass
+
+    def test_calendar_ics(self):
+        import datetime
+        import home
+        today = datetime.date.today()
+        ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+               f"BEGIN:VEVENT\r\nUID:1\r\nDTSTART:{today:%Y%m%d}T100000\r\nDTEND:{today:%Y%m%d}T110000\r\nSUMMARY:Созвон\r\nEND:VEVENT\r\n"
+               "BEGIN:VEVENT\r\nUID:2\r\nDTSTART:20200101T083000\r\nDTEND:20200101T090000\r\nRRULE:FREQ=DAILY\r\n"
+               "SUMMARY:Зарядка\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").encode()
+        old_get, old_url = home.requests.get, home.config.CALENDAR_ICS_URL
+        home.requests.get = lambda *a, **k: self.Resp(content=ics)
+        home.config.CALENDAR_ICS_URL = "https://example.com/basic.ics"
+        try:
+            ev = home._calendar()["events"]
+        finally:
+            home.requests.get, home.config.CALENDAR_ICS_URL = old_get, old_url
+        today_ev = [(e["time"], e["title"]) for e in ev if e["day"] == "сегодня"]
+        self.assertEqual(today_ev, [("08:30", "Зарядка"), ("10:00", "Созвон")])   # повторяющееся тоже, по времени
+        self.assertTrue(any(e["day"] == "завтра" and e["title"] == "Зарядка" for e in ev))
+
+    def test_todoist_and_setup(self):
+        import datetime
+        import home
+        old_get, old_tok = home.requests.get, home.config.TODOIST_TOKEN
+        home.config.TODOIST_TOKEN = ""
+        self.assertEqual(home._todoist(), {"setup": True})
+        yday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        data = {"results": [{"id": "1", "content": "Отчёт", "priority": 1, "due": {"date": datetime.date.today().isoformat()}},
+                            {"id": "2", "content": "Оплатить интернет", "priority": 4, "due": {"date": yday}}]}
+        home.requests.get = lambda *a, **k: self.Resp(data=data)
+        home.config.TODOIST_TOKEN = "test"
+        try:
+            tasks = home._todoist()["tasks"]
+        finally:
+            home.requests.get, home.config.TODOIST_TOKEN = old_get, old_tok
+        self.assertEqual([t["title"] for t in tasks], ["Оплатить интернет", "Отчёт"])   # просроченное — первым
+        self.assertTrue(tasks[0]["overdue"])
+
+    def test_secret_settings_hidden(self):
+        import config
+        import settings
+        old_file, old_tok = settings.SETTINGS_FILE, config.TODOIST_TOKEN
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
+        try:
+            settings.save({"TODOIST_TOKEN": "abc123"})
+            item = next(i for i in settings.current() if i["key"] == "TODOIST_TOKEN")
+            self.assertIs(item["value"], True)                    # в окно — только «сохранён», не сам токен
+            self.assertEqual(config.TODOIST_TOKEN, "abc123")
+            settings.save({"TODOIST_TOKEN": ""})                  # пустое поле — не стирает
+            self.assertEqual(config.TODOIST_TOKEN, "abc123")
+            settings.save({"TODOIST_TOKEN": "-"})                 # «-» — удалить
+            self.assertEqual(config.TODOIST_TOKEN, "")
+        finally:
+            settings.SETTINGS_FILE, config.TODOIST_TOKEN = old_file, old_tok
+
+
+class TestHandnotes(unittest.TestCase):
+    @staticmethod
+    def make_pdf(path, texts):
+        from PIL import Image, ImageDraw
+        pages = []
+        for t in texts:
+            im = Image.new("RGB", (600, 800), "white")
+            ImageDraw.Draw(im).text((40, 60), t, fill="black")
+            pages.append(im)
+        pages[0].save(path, save_all=True, append_images=pages[1:])
+        st = os.stat(path)
+        os.utime(path, (st.st_atime, st.st_mtime + len(texts) + sum(map(len, texts))))   # другое время — файл «изменён»
+
+    def setUp(self):
+        import handnotes
+        self.h = handnotes
+        root = tempfile.mkdtemp()
+        handnotes.SETTINGS_FILE = os.path.join(root, "hn.json")
+        handnotes.CACHE_DIR = os.path.join(root, "cache")
+        handnotes.STATE_FILE = os.path.join(root, "cache", "state.json")
+        handnotes.OUT_DIR = os.path.join(root, "out")
+        self.folder = os.path.join(root, "Noteshelf")
+        os.makedirs(self.folder)
+        handnotes.set_folder(self.folder)
+        self.calls, self.notes = [], []
+
+    def ocr(self, img_path, cwd):
+        self.calls.append(os.path.basename(img_path))
+        return f"текст {os.path.basename(img_path)}"
+
+    def test_only_changed_pages_and_cap(self):
+        pdf = os.path.join(self.folder, "Физика.pdf")
+        self.make_pdf(pdf, ["Zakon Oma", "U = I * R"])
+        svc = self.h.Service(self.ocr, self.notes.append, log=lambda *a: None, max_per_day=40)
+        self.assertEqual(svc.scan()["done"], 2)
+        self.assertEqual(svc.scan()["done"], 0)                      # ничего не изменилось — Claude не зовём
+        self.make_pdf(pdf, ["Zakon Oma", "U = I * R, P = U * I"])    # дописали вторую страницу
+        self.calls.clear()
+        self.assertEqual(svc.scan()["done"], 1)
+        self.assertEqual(self.calls, ["p002.jpg"])
+        with open(os.path.join(self.h.OUT_DIR, "Физика.md"), encoding="utf-8") as f:
+            body = f.read()
+        self.assertIn("## Страница 2", body)
+        self.assertTrue(self.notes and "Физика" in self.notes[-1])
+        # лимит в день: третья тетрадь из 3 страниц при лимите 1 — одна сегодня, две ждут
+        svc.max_per_day = 4
+        self.make_pdf(os.path.join(self.folder, "Химия.pdf"), ["a", "b", "c"])
+        res = svc.scan()
+        self.assertEqual((res["done"], res["pending"]), (1, 2))
+
+    def test_failure_resumes(self):
+        pdf = os.path.join(self.folder, "История.pdf")
+        self.make_pdf(pdf, ["one", "two"])
+        boom = {"n": 0}
+
+        def flaky(img_path, cwd):
+            boom["n"] += 1
+            if boom["n"] == 2:
+                raise RuntimeError("Лимит подписки Claude исчерпан")
+            return "ok"
+        svc = self.h.Service(flaky, None, log=lambda *a: None)
+        self.assertEqual(svc.scan()["done"], 1)
+        self.assertGreater(svc.paused_until, 0)
+        self.assertEqual(svc.scan()["done"], 1)                      # продолжил со второй страницы
+        self.assertEqual(svc.books()[0]["pages"], 2)
+        self.assertFalse(svc.books()[0]["incomplete"])
+
+
+class TestClaudeErrors(unittest.TestCase):
+    def test_limit_message(self):
+        # берём функцию из исходника brain.py (запуск Claude Code вынесен туда из mike.py)
+        import ast
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike", "brain.py"),
+                   encoding="utf-8").read()
+        fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "claude_error_text")
+        ns = {"json": json, "re": __import__("re"), "LOG_PATH": "mike.log"}
+        exec(compile(ast.Module([fn], []), "brain.py", "exec"), ns)
+        out = ns["claude_error_text"](json.dumps({"api_error": "usage_limit_reached",
+                                                  "result": "You've hit your 5-hour limit · resets 11:40pm (Europe/Moscow)"}))
+        self.assertIn("Лимит", out)
+        self.assertIn("23:40", out)
+        self.assertIn("ошибку", ns["claude_error_text"]("мусор"))
+
+
+class TestSelfBuild(unittest.TestCase):
+    GOOD = ('"""Бросает кубик."""\nimport random\nTRIGGERS = ["брось кубик", "кинь кубик"]\n\n\n'
+            'def run(text):\n    return f"Выпало {random.randint(1, 6)}."\n\n\nTESTS = [("брось кубик", "Выпало")]\n')
+
+    def setUp(self):
+        import plugins
+        import selfbuild
+        self.p, self.sb = plugins, selfbuild
+        plugins.PLUGINS_DIR = tempfile.mkdtemp()
+        plugins.reload()
+
+    def test_review_blocks_dangerous_code(self):
+        self.assertEqual(self.sb.review(self.GOOD)["errors"], [])
+        self.assertIn("длиннее лимита", self.sb.review("x" * (self.sb.MAX_PLUGIN_CHARS + 1))["errors"][0])
+        bad = self.sb.review('import os\nTRIGGERS=["x"]\ndef run(t):\n    os.remove("a")\n    return eval("1")\n')
+        self.assertTrue(any("eval" in e for e in bad["errors"]) and any("os.remove" in e for e in bad["errors"]))
+        self.assertTrue(any("модуль os" in r for r in bad["risks"]))
+        self.assertTrue(self.sb.review("import numpy\nTRIGGERS=['x']\ndef run(t): return ''\n")["errors"])
+        self.assertTrue(self.sb.review("def run(:\n")["errors"])
+        self.assertEqual(self.sb.review('TRIGGERS=["x"]\ndef run(t):\n    a=[1]; a.remove(1); return "ok"\n')["errors"], [])
+
+    def test_review_closes_bypasses(self):
+        head = "TRIGGERS=['x']\ndef run(t):\n"
+        bad = {
+            "from-import": "from os import remove\n" + head + "    remove('a')\n    return ''\n",
+            "from-import as": "from shutil import rmtree as r\n" + head + "    r('a')\n    return ''\n",
+            "alias module": "import os as o\n" + head + "    o.remove('a')\n    return ''\n",
+            "reference": "import os\n" + head + "    f = os.remove\n    f('a')\n    return ''\n",
+            "getattr dynamic": "import os\n" + head + "    getattr(os, 'rem' + 'ove')('a')\n    return ''\n",
+            "getattr literal": "import os\n" + head + "    getattr(os, 'remove')('a')\n    return ''\n",
+            "setattr": "import os\n" + head + "    setattr(os, 'x', 1)\n    return ''\n",
+            "vars": head + "    vars()\n    return ''\n",
+            "globals": head + "    globals()\n    return ''\n",
+            "shell=True": "import subprocess\n" + head + "    subprocess.run(['dir'], shell=True)\n    return ''\n",
+            "string command": "import subprocess\n" + head + "    subprocess.run('del a')\n    return ''\n",
+            "from subprocess": "from subprocess import run as go\n" + head + "    go('del a')\n    return ''\n",
+            "cmd in list": "import subprocess\n" + head + "    subprocess.run(['cmd', '/c', 'del a'])\n    return ''\n",
+            "os.system": "import os\n" + head + "    os.system('del a')\n    return ''\n",
+            "getoutput": "import subprocess\n" + head + "    return subprocess.getoutput('dir')\n",
+            "path unlink": "from pathlib import Path\n" + head + "    Path('a').unlink()\n    return ''\n",
+        }
+        for label, code in bad.items():
+            with self.subTest(label):
+                self.assertTrue(self.sb.review(code)["errors"], label)
+        ok = {
+            "list command": "import subprocess\n" + head + "    subprocess.run(['notepad.exe'])\n    return ''\n",
+            "path read": "from pathlib import Path\n" + head + "    return Path('a').read_text().replace('a', 'b')\n",
+            "str replace": head + "    return t.replace('a', 'b')\n",
+        }
+        for label, code in ok.items():
+            with self.subTest(label):
+                self.assertEqual(self.sb.review(code)["errors"], [], label)
+
+    def test_spoken_risks(self):
+        rev = self.sb.review("import requests\nimport os\nTRIGGERS=['x']\ndef run(t):\n    return ''\n")
+        said = self.sb.spoken_risks(rev)
+        self.assertIn("интернет", said)
+        self.assertIn("файлы", said)
+        self.assertEqual(self.sb.spoken_risks(self.sb.review(self.GOOD)), "")
+
+    def test_build_fixes_itself(self):
+        calls = []
+
+        def gen(system, prompt):
+            calls.append(prompt)
+            return "```python\n" + (self.GOOD if len(calls) > 1 else self.GOOD.replace('"Выпало")]', '"Орёл")]')) + "```"
+        res = self.sb.build("бросать кубик", gen, test_approval=lambda _code, _review: True)
+        self.assertTrue(res["ready"])
+        self.assertEqual(res["attempts"], 2)
+        self.assertIn("не прошла проверку", calls[1])
+
+    def test_plugin_tests_run_in_separate_process(self):
+        ok = self.sb.sandbox_test(self.GOOD)
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["triggers"], ["брось кубик", "кинь кубик"])   # русский текст без кракозябр
+        self.assertEqual(ok["tests"][0]["phrase"], "брось кубик")
+        failing = self.GOOD.replace('"Выпало")]', '"Орёл")]')
+        self.assertFalse(self.sb.sandbox_test(failing)["ok"])
+        self.sb.TEST_TIMEOUT, old = 3, self.sb.TEST_TIMEOUT
+        try:
+            hang = 'import time\nTRIGGERS=["x"]\ndef run(t):\n    time.sleep(30)\nTESTS=[("x", None)]\n'
+            self.assertIn("не уложился", self.sb.sandbox_test(hang)["error"])
+        finally:
+            self.sb.TEST_TIMEOUT = old
+
+    def test_build_does_not_run_generated_code_without_approval(self):
+        with mock.patch.object(self.sb, "sandbox_test") as execute:
+            result = self.sb.build("бросать кубик", lambda _s, _p: "```python\n" + self.GOOD + "```")
+        self.assertFalse(result["ready"])
+        self.assertTrue(result["test"]["approval_denied"])
+        execute.assert_not_called()
+
+    def test_build_install_rollback_remove(self):
+        res = self.sb.build("бросать кубик", lambda system, prompt: "```python\n" + self.GOOD + "```",
+                            test_approval=lambda _code, _review: True)
+        self.assertTrue(res["ready"])
+        self.assertIn("```python", self.sb.describe(res))
+        self.sb.install(res)
+        self.assertEqual(self.p.match("брось кубик"), res["name"])
+        self.assertTrue(self.p.run(res["name"], "брось кубик").startswith("Выпало"))
+        v2 = dict(res, code=self.GOOD.replace("Выпало", "Число"))
+        self.sb.install(v2)
+        self.assertTrue(self.p.run(res["name"]).startswith("Число"))
+        self.assertIn("Вернул", self.sb.rollback("бросать кубик"))
+        self.assertTrue(self.p.run(res["name"]).startswith("Выпало"))
+        self.assertEqual(self.sb.find_installed("кубик"), res["name"])   # по одному слову из имени
+        self.assertIn("Убрал", self.sb.remove("кубик"))
+        self.assertIsNone(self.p.match("брось кубик"))
+        bad = self.sb.build("x", lambda s, p: "import os\nTRIGGERS=['x']\ndef run(t):\n    os.system('x')\n")
+        self.assertFalse(bad["ready"])
+
+
+class TestExpertsByMeaning(unittest.TestCase):
+    @staticmethod
+    def fake_embed(texts, query=False):
+        """Игрушечная «модель смысла»: измерения — темы (питон, пакеты, погода, кухня)."""
+        import numpy as np
+        dims = [("питон", "python", "генератор", "yield"), ("pip", "пакет", "uv"), ("дожд", "погод"), ("блин", "тест")]
+        out = []
+        for t in texts:
+            t = t.lower()
+            v = np.array([sum(w in t for w in d) for d in dims], dtype=np.float32) + 0.01
+            out.append(v / np.linalg.norm(v))
+        return np.array(out)
+
+    def test_points_and_expert_by_meaning(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        py = experts.create("Python", 7)
+        experts.write_knowledge(py, ["- Генератор — функция с yield (https://docs.python.org)",
+                                     "- uv — быстрый менеджер пакетов (https://x)",
+                                     "- pip ставит пакеты из PyPI (https://y)",
+                                     "- Python 3.14 вышел в октябре (https://z)"])
+        cook = experts.create("Кухня", 7)
+        experts.write_knowledge(cook, ["- Для тонких блинов тесто должно быть жидким (https://c)"])
+        pts, score = experts.relevant_points(py, "как поставить пакет через pip", self.fake_embed, k=2)
+        self.assertEqual(len(pts), 2)
+        self.assertTrue(all("пакет" in p for p in pts))       # нужные пункты, а не первые по порядку
+        self.assertGreater(score, 0.9)
+        e, s = experts.by_meaning("что такое генератор с yield", self.fake_embed, 0.5)
+        self.assertEqual(e["topic"], "Python")
+        e, s = experts.by_meaning("будет ли завтра дождь", self.fake_embed, 0.5)
+        self.assertIsNone(e)                                    # не по теме — без эксперта
+
+
+class TestMinimizeWithoutKeys(unittest.TestCase):
+    """«Сверни все окна» — командой панели задач, без синтетического Win+M (он открывал поиск/браузер)."""
+
+    def test_taskbar_command_no_keys(self):
+        import desktop
+        import keyboard
+        posted, keys = [], []
+
+        class FakeUser32:
+            def FindWindowW(self, cls, title):
+                return 777 if cls == "Shell_TrayWnd" else 0
+
+            def PostMessageW(self, hwnd, msg, wparam, lparam):
+                posted.append((hwnd, msg, wparam, lparam))
+                return 1
+        old_u, old_send = desktop.user32, keyboard.send
+        desktop.user32, keyboard.send = FakeUser32(), lambda *a, **k: keys.append(a)
+        try:
+            self.assertEqual(desktop.minimize_all(), "taskbar")
+            self.assertEqual(desktop.restore_all(), "taskbar")
+        finally:
+            desktop.user32, keyboard.send = old_u, old_send
+        self.assertEqual(posted, [(777, 0x0111, 419, 0), (777, 0x0111, 416, 0)])
+        self.assertEqual(keys, [])                       # ни одного нажатия клавиш
+
+    def test_no_synthetic_windows_key_left(self):
+        for f in ("desktop.py", "builtin.py", "mike.py"):
+            src = open(os.path.join(MIKE_DIR, f), encoding="utf-8").read()
+            self.assertNotIn('keyboard.send("windows+', src, f)
+
+
+class TestLocalCalc(unittest.TestCase):
+    def test_calc(self):
+        self.assertEqual(builtin.calc("Сколько будет 17*23? Ответь одним числом."), "391")
+        self.assertEqual(builtin.calc("двадцать плюс пять"), "25")
+        self.assertEqual(builtin.calc("сколько будет 7 умножить на 8"), "56")
+        self.assertEqual(builtin.calc("10 разделить на 4"), "2,5")
+        self.assertEqual(builtin.calc("(2+3)*4"), "20")
+        self.assertIsNone(builtin.calc("сколько лет Путину"))
+        self.assertIsNone(builtin.calc("1/0"))
+        self.assertIsNone(builtin.calc("9**999999"))
+        self.assertIsNone(builtin.calc("__import__('os')"))
+
+
+class TestPrivacyAndFolders(unittest.TestCase):
+    def test_copy_old_documents_once_without_overwrite(self):
+        import paths
+        old, new, st = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "stamp.txt")
+        os.makedirs(os.path.join(old, "Эксперты", "Python"))
+        with open(os.path.join(old, "Эксперты", "Python", "знания.md"), "w", encoding="utf-8") as f:
+            f.write("- старое")
+        with open(os.path.join(old, "a.txt"), "w", encoding="utf-8") as f:
+            f.write("старый")
+        with open(os.path.join(new, "a.txt"), "w", encoding="utf-8") as f:
+            f.write("новый")
+        self.assertEqual(paths.migrate_old_docs(new, old, st), 1)
+        with open(os.path.join(new, "Эксперты", "Python", "знания.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "- старое")
+        with open(os.path.join(new, "a.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "новый")                       # существующее не перезаписано
+        self.assertTrue(os.path.exists(os.path.join(old, "a.txt")))    # оригиналы на месте
+        self.assertEqual(paths.migrate_old_docs(new, old, st), 0)      # второй раз не копирует
+
+    def test_documents_is_real_known_folder(self):
+        import paths
+        import pc
+        docs = pc.known_folder("документы") or paths.documents()
+        self.assertIn(paths.docs_mike(), (os.path.join(docs, "Mike"), os.path.join(docs, "Mike данные")))
+        self.assertFalse(paths._same(paths.docs_mike(), paths.PROJECT_ROOT))   # не внутри папки с кодом
+        self.assertFalse(os.path.normcase(paths.local_dir()).startswith(os.path.normcase(os.path.dirname(MIKE_DIR))))
+
+    def test_rejected_speech_text_not_logged(self):
+        src = open(os.path.join(MIKE_DIR, "mike.py"), encoding="utf-8").read()
+        body = src[src.index("def handle_wake_audio"):src.index("def handle_followup_audio")]
+        voice_src = open(os.path.join(MIKE_DIR, "voice.py"), encoding="utf-8").read()   # распознавание — в voice.py
+        self.assertNotIn("начало: «", src + voice_src)
+        self.assertNotIn("{full[:60]}", body)
+        self.assertNotIn("{rest[:80]}", body)
+
+
+class TestExpertsUndo(unittest.TestCase):
+    def test_apply_backup_dedup_undo(self):
+        import experts
+        experts.ROOT = tempfile.mkdtemp()
+        exp = experts.create("Python", 7)
+        experts.write_knowledge(exp, ["- Последняя версия — 3.14 (https://python.org)"])
+        exp["pending"] = {"items": [
+            {"kind": "new", "confidence": "high", "sources": ["https://x"], "edit": {"action": "add", "new": "Последняя версия — 3.14"}},
+            {"kind": "new", "confidence": "high", "sources": ["https://y"], "edit": {"action": "add", "new": "uv — быстрый менеджер пакетов"}}]}
+        experts.update(exp)
+        experts.apply(exp)
+        pts = experts.read_points(exp)
+        self.assertEqual(len(pts), 2)                        # повтор не добавился
+        self.assertTrue(experts.undo(experts.find("python")))
+        self.assertEqual(len(experts.read_points(exp)), 1)   # вернулись к знаниям до правок
+        self.assertFalse(experts.undo(experts.find("python")))
+
+
+class TestKnowledge(unittest.TestCase):
+    """База знаний на тестовом «эмбеддере» (мешок слов): без загрузки модели, быстро и предсказуемо."""
+
+    @staticmethod
+    def fake_embed(texts, query=False):
+        import hashlib
+        import numpy as np
+        out = []
+        for t in texts:
+            v = np.zeros(64, dtype=np.float32)
+            for w in __import__("re").findall(r"\w+", t.lower()):
+                v[int(hashlib.md5(w[:5].encode()).hexdigest(), 16) % 64] += 1
+            out.append(v / max(np.linalg.norm(v), 1e-9))
+        return np.array(out)
+
+    def setUp(self):
+        import knowledge
+        self.k = knowledge
+        self.dir = tempfile.mkdtemp()
+        self.kb = knowledge.KB(os.path.join(self.dir, "t.db"), embed=self.fake_embed, dim=64)
+
+    def tearDown(self):
+        self.kb.db.close()
+
+    def test_chunks(self):
+        self.assertEqual(self.k.chunk_text("Коротко."), ["Коротко."])
+        chunks = self.k.chunk_text("Первое предложение про погоду. " * 100)
+        self.assertGreater(len(chunks), 2)
+        self.assertTrue(all(len(c) <= self.k.CHUNK + 50 for c in chunks))
+
+    def test_sync_search_update_delete(self):
+        docs = lambda facts: [(f, f, f, 0, (lambda t=f: [t])) for f in facts]  # noqa: E731
+        self.assertEqual(self.kb.sync_source("notes", docs(["купить молоко и хлеб", "встреча с Иваном в пятницу"])), 2)
+        self.assertEqual(self.kb.sync_source("notes", docs(["купить молоко и хлеб", "встреча с Иваном в пятницу"])), 0)
+        hit = self.kb.search("когда встреча с Иваном", k=1)[0]
+        self.assertIn("Иваном", hit["text"])
+        self.assertTrue(hit["keyword"])            # нашлось и по словам (FTS)
+        self.kb.sync_source("notes", docs(["купить молоко и хлеб"]))   # заметку удалили — и из базы тоже
+        self.assertEqual(self.kb.stats()["items"], 1)
+        self.assertFalse(any("Иваном" in h["text"] for h in self.kb.search("Иван", k=5)))
+
+    def test_files_and_context(self):
+        folder = os.path.join(self.dir, "docs")
+        os.makedirs(os.path.join(folder, "node_modules"))
+        with open(os.path.join(folder, "договор.md"), "w", encoding="utf-8") as f:
+            f.write("Договор с поставщиком кофе: оплата до 10 числа каждого месяца.")
+        with open(os.path.join(folder, "node_modules", "skip.md"), "w", encoding="utf-8") as f:
+            f.write("это не индексируем")
+        self.assertEqual(self.kb.sync_source("files", self.k.file_docs([folder])), 1)
+        svc = self.k.Service("", "", "")
+        svc.kb = self.kb
+        svc.ready.set()
+        ctx = svc.context_for("до какого числа оплата поставщику кофе", min_score=0.2)
+        self.assertIn("договор.md", ctx)
+        self.assertEqual(svc.context_for("расскажи анекдот", min_score=0.5), "")
+
+    def test_history_time_formats(self):
+        old = {"role": "user", "text": "q", "time": "16.11 18:04"}
+        self.assertGreater(self.k._msg_time(old), 0)
+        self.assertEqual(self.k._msg_time({"ts": 123.5}), 123.5)
+
+
+class TestMacros(unittest.TestCase):
+    """Навыки голосом без ИИ: разбор фраз, клавиши, цепочки, запись навыка."""
+
+    def test_parse_keys(self):
+        self.assertEqual(macros.parse_keys("ctrl shift escape"), ("ctrl+shift+esc", 1))
+        self.assertEqual(macros.parse_keys("контрол плюс с"), ("ctrl+c", 1))
+        self.assertEqual(macros.parse_keys("ctrl+t"), ("ctrl+t", 1))
+        self.assertEqual(macros.parse_keys("энтер 3 раза"), ("enter", 3))
+        self.assertEqual(macros.parse_keys("альт таб два раза"), ("alt+tab", 2))
+        self.assertEqual(macros.parse_keys("ф5"), ("f5", 1))
+        self.assertEqual(macros.parse_keys("вин д"), ("windows+d", 1))
+        self.assertEqual(macros.parse_keys("пробел 100 раз")[1], macros.MAX_PRESSES)
+        self.assertIsNone(macros.parse_keys("на кнопку пожалуйста"))
+
+    def test_split_chain(self):
+        self.assertEqual(macros.split_chain("открой хром и потом новая вкладка"), ["открой хром", "новая вкладка"])
+        self.assertEqual(macros.split_chain("открой ютуб, потом полный экран, затем громкость 30"),
+                         ["открой ютуб", "полный экран", "громкость 30"])
+        self.assertEqual(len(macros.split_chain("какая погода")), 1)
+        # «потом» внутри текста напоминания или заметки — не цепочка
+        self.assertEqual(len(macros.split_chain("напомни через 5 минут потом позвонить маме")), 1)
+        self.assertEqual(len(macros.split_chain("запиши заметку сначала купить хлеб потом молоко")), 1)
+
+    def test_phrase_to_step(self):
+        self.assertEqual(macros.phrase_to_step("подожди 2 секунды"), {"type": "wait", "seconds": 2.0})
+        self.assertEqual(macros.phrase_to_step("подожди 99 секунд")["seconds"], 10)
+        self.assertEqual(macros.phrase_to_step("нажми контрол т"), {"type": "keys", "keys": "ctrl+t"})
+        self.assertEqual(macros.phrase_to_step("нажми энтер 2 раза"), {"type": "keys", "keys": "enter", "times": 2})
+        self.assertEqual(macros.phrase_to_step("напечатай Привет, Мир"), {"type": "text", "text": "Привет, Мир"})
+        self.assertEqual(macros.phrase_to_step("скажи доброе утро"), {"type": "say", "text": "доброе утро"})
+        self.assertEqual(macros.phrase_to_step("громкость 30"), {"type": "command", "text": "громкость 30"})
+        self.assertEqual(macros.phrase_to_step("https://habr.com")["type"], "url")
+        self.assertEqual(macros.phrase_to_step("открой телеграм"), {"type": "command", "text": "открой телеграм"})
+
+    def test_oneliner(self):
+        name, steps = macros.parse_oneliner("Когда я говорю «кино», открой ютуб, потом полный экран, потом громкость 70")
+        self.assertEqual(name, "кино")
+        self.assertEqual([s["type"] for s in steps], ["command", "command", "command"])
+        name, steps = macros.parse_oneliner("создай навык работа: открой телеграм, подожди 2 секунды, нажми ctrl shift esc")
+        self.assertEqual(name, "работа")
+        self.assertEqual(steps[2], {"type": "keys", "keys": "ctrl+shift+esc"})
+        self.assertIsNone(macros.parse_oneliner("открой телеграм"))
+        spec = macros.make_spec(name, steps)
+        self.assertTrue(skills.validate(spec)[0])
+
+    def test_recorder(self):
+        r = macros.Recorder("утро")
+        self.assertEqual(r.feed("открой телеграм", "открой телеграм")[0], "step")
+        self.assertEqual(r.feed("нажми энтер", "нажми энтер")[0], "step")
+        self.assertEqual(r.feed("", "убери последний шаг")[0], "undo")
+        self.assertEqual(len(r.steps), 1)
+        kind, spec = r.feed("", "готово")
+        self.assertEqual(kind, "done")
+        self.assertEqual(spec["triggers"], ["утро"])
+        self.assertTrue(skills.validate(spec)[0])
+        self.assertIsNone(macros.Recorder("пусто").feed("", "готово")[1])
+        self.assertEqual(macros.Recorder("x").feed("", "отмена")[0], "cancel")
+        self.assertEqual(macros.RE_START.match("запиши навык рабочий режим").group(1), "рабочий режим")
+
+    def test_match_windows(self):
+        wins = [{"exe": r"C:\x\Telegram.exe", "title": "Telegram"},
+                {"exe": r"C:\x\chrome.exe", "title": "YouTube - Google Chrome"},
+                {"exe": r"C:\x\Code.exe", "title": "mike.py - Visual Studio Code"}]
+        self.assertEqual(len(macros.match_windows("телеграм", wins)), 1)
+        self.assertEqual(len(macros.match_windows("телеграмм", wins)), 1)
+        self.assertIn("chrome", macros.match_windows("хром", wins)[0]["exe"])
+        self.assertIn("Code", macros.match_windows("вс код", wins)[0]["exe"])
+        self.assertEqual(macros.match_windows("окно", wins), [])
+        self.assertEqual(macros.match_windows("все", wins), [])
+
+
+class TestSkillCommands(unittest.TestCase):
+    """Шаг «команда» и защита от навыка, который зовёт сам себя."""
+
+    def setUp(self):
+        skills.SKILLS_DIR = tempfile.mkdtemp()
+
+    def test_command_steps(self):
+        done = []
+        spec = {"name": "двойной", "triggers": ["двойной"],
+                "steps": [{"type": "command", "text": "раз"}, {"type": "command", "text": "два"}]}
+        self.assertTrue(skills.validate(spec)[0])
+        r = skills.run(spec, speak=lambda t: None, command=lambda p: done.append(p) or "")
+        self.assertEqual(done, ["раз", "два"])
+        self.assertEqual(r, "Готово.")
+        # одна команда — навык отвечает её словами
+        one = {"name": "время", "triggers": ["время"], "steps": [{"type": "command", "text": "который час"}]}
+        self.assertEqual(skills.run(one, speak=lambda t: None, command=lambda p: "Сейчас 15:20."), "Сейчас 15:20.")
+        # непонятный шаг останавливает навык
+        self.assertIn("Не понял", skills.run(spec, speak=lambda t: None, command=lambda p: None))
+
+    def test_recursion_stops(self):
+        spec = {"name": "петля", "triggers": ["петля"], "steps": [{"type": "command", "text": "петля"}]}
+        calls = []
+
+        def command(p):
+            calls.append(p)
+            return skills.run(spec, speak=lambda t: None, command=command)
+
+        r = skills.run(spec, speak=lambda t: None, command=command)
+        self.assertIsInstance(r, str)
+        self.assertLessEqual(len(calls), skills.MAX_DEPTH)
+
+    def test_describe_new_steps(self):
+        spec = {"name": "x", "triggers": ["x"], "steps": [{"type": "command", "text": "открой телеграм"},
+                                                          {"type": "plugin", "name": "монетка"}]}
+        d = skills.describe(spec)
+        self.assertIn("открой телеграм", d)
+        self.assertIn("монетка", d)
+
+
+class TestPlugins(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        plugins.PLUGINS_DIR = self.dir
+        with open(os.path.join(self.dir, "привет.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["скажи привет", r"re:поздоровайся( со мной)?"]\n'
+                    'def run(text):\n    return "Привет!"\n')
+        with open(os.path.join(self.dir, "сломан.py"), "w", encoding="utf-8") as f:
+            f.write("TRIGGERS = 5\n")
+        with open(os.path.join(self.dir, "_выключен.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["выключен"]\ndef run(t):\n    return "нет"\n')
+        with open(os.path.join(self.dir, "почисти_temp.ps1"), "w", encoding="utf-8") as f:
+            f.write("Write-Output ok\n")
+
+    def tearDown(self):
+        plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
+        plugins.reload()
+
+    def test_load_and_match(self):
+        loaded, errors = plugins.reload()
+        self.assertEqual(sorted(loaded), ["почисти_temp", "привет"])
+        self.assertEqual(errors, ["сломан"])
+        self.assertEqual(plugins.match("Скажи привет!"), "привет")
+        self.assertEqual(plugins.match("поздоровайся со мной"), "привет")
+        self.assertEqual(plugins.match("почисти temp"), "почисти_temp")
+        self.assertIsNone(plugins.match("выключен"))
+        self.assertIsNone(plugins.match("какая погода"))
+        self.assertEqual(plugins.run("привет", "скажи привет"), "Привет!")
+        self.assertIn("Нет плагина", plugins.run("нет такого"))
+
+    def test_example_plugin(self):
+        plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
+        plugins.reload()
+        self.assertEqual(plugins.match("подбрось монетку"), "монетка")
+        self.assertIn(plugins.run("монетка", "подбрось монетку"), ("Орёл.", "Решка."))
+        self.assertIsNone(plugins.match("брось кубик"))          # монетка больше не перехватывает кубик
+        self.assertEqual(plugins.match("кинь монетку"), "монетка")
+
+    def test_hung_plugin_times_out(self):
+        import config
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "долго.py"), "w", encoding="utf-8") as f:
+            f.write('import time\nTRIGGERS = ["подожди долго"]\n\n\ndef run(text):\n    time.sleep(30)\n    return "x"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        old, config.PLUGIN_TIMEOUT = getattr(config, "PLUGIN_TIMEOUT", 30), 1
+        try:
+            t0 = time.time()
+            self.assertIn("не ответил вовремя", plugins.run("долго", "подожди долго"))
+            self.assertLess(time.time() - t0, 5)
+        finally:
+            config.PLUGIN_TIMEOUT = old
+
+    def test_match_exclude(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "кубик.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["брось кубик"]\n\n\ndef run(text):\n    return "1"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        self.assertEqual(plugins.match("брось кубик"), "кубик")
+        self.assertIsNone(plugins.match("брось кубик", exclude=("кубик",)))
+
+
+if __name__ == "__main__":
+    unittest.main()

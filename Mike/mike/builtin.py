@@ -1,0 +1,305 @@
+"""Встроенные команды Mike — выполняются мгновенно, без ИИ и без расхода лимита.
+
+Время и дата, таймеры, напоминания (переживают перезапуск), громкость, музыка,
+поиск в интернете, сайты, блокировка экрана, снимок экрана.
+"""
+import ctypes
+import datetime as dt
+import json
+import os
+import re
+import threading
+import time
+import urllib.parse
+import webbrowser
+
+import keyboard
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REMINDERS_FILE = os.path.join(HERE, "reminders.json")
+
+# ---------- числа словами ----------
+UNITS = {"ноль": 0, "один": 1, "одну": 1, "одна": 1, "две": 2, "два": 2, "три": 3, "четыре": 4, "пять": 5,
+         "шесть": 6, "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "одиннадцать": 11, "двенадцать": 12,
+         "тринадцать": 13, "четырнадцать": 14, "пятнадцать": 15, "шестнадцать": 16, "семнадцать": 17,
+         "восемнадцать": 18, "девятнадцать": 19}
+TENS = {"двадцать": 20, "тридцать": 30, "сорок": 40, "пятьдесят": 50}
+
+
+def words_to_numbers(t: str) -> str:
+    """«через двадцать пять минут» -> «через 25 минут», «полчаса» -> «30 минут»."""
+    t = re.sub(r"\bполчаса\b", "30 минут", t)
+    t = re.sub(r"\bполторы минуты\b", "90 секунд", t)
+    t = re.sub(r"\bполтора часа\b", "90 минут", t)
+    words, out, i = t.split(), [], 0
+    while i < len(words):
+        w = words[i]
+        if w in TENS:
+            n = TENS[w]
+            if i + 1 < len(words) and words[i + 1] in UNITS and UNITS[words[i + 1]] < 10:
+                n += UNITS[words[i + 1]]; i += 1
+            out.append(str(n))
+        elif w in UNITS:
+            out.append(str(UNITS[w]))
+        else:
+            out.append(w)
+        i += 1
+    t = " ".join(out)
+    t = re.sub(r"(^|\s)(минуту|минутку)\b", r"\1 1 минуту", t) if not re.search(r"\d\s*минут", t) else t
+    t = re.sub(r"(^|\s)час\b", r"\1 1 час", t) if not re.search(r"\d\s*час", t) else t
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def parse_duration(t: str) -> int:
+    """Секунды из «5 минут 30 секунд», «1 час», «2 часа». 0 — если не нашли."""
+    total = 0
+    for n, unit in re.findall(r"(\d+)\s*(час|мин|сек)", t):
+        total += int(n) * {"час": 3600, "мин": 60, "сек": 1}[unit]
+    return total
+
+
+_CALC_WORDS = [(r"умножить на|умножь на|помножить на|умноженное на|умножено на|\bх\b|\bx\b|×", "*"),
+               (r"разделить на|раздели на|делить на|поделить на|поделенное на|деленное на|÷|:", "/"),
+               (r"\bплюс\b|прибавить|сложить с", "+"), (r"\bминус\b|отнять|вычесть", "-"),
+               (r"в степени|\^", "**"), (r",", ".")]
+
+
+def calc(text: str):
+    """«Сколько будет 17*23?», «двадцать плюс пять» → «391», «25». Без ИИ; None — если это не пример."""
+    import ast
+    import operator
+    t = words_to_numbers(text.lower().replace("ё", "е"))
+    t = re.sub(r"^(?:сколько будет|сколько|посчитай|вычисли|реши)\s+", "", t.strip(" ?!.")).strip()
+    t = re.sub(r"\s*(?:ответь одним числом|одним числом)\s*[.!]?$", "", t).strip(" ?!.")
+    for pat, op in _CALC_WORDS:
+        t = re.sub(pat, op, t)
+    t = t.replace(" ", "")
+    if not re.fullmatch(r"[\d.+\-*/()]+", t or "") or not re.search(r"\d[+\-*/]", t):
+        return None
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in ops:
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Pow) and (abs(b) > 100 or abs(a) > 10**6):
+                raise ValueError("слишком большая степень")
+            return ops[type(n.op)](a, b)
+        if isinstance(n, ast.UnaryOp) and type(n.op) in ops:
+            return ops[type(n.op)](ev(n.operand))
+        raise ValueError("не пример")
+    try:
+        v = ev(ast.parse(t, mode="eval").body)
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+    if isinstance(v, float):
+        v = int(v) if v.is_integer() else round(v, 6)
+    return str(v).replace(".", ",")
+
+
+def fmt_duration(sec: int) -> str:
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    parts = []
+    if h:
+        parts.append(f"{h} ч")
+    if m:
+        parts.append(f"{m} мин")
+    if s and not h:
+        parts.append(f"{s} сек")
+    return " ".join(parts) or "0 сек"
+
+
+# ---------- напоминания и таймеры ----------
+class Scheduler:
+    """Хранит напоминания в reminders.json и вызывает alert(text), когда подошло время."""
+
+    def __init__(self, alert):
+        self.alert = alert
+        self.items = self._load()
+        self._lock = threading.Lock()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _load(self):
+        try:
+            with open(REMINDERS_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def _save(self):
+        with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(self.items, f, ensure_ascii=False, indent=1)
+
+    def add(self, when: float, text: str, kind: str):
+        with self._lock:
+            self.items.append({"when": when, "text": text, "kind": kind})
+            self._save()
+
+    def cancel_all(self, kind=None) -> int:
+        with self._lock:
+            before = len(self.items)
+            self.items = [i for i in self.items if kind and i["kind"] != kind]
+            self._save()
+            return before - len(self.items)
+
+    def cancel(self, when: float, text: str) -> bool:
+        """Отменить одно напоминание (из окна приложения)."""
+        with self._lock:
+            for i in self.items:
+                if abs(i["when"] - when) < 1 and i["text"] == text:
+                    self.items.remove(i)
+                    self._save()
+                    return True
+        return False
+
+    def upcoming(self):
+        return sorted(self.items, key=lambda i: i["when"])
+
+    def _loop(self):
+        while True:
+            now = time.time()
+            due = []
+            with self._lock:
+                for i in list(self.items):
+                    if i["when"] <= now:
+                        due.append(i)
+                        self.items.remove(i)
+                if due:
+                    self._save()
+            for i in due:
+                late = now - i["when"] > 120  # Mike был выключен, когда подошло время
+                self.alert(i["text"] + (" (пропущено, пока я был выключен)" if late else ""))
+            time.sleep(2)
+
+
+# ---------- система ----------
+def _press(key: str, times: int = 1):
+    for _ in range(times):
+        keyboard.send(key)
+        time.sleep(0.02)
+
+
+SITES = {"ютуб": "https://www.youtube.com", "youtube": "https://www.youtube.com", "гугл": "https://www.google.com",
+         "google": "https://www.google.com", "яндекс": "https://ya.ru", "почту": "https://mail.google.com",
+         "почта": "https://mail.google.com", "вк": "https://vk.com", "вконтакте": "https://vk.com",
+         "гитхаб": "https://github.com", "github": "https://github.com", "карты": "https://yandex.ru/maps",
+         "переводчик": "https://translate.google.com", "чатгпт": "https://chatgpt.com", "клод": "https://claude.ai"}
+
+def site_url(name: str):
+    """Адрес сайта по названию в любой форме («ютуба», «на ютубе») или по домену («example.com»)."""
+    name = name.strip().lower()
+    if re.fullmatch(r"(https?://)?[\w\-.]+\.(com|ru|org|net|io|dev|app|ai|рф|me|tv|info|su|by|kz|ua|co|xyz|site|online|"
+                    r"pro|tech|store|edu|gov|de|uk)(/\S*)?", name):   # «отчёт.docx» — не сайт
+        return name if name.startswith("http") else "https://" + name
+    if name in SITES:
+        return SITES[name]
+    words = name.split()
+    if len(words) > 2:
+        return None
+    for key, url in SITES.items():
+        if len(key) >= 4 and any(w.startswith(key[:max(4, len(key) - 1)]) for w in words):
+            return url
+    return None
+
+
+WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября",
+          "октября", "ноября", "декабря"]
+
+
+def handle(t: str, scheduler: Scheduler):
+    """t — нормализованный текст команды. Возвращает ответ или None, если это не встроенная команда."""
+    now = dt.datetime.now()
+
+    # время и дата
+    if re.search(r"\b(который час|сколько времени|сколько сейчас времени|какое время)\b", t):
+        return f"Сейчас {now:%H:%M}."
+    if re.search(r"\b(какое сегодня число|какой сегодня день|какая сегодня дата|какое число)\b", t):
+        return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
+
+    tn = words_to_numbers(t)
+
+    # таймер
+    m = re.search(r"\b(?:поставь |заведи |запусти )?таймер(?: на)? (.+)", tn)
+    if m and parse_duration(m.group(1)):
+        sec = parse_duration(m.group(1))
+        scheduler.add(time.time() + sec, f"Таймер на {fmt_duration(sec)} закончился.", "timer")
+        return f"Таймер на {fmt_duration(sec)} запущен."
+
+    # напоминание: «напомни через 10 минут позвонить маме», «напомни в 18:30 выключить плиту»
+    m = re.match(r"напомни(?:те)?(?: мне)? (.+)", tn)
+    if m:
+        rest = m.group(1)
+        when, what = None, rest
+        mm = re.match(r"через ((?:\d+\s*(?:час\w*|мин\w*|сек\w*)\s*(?:и\s+)?)+)(.*)$", rest)
+        if mm and parse_duration(mm.group(1)) and mm.group(2).strip():
+            when = time.time() + parse_duration(mm.group(1))
+            what = mm.group(2)
+        mm = re.match(r"(?:(завтра) )?в (\d{1,2})(?:[: ](\d{2}))?(?: часов| часа| час)?(?: (утра|дня|вечера|ночи))? (.+)$", rest)
+        if not when and mm:
+            tomorrow, h, mi, part, what = mm.groups()
+            h, mi = int(h), int(mi or 0)
+            if part in ("дня", "вечера") and h < 12:
+                h += 12
+            target = now.replace(hour=h % 24, minute=mi, second=0, microsecond=0)
+            if tomorrow or target <= now:
+                target += dt.timedelta(days=1)
+            when = target.timestamp()
+        if not when:
+            return "Когда напомнить? Скажите, например: «напомни через 10 минут…» или «напомни в 18:30…»."
+        what = re.sub(r"^(что|чтобы|про|о|об) ", "", what).strip()
+        scheduler.add(when, f"Напоминаю: {what}.", "reminder")
+        return f"Хорошо, напомню {dt.datetime.fromtimestamp(when):%d.%m в %H:%M}: {what}."
+
+    if re.search(r"\b(какие|покажи|список).*(напоминани|таймер)", t):
+        items = scheduler.upcoming()
+        if not items:
+            return "Напоминаний и таймеров нет."
+        return "Запланировано: " + "; ".join(
+            f"{dt.datetime.fromtimestamp(i['when']):%H:%M} — {i['text'].replace('Напоминаю: ', '')}" for i in items[:5])
+    if re.search(r"\b(отмени|удали|сбрось).*(напоминани|таймер)", t):
+        n = scheduler.cancel_all("timer" if "таймер" in t and "напомин" not in t else None)
+        return f"Отменено: {n}." if n else "Отменять нечего."
+
+    # громкость и музыка
+    if re.fullmatch(r"(сделай )?(громче|погромче|прибавь звук|добавь звук)", t):
+        _press("volume up", 5); return "Громче."
+    if re.fullmatch(r"(сделай )?(тише|потише|убавь звук)", t):
+        _press("volume down", 5); return "Тише."
+    if re.fullmatch(r"(выключи звук|без звука|включи звук|отключи звук)", t):
+        _press("volume mute"); return "Готово."
+    if re.fullmatch(r"(пауза|поставь на паузу|продолжи|продолжай музыку|включи музыку|играй|воспроизведи)", t):
+        _press("play/pause media"); return ""
+    if re.fullmatch(r"(следующий трек|следующая песня|дальше трек|переключи трек)", t):
+        _press("next track"); return ""
+    if re.fullmatch(r"(предыдущий трек|предыдущая песня|верни трек)", t):
+        _press("previous track"); return ""
+
+    # интернет
+    m = re.match(r"(?:найди в интернете|найди в гугле|загугли|поищи в интернете|найди в яндексе) (.+)", t)
+    if m:
+        webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(m.group(1)))
+        return f"Ищу: {m.group(1)}."
+    # поиск прямо на YouTube: «найди на ютубе лекции по физике», «включи на ютубе …»
+    m = re.match(r"(?:найди|поищи|включи|открой|покажи) (?:на|в) (?:ютубе|youtube)\s+(.+)", t)
+    if m:
+        webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(m.group(1)))
+        return f"Ищу на YouTube: {m.group(1)}."
+    # сайты в любой форме: «зайди на страницу ютуба», «перейди на гитхаб в браузере», «открой сайт example.com»
+    m = re.match(r"(?:открой|открыть|зайди|зайти|перейди|перейти)(?: на| в)?(?: главную)?(?: страниц\w*| сайт\w*)?"
+                 r"(?: в браузере)?\s+(.+?)(?: в браузере)?$", t)
+    if m:
+        name = re.sub(r"^(в нем|в нём|там|в браузере)\s+", "", m.group(1).strip())
+        url = site_url(name)
+        if url:
+            webbrowser.open(url)
+            return f"Открываю {name}."
+
+    # система
+    if re.fullmatch(r"(заблокируй (компьютер|экран|пк)|блокировка)", t):
+        ctypes.windll.user32.LockWorkStation(); return "Блокирую."
+    if re.fullmatch(r"(сделай )?(скриншот|снимок экрана)", t):
+        os.startfile("ms-screenclip:"); return ""   # «Ножницы» без Win+Shift+S: синтетический Win сбоил при русской раскладке
+    return None

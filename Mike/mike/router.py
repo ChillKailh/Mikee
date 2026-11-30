@@ -1,0 +1,135 @@
+"""Выбор модели Claude для запроса — локально, без обращения к ИИ.
+
+Приоритет:
+1. Ручной режим (голосом «переключись на опус» или переключателем в окне).
+2. Явная просьба в самом запросе: «подумай», «подробно» → умная; «быстро», «коротко» → быстрая.
+3. Продолжение разговора («а почему?», «продолжай») — та же модель, что ответила перед этим.
+4. Оценка по признакам запроса (config.ROUTE_*): сумма баллов ≥ ROUTE_DEEP_SCORE → умная,
+   ≤ ROUTE_FAST_SCORE → быстрая, иначе обычная.
+"""
+import re
+
+import config
+
+NAMES = {"fast": "быстрая", "default": "обычная", "deep": "умная"}
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s?+\-*/=]", " ", text.lower().replace("ё", "е"))).strip()
+
+
+def _has(t: str, words) -> list:
+    return [w for w in words if w in t]
+
+
+EFFORT_ASK = [(r"максимальн|изо всех сил|на максимум|самым тщательным", "max"),
+              (r"подумай (как следует|глубоко|хорошенько)|очень тщательно|очень сложн|глубок\w* анализ", "xhigh"),
+              (r"подумай|тщательно|внимательно|аккуратно|детально", "high"),
+              (r"быстро|по-быстрому|на скорую руку|мелоч", "low")]
+EFFORT_HARD = ["архитектур", "рефактор", "перепиши", "переписать", "спроектир", "оптимизир", "производительн",
+               "безопасн", "уязвим", "многопоточ", "асинхрон", "утечк", "гонк", "миграц", "с нуля", "весь проект",
+               "всю кодовую", "всего проекта", "алгоритм", "сложн", "почему не работает", "не могу понять"]
+EFFORT_MID = ["баг", "ошибк", "исправ", "почини", "тест", "реализ", "добавь функц", "новую функц", "интеграц",
+              "api", "база данных", "бд", "запрос"]
+EFFORT_EASY = ["переименуй", "опечат", "комментари", "отформатируй", "docstring", "readme", "версию", "логирован",
+               "покажи файл", "что в файле", "посмотри файл", "объясни функцию", "найди где"]
+EFFORT_ORDER = ["low", "medium", "high", "xhigh"]
+
+
+def route_effort(text: str) -> tuple:
+    """Усилие модели для задачи в режиме «Код»: (low|medium|high|xhigh|max, причина).
+    Просьба прямо в задаче главнее; максимум автоматически не выбирается — он самый затратный."""
+    t = _norm(text)
+    for pattern, level in EFFORT_ASK:
+        m = re.search(pattern, t)
+        if m:
+            return level, f"вы попросили: «{m.group(0)}»"
+    score, reasons = 0, []
+    n = len(t.split())
+    hard = [w for w in EFFORT_HARD if w in t]
+    if n > 60:
+        score += 2; reasons.append("большая задача")
+    elif n > 25:
+        score += 1; reasons.append("развёрнутая задача")
+    elif n < 8 and not hard:   # коротко — не значит просто: «сделай рефакторинг» сложное и в трёх словах
+        score -= 1; reasons.append("короткая задача")
+    if hard:
+        score += min(2 * len(hard), 4); reasons.append(f"сложное: «{hard[0]}»")
+    elif any(w in t for w in EFFORT_MID):
+        score += 1; reasons.append("обычная правка/отладка")
+    if any(w in t for w in EFFORT_EASY):
+        score -= 2; reasons.append("простое действие")
+    level = "low" if score <= -1 else "medium" if score <= 1 else "high" if score <= 3 else "xhigh"
+    return level, f"авто ({score:+d}): " + (", ".join(reasons[:2]) or "обычная задача")
+
+
+ASSIST_EFFORT_BY_MODEL = {"fast": "low", "default": "medium", "deep": "high"}
+
+
+def route_assist_effort(text: str, model_level: str, manual: str = "auto") -> tuple:
+    """Усилие для обычного вопроса Mike: (low|medium|high|xhigh|max, причина).
+    Ручной выбор главнее; иначе — просьба в самом вопросе («подумай как следует», «быстро»),
+    иначе — по выбранной модели: быстрая → низкое, обычная → среднее, умная → высокое."""
+    if manual and manual != "auto":
+        return manual, "вручную"
+    t = _norm(text)
+    for pattern, level in EFFORT_ASK:
+        m = re.search(pattern, t)
+        if m:
+            return level, f"вы попросили: «{m.group(0)}»"
+    return ASSIST_EFFORT_BY_MODEL.get(model_level, "medium"), "по модели"
+
+
+def route(text: str, text_mode: bool = False, manual=None, last_level=None):
+    """Возвращает (уровень, причина): уровень — fast / default / deep."""
+    if manual:
+        return manual, f"ручной режим: {NAMES[manual]}"
+
+    t = _norm(text)
+    words = t.split()
+
+    hit = _has(t, config.ROUTE_ASK_DEEP)
+    if hit:
+        return "deep", f"вы попросили: «{hit[0]}»"
+    hit = _has(t, config.ROUTE_ASK_FAST)
+    if hit:
+        return "fast", f"вы попросили: «{hit[0]}»"
+
+    if last_level and len(words) <= 6 and any(t.startswith(p) or t == p.strip() for p in config.ROUTE_FOLLOWUP):
+        return last_level, "продолжение разговора"
+
+    score, reasons = 0, []
+
+    n = len(words)
+    if n <= 6:
+        score -= 2; reasons.append("короткий вопрос")
+    elif n >= 35:
+        score += 2; reasons.append("длинный запрос")
+    elif n >= 16:
+        score += 1; reasons.append("развёрнутый запрос")
+
+    if re.search(r"\d+\s*[-+*/x×]\s*\d+", t) or _has(t, config.ROUTE_SIMPLE):
+        score -= 2; reasons.append("простой бытовой вопрос")
+
+    topic_score = 0
+    for pattern, weight in config.ROUTE_COMPLEX.items():
+        if pattern in t:
+            topic_score += weight
+            reasons.append(f"тема «{pattern}»")
+    score += min(topic_score, 4)
+
+    tasks = t.count("?") + len(re.findall(r"\b(а также|затем|потом|после этого|кроме того)\b", t))
+    if tasks >= 2:
+        score += 1; reasons.append("несколько задач")
+
+    if text_mode:
+        score += 1; reasons.append("ответ текстом")
+
+    if score >= config.ROUTE_DEEP_SCORE:
+        level = "deep"
+    elif score <= config.ROUTE_FAST_SCORE:
+        level = "fast"
+    else:
+        level = "default"
+    reason = ", ".join(reasons[:3]) if reasons else "обычный запрос"
+    return level, f"авто ({score:+d}): {reason}"

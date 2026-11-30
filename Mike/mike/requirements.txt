@@ -1,0 +1,36 @@
+# Ядро
+keyboard
+sounddevice
+numpy
+pywebview
+pystray
+pillow
+psutil
+pycaw
+soundcard
+mcp
+
+# Распознавание речи
+faster-whisper
+onnx-asr[cpu,hub]
+
+# База знаний (локальная векторная база)
+fastembed
+sqlite-vec
+pypdf
+python-docx
+
+# Календарь (ICS) и конспекты с планшета (PDF)
+icalendar
+recurring-ical-events
+pypdfium2
+requests
+
+# Голос
+piper-tts
+edge-tts
+fish-audio-sdk
+
+# Whisper на видеокарте NVIDIA (необязательно, ~1 ГБ)
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12==9.*

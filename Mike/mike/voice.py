@@ -1,0 +1,534 @@
+"""Голос Mike: озвучка ответов (в том числе потоковая), микрофон, запись фразы, распознавание речи,
+проверка слова «Майк», счётчик отказов по чужой речи.
+
+Перенесено из mike.py. Тяжёлые STT и wake-модели загружаются лениво при первом использовании.
+Что делать с услышанной фразой (handle_wake_audio, handle_followup_audio, wake_loop) и begin_listening
+остаются в mike.py: им нужны process_text и база знаний.
+"""
+import collections
+import difflib
+import queue
+import re
+import threading
+import time
+
+import keyboard
+import numpy as np
+import sounddevice as sd
+
+import audio_devices
+import config
+import stt
+import tts
+from vad_gate import should_run_vad
+from core import busy, state, ui
+
+
+SAMPLE_RATE = 16000
+
+
+# ---------- Голос (tts.py: Microsoft Edge Neural, запасной — офлайн Piper) ----------
+print("Загружаю голос...")
+
+
+tts.preload()
+
+
+_speak_gen = 0                    # номер текущей реплики: новая реплика или стоп отменяют старую
+
+
+_speaking = threading.Event()
+# sd.play и sd.stop работают с одним общим потоком звука; одновременный вызов из двух потоков
+# («стоп» в окне + поток озвучки) ронял Mike с 0xc0000005 — поэтому только по очереди
+_sd_lock = threading.Lock()
+
+
+_listen_cancel = threading.Event()  # кнопка «отмена» на плашке «СЛУШАЮ»: бросить запись, ничего не выполнять
+
+
+def clean_for_speech(text: str) -> str:
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)        # блоки кода не читаем вслух
+    text = re.sub(r"https?://\S+", "ссылка", text)
+    text = re.sub(r"[*_`#>|]+", "", text)                     # разметка markdown
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def speak(text: str):
+    """Озвучить текст. Новая реплика прерывает старую."""
+    global _speak_gen
+    stop_speaking()
+    text = clean_for_speech(text)
+    if not text:
+        return
+    _speak_gen += 1
+    _spoken[:] = [text]
+    _speaking.set()
+    ui.status("speaking")
+    threading.Thread(target=_speak_worker, args=([text], _speak_gen), daemon=True).start()
+
+
+_spoken = []   # что Mike говорит сейчас: его собственное «стой» из колонок не должно останавливать его самого
+
+
+def own_words(heard: str) -> bool:
+    """Стоп-слово из фразы, которую Mike сейчас сам произносит, — это эхо из колонок, а не вы."""
+    def words(s):
+        return re.sub(r"[^\w\s]", " ", s.lower().replace("ё", "е")).split()
+    said = words(" ".join(_spoken))
+    stems = [s for w in words(heard) for s in config.STOP_STEMS if w.startswith(s)]
+    return bool(stems) and all(any(x.startswith(s) for x in said) for s in stems)
+
+
+class SpeechStream:
+    """Озвучка ответа по мере того, как Claude его пишет: feed(предложение) — сразу в очередь голоса.
+    Первое предложение звучит, пока Claude дописывает остальное. close() — ответ закончен."""
+
+    def __init__(self):
+        self.q, self.gen, self.fed = queue.Queue(), None, 0
+
+    def feed(self, text: str):
+        global _speak_gen
+        text = clean_for_speech(text)
+        if not text:
+            return
+        if self.gen is None:              # первая фраза — запускаем голос (прежняя реплика прерывается)
+            stop_speaking()
+            _speak_gen += 1
+            self.gen = _speak_gen
+            _spoken.clear()
+            _speaking.set()
+            ui.status("speaking")
+            threading.Thread(target=_speak_worker, args=(iter(self.q.get, None), self.gen), daemon=True).start()
+        elif self.gen != _speak_gen:      # вас уже перебили или сказали «стоп» — дальше не говорим
+            return
+        self.q.put(text)
+        _spoken[:] = (_spoken + [text])[-3:]   # последние фразы ответа: их слова — не ваш «стоп»
+        self.fed += 1
+
+    def close(self):
+        self.q.put(None)
+
+
+def _speak_worker(texts, gen: int):
+    chunks = queue.Queue()
+
+    def synth():  # следующее предложение синтезируется, пока звучит текущее
+        try:
+            for text in texts:            # список фраз или очередь потокового ответа
+                if gen != _speak_gen:
+                    break
+                for audio, sr in tts.synth_chunks(text):
+                    if gen != _speak_gen:
+                        break
+                    chunks.put((audio, sr))
+        except Exception as e:
+            print("голос:", e)
+        chunks.put(None)
+
+    threading.Thread(target=synth, daemon=True).start()
+    try:
+        while gen == _speak_gen:
+            ch = chunks.get()
+            if ch is None:
+                break
+            audio, sr = ch
+            with _sd_lock:
+                if gen != _speak_gen:     # пока ждали кусок, вас перебили — не начинаем играть
+                    break
+                sd.play(audio, sr)
+            end = time.time() + len(audio) / sr
+            while time.time() < end:
+                if gen != _speak_gen:
+                    with _sd_lock:
+                        sd.stop()
+                    return
+                time.sleep(0.02)
+    finally:
+        if gen == _speak_gen:
+            _speaking.clear()
+            state["quiet_until"] = time.time() + 0.6  # не принимать эхо собственного голоса
+            if state.pop("expect_followup", False) and config.FOLLOWUP_CONVERSATION and state.get("wake"):
+                open_followup_window()
+            else:
+                ui.status("idle")
+
+
+def open_followup_window():
+    """Несколько секунд после ответа Mike слушает уточнение без слова «Майк» (плашка «СЛУШАЮ»)."""
+    until = time.time() + config.FOLLOWUP_CONVERSATION_SEC
+    state["followup_until"] = until
+    ui.status("listening", config.FOLLOWUP_CONVERSATION_SEC)
+
+    def close():
+        if state.get("followup_until") == until and ui.status_name == "listening" and not busy.locked():
+            state["followup_until"] = 0
+            ui.status("idle")
+
+    threading.Timer(config.FOLLOWUP_CONVERSATION_SEC + 0.3, close).start()
+
+
+def stop_speaking():
+    global _speak_gen
+    if _speaking.is_set():
+        _speak_gen += 1
+        with _sd_lock:
+            sd.stop()
+        _speaking.clear()
+        state["quiet_until"] = time.time() + 0.5
+
+
+# ---------- Запись и распознавание ----------
+print("Модель распознавания загрузится при первой команде.")
+
+
+_wake_whisper = None
+_vad = None
+_voice_model_lock = threading.Lock()
+
+
+def _get_wake_whisper():
+    global _wake_whisper
+    if _wake_whisper is None:
+        with _voice_model_lock:
+            if _wake_whisper is None:
+                from faster_whisper import WhisperModel
+                _wake_whisper = WhisperModel(config.WAKE_MODEL, device="cpu", compute_type="int8")
+    return _wake_whisper
+
+
+def _get_vad():
+    global _vad
+    if _vad is None:
+        with _voice_model_lock:
+            if _vad is None:
+                from faster_whisper.vad import get_vad_model
+                _vad = get_vad_model()
+    return _vad
+
+
+BLOCK = 512  # 32 мс при 16 кГц (размер окна детектора речи Silero)
+
+
+
+
+class Mic:
+    """Один поток микрофона. Открыт, только пока включено прослушивание по слову."""
+
+    def __init__(self):
+        self.q = queue.Queue(maxsize=3000)
+        self.rec = None
+        self.stream = None
+        self.device = audio_devices.pick(config.MIC_DEVICE)
+        self.silent_blocks = 0   # подряд идущие блоки «цифровой тишины»
+        self.rms_sum, self.rms_n = 0.0, 0   # средняя громкость фона за последнюю минуту
+        self.last_check = time.time()
+        self.dead_backoff_until = 0.0
+        print(f"Микрофон: {audio_devices.name_of(self.device)}")
+
+    def _cb(self, indata, frames, t, status):
+        b = indata[:, 0].copy()
+        if float(np.abs(b).max()) < audio_devices.SILENCE:
+            self.silent_blocks += 1
+        else:
+            self.silent_blocks = 0
+        rms = float(np.sqrt(np.mean(b * b)))
+        self.rms_sum += rms
+        self.rms_n += 1
+        if self.rec is not None:
+            self.rec.append(b)
+            ui.level(max(rms * rms - _noise * _noise, 0.0) ** 0.5)   # F9: эквалайзер на плашке
+        try:
+            self.q.put_nowait(b)
+        except queue.Full:
+            pass
+
+    def _open(self):
+        return sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+                              blocksize=BLOCK, callback=self._cb, device=self.device)
+
+    def check_alive(self):
+        """Если микрофон 20 секунд передаёт идеальную тишину — Windows, скорее всего, сменила
+        устройство или оно отключилось. Ищем живой микрофон и переоткрываем поток."""
+        if self.stream is None:
+            return
+        dead = self.silent_blocks >= int(20 * SAMPLE_RATE / BLOCK)
+        # раз в минуту: подозрительно тихий фон (пустое гнездо даёт ~0.001) — проверить другие микрофоны
+        quiet = False
+        if time.time() - self.last_check > 60 and self.rms_n:
+            quiet = self.rms_sum / self.rms_n < 0.002 and config.MIC_DEVICE == "auto"
+            self.rms_sum, self.rms_n, self.last_check = 0.0, 0, time.time()
+        if not dead and not quiet:
+            return
+        if dead and time.time() < self.dead_backoff_until:
+            self.silent_blocks = 0
+            return  # этот микрофон в тишине отдаёт ровный ноль (шумоподавление) — не дёргаем его каждые 20 с
+        if busy.locked() or _speaking.is_set():
+            return  # не мешаем записи и речи — проверим в следующий раз
+        print("микрофон молчит — ищу работающий" if dead else "микрофон подозрительно тихий — сравниваю с другими")
+        old = self.device
+        self.stop()
+        self.device = audio_devices.pick("auto" if config.MIC_DEVICE == "auto" else config.MIC_DEVICE)
+        self.silent_blocks = 0
+        if dead and self.device == old:
+            # другого рабочего нет (или микрофон выбран вручную): тишина — свойство устройства, а не поломка
+            self.dead_backoff_until = time.time() + 15 * 60
+            print("  тот же микрофон; следующая такая проверка — через 15 минут")
+        if quiet and self.device == old:
+            self.start()
+            return
+        print(f"Микрофон: {audio_devices.name_of(self.device)}")
+        ui.info(mic=audio_devices.name_of(self.device))
+        self.start()
+
+    def start(self):
+        if self.stream is None:
+            self.stream = self._open()
+            self.stream.start()
+
+    def stop(self):
+        if self.stream is not None:
+            self.stream.stop()
+            self.stream.close()
+            self.stream = None
+        self.drain()
+
+    def drain(self):
+        try:
+            while True:
+                self.q.get_nowait()
+        except queue.Empty:
+            pass
+
+    def record_while_held(self, hotkey: str) -> np.ndarray:
+        temp = None
+        if self.stream is None:  # прослушивание выключено: открываем микрофон только на время записи
+            temp = self._open()
+            temp.start()
+        self.rec = []
+        while keyboard.is_pressed(hotkey) and not _listen_cancel.is_set():
+            time.sleep(0.03)
+        chunks, self.rec = self.rec, None
+        if temp is not None:
+            temp.stop()
+            temp.close()
+        return np.concatenate(chunks) if chunks else np.zeros(0, dtype="float32")
+
+
+mic = Mic()
+
+
+_noise = 0.005
+
+
+def is_speaking() -> bool:
+    return _speaking.is_set() or time.time() < state.get("quiet_until", 0)
+
+
+def capture_utterance(start_timeout=None, gated=False, max_sec=None, silence_sec=None, ref_level=None):
+    """Ждёт фразу. Возвращает аудио или None, если речи не было за start_timeout.
+    gated=True: игнорировать звук, пока Mike говорит/занят или прослушивание выключено.
+    Речью считаются только блоки, которые громче VOICE_REL_LEVEL от громкости вашего голоса
+    (ref_level, либо среднее первых блоков фразы): тихий разговор на фоне отсекается.
+    Громкость фразы (за вычетом шума) сохраняется в state["last_level"]."""
+    global _noise
+    block_sec = BLOCK / SAMPLE_RATE
+    silence_blocks = int((silence_sec or config.VAD_SILENCE_SEC) / block_sec)
+    max_blocks = int((max_sec or config.VAD_MAX_SEC) / block_sec)
+    pre = collections.deque(maxlen=10)
+    utter, in_speech, loud, quiet = [], False, 0, 0
+    prev = np.zeros(BLOCK, dtype="float32")
+    speech_rms = []
+    ref = ref_level
+    t0 = time.time()
+
+    def finish():
+        state["last_level"] = float(np.median(speech_rms)) if speech_rms else 0.0
+        state["barge"] = barge  # фраза прозвучала, пока Mike говорил
+        return np.concatenate(utter)
+
+    was_busy = False
+    barge = False
+    while True:
+        if not gated and _listen_cancel.is_set():
+            return None   # «отмена» на плашке: запись бросаем
+        if gated and busy.locked():
+            # Mike занят (F9, диктовка из окна): звук из очереди не трогаем — его читает диктовка.
+            pre.clear()
+            utter, in_speech, loud, quiet = [], False, 0, 0
+            was_busy = True
+            time.sleep(0.05)
+            continue
+        if was_busy:  # занятость кончилась: выбрасываем накопленный за это время звук
+            was_busy = False
+            mic.drain()
+        try:
+            b = mic.q.get(timeout=0.5)
+        except queue.Empty:
+            if start_timeout and not in_speech and time.time() - t0 > start_timeout:
+                return None
+            continue
+        speaking_now = gated and config.STOP_BY_VOICE and _speaking.is_set()
+        if gated and (not state.get("wake") or (not speaking_now and is_speaking())):
+            pre.clear()
+            utter, in_speech, loud, quiet = [], False, 0, 0
+            barge = False
+            continue
+        if speaking_now and not in_speech and not barge:
+            # Mike говорит: слушаем только короткие и громкие фразы — «стоп», «подожди», «Майк, …».
+            # Его собственный голос из колонок заметно тише вашего и не проходит порог STOP_MIN_LEVEL.
+            barge = True
+            silence_blocks = int(config.STOP_SILENCE_SEC / block_sec)
+            max_blocks = int(config.STOP_MAX_SEC / block_sec)
+        rms_total = float(np.sqrt(np.mean(b * b)))
+        if should_run_vad(rms_total, _noise):
+            # Нейросетевой VAD нужен для слышимых блоков; фоновую тишину отсекает порог RMS.
+            p = float(np.asarray(_get_vad()(np.concatenate([prev, b]), num_samples=BLOCK)).reshape(-1)[-1])
+        else:
+            p = 0.0
+        prev = b
+        if p <= config.VAD_THRESHOLD:  # не речь: уточняем уровень постоянного шума
+            _noise = 0.98 * _noise + 0.02 * rms_total
+        rms = float(np.sqrt(max(rms_total ** 2 - _noise ** 2, 0.0)))  # громкость голоса за вычетом шума
+        ui.level(rms)   # эквалайзер на плашке «СЛУШАЮ»
+        is_voice = p > config.VAD_THRESHOLD and rms >= (config.STOP_MIN_LEVEL if barge else config.WAKE_MIN_LEVEL)
+        if is_voice and ref and config.VOICE_REL_LEVEL:
+            is_voice = rms >= ref * config.VOICE_REL_LEVEL  # заметно тише вашего голоса — это фон
+        if is_voice:
+            loud, quiet = loud + 1, 0
+            if in_speech:
+                speech_rms.append(rms)
+                if ref is None and len(speech_rms) >= 8:
+                    ref = float(np.median(speech_rms))  # опорная громкость: ваш голос в начале фразы
+        else:
+            quiet, loud = quiet + 1, 0
+        if not in_speech:
+            pre.append(b)
+            if loud >= 3:
+                in_speech, utter = True, list(pre)
+                state["utter_start"] = time.time()
+                speech_rms = [float(np.sqrt(max(np.mean(x * x) - _noise ** 2, 0.0))) for x in list(pre)[-3:]]
+            elif start_timeout and time.time() - t0 > start_timeout:
+                return None
+            elif barge and not speaking_now:  # Mike договорил, а фраза так и не началась
+                barge = False
+                silence_blocks = int((silence_sec or config.VAD_SILENCE_SEC) / block_sec)
+                max_blocks = int((max_sec or config.VAD_MAX_SEC) / block_sec)
+        else:
+            utter.append(b)
+            if quiet >= silence_blocks or len(utter) >= max_blocks:
+                return finish()
+
+
+def split_wake(text: str):
+    """(есть слово «Майк» в начале фразы, остаток фразы)."""
+    words = text.strip().split()
+    for i in range(min(2, len(words))):  # допускаем «эй, майк», «привет майк»
+        w = re.sub(r"[^\w]", "", words[i].lower())
+        if any(w == k or difflib.SequenceMatcher(None, w, k).ratio() >= 0.9 for k in config.WAKE_WORDS):
+            return True, " ".join(words[i + 1:]).strip(" ,.!?:;-—")
+    return False, ""
+
+
+def wake_dropped(quick: str, full: str):
+    """Быстрая модель услышала «Майк, …», а точная записала фразу без «Майк» («Сверни все окна.» или
+    «Мак, сверни все окна»). Если начало точного текста похоже на то, что быстрая услышала после «Майк»,
+    команда — точный текст (без первого слова, если «Майк» исказилось). Иначе None — фраза отклоняется."""
+    ok, qrest = split_wake(quick)
+    if not ok or not qrest or not full.strip():
+        return None
+
+    def head(s):
+        return re.sub(r"[^\w ]", "", s.lower().replace("ё", "е")).strip()[:12]
+    words = full.split()
+    cands = [c for c in (full, " ".join(words[1:]) if len(words) > 1 else "") if c]
+    score, best = max((difflib.SequenceMatcher(None, head(qrest), head(c)).ratio(), c) for c in cands)
+    return best.strip(" ,.!?:;-—") if score >= 0.6 else None
+
+
+def tiny_transcribe(audio: np.ndarray) -> str:
+    """Быстрая проверка «это Майк?»: только первые 1,6 с фразы, без подсказки.
+    Подсказка заставляла модель «выдумывать» слова из неё на шуме и фоне."""
+    head = audio[: int(1.6 * SAMPLE_RATE)]
+    segments, _ = _get_wake_whisper().transcribe(
+        head, language="ru", beam_size=1, condition_on_previous_text=False)
+    return " ".join(s.text.strip() for s in segments).strip()
+
+
+def looks_like_loop(text: str) -> bool:
+    """Зацикливание или галлюцинация Whisper: «открой, открой, открой…»."""
+    words = [w for w in re.sub(r"[^\w\s]", " ", text.lower()).split() if w]
+    if len(words) >= 4 and len(set(words)) / len(words) < 0.45:
+        return True
+    run = 1
+    for a, b in zip(words, words[1:]):
+        run = run + 1 if a == b else 1
+        if run >= 3:
+            return True
+    return False
+
+
+_rejects = collections.Counter()
+
+
+_rejects_since = [time.time()]
+
+
+def note_reject(kind: str):
+    """Отказ по чужой речи: в журнал — только счётчик раз в REJECT_SUMMARY_SEC, без самих слов."""
+    _rejects[kind] += 1
+    if time.time() - _rejects_since[0] >= config.REJECT_SUMMARY_SEC:
+        flush_rejects()
+
+
+def flush_rejects():
+    if _rejects and config.WAKE_DEBUG:
+        mins = max(1, round((time.time() - _rejects_since[0]) / 60))
+        print(f"[отказы за {mins} мин] " + ", ".join(f"{k} — {n}" for k, n in _rejects.most_common()))
+    _rejects.clear()
+    _rejects_since[0] = time.time()
+
+
+def is_stop_phrase(text: str) -> bool:
+    """Короткая фраза со стоп-словом. Сравниваем корни: «останавливай», «подождите», «хватит уже»."""
+    words = re.sub(r"[^\w\s]", " ", text.lower().replace("ё", "е")).split()
+    if not words or len(words) > 4:  # стоп-фраза короткая; длинная — скорее чужая речь
+        return False
+    return any(w.startswith(stem) for w in words for stem in config.STOP_STEMS)
+
+
+def barge_transcribe(audio: np.ndarray) -> str:
+    """Быстрая модель с подсказкой стоп-слов. Подсказка здесь безопасна: сюда доходят только
+    громкие фразы во время речи Mike (эхо из колонок отсекается порогом STOP_MIN_LEVEL)."""
+    segments, _ = _get_wake_whisper().transcribe(
+        audio[: int(3 * SAMPLE_RATE)], language="ru", beam_size=1, condition_on_previous_text=False,
+        initial_prompt="Стоп. Подожди. Остановись. Хватит. Майк, открой окно.")
+    return " ".join(s.text.strip() for s in segments).strip()
+
+
+def mic_watchdog():
+    while True:
+        time.sleep(5)
+        try:
+            mic.check_alive()
+        except Exception as e:
+            print("микрофон:", e)
+
+
+def set_wake(on: bool):
+    state["wake"] = on
+    if on:
+        mic.start()
+    else:
+        mic.stop()
+    ui.info(wake=on)
+
+
+def transcribe(audio: np.ndarray, hint: bool = True) -> str:
+    """hint=True: подсказка с именем и частыми командами (для F9, где вы точно говорите).
+    hint=False: для слушания по слову, где вокруг может быть шум и чужая речь.
+    Движок выбирается в настройках (stt.py): GigaAM, Whisper на видеокарте или на процессоре."""
+    try:
+        return stt.transcribe(audio, hint)
+    except Exception as e:
+        print("распознавание:", e)
+        return ""

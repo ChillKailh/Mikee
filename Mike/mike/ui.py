@@ -1,0 +1,536 @@
+"""Окно Mike на pywebview. Окно скрыто, пока его не попросят открыть."""
+import ctypes
+import json
+import os
+import shutil
+import subprocess
+import threading
+import webbrowser
+
+import webview
+
+import config
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+OVERLAY_W, OVERLAY_H = 440, 78
+OFFSCREEN_X = -10000
+OVERLAY_STATES = config.OVERLAY_STATES
+OVERLAY_BG = "#060b14"
+# цвет тонкой рамки плашки (Windows 11 рисует её сама, со сглаженными скруглёнными углами)
+OVERLAY_BORDER = {"listening": (255, 181, 74), "thinking": (139, 157, 255), "speaking": (63, 224, 255)}
+DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWA_BORDER_COLOR = 33, 2, 34
+GWL_EXSTYLE = -20
+WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x8, 0x80, 0x08000000
+HWND_TOPMOST = -1
+SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x0010, 0x0040
+
+
+def _user32():
+    """user32 с явными типами аргументов (иначе 64-битные дескрипторы теряются)."""
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    u.SetWindowPos.restype = wintypes.BOOL
+    u.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.GetWindowLongW.restype = ctypes.c_long
+    u.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.GetDpiForWindow.argtypes = [wintypes.HWND]
+    return u
+
+
+def _dwm_set(hwnd: int, attr: int, value: int):
+    """Атрибут окна DWM (скругление углов, цвет рамки). На Windows 10 просто ничего не делает."""
+    try:
+        from ctypes import wintypes
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        v = ctypes.c_uint(value)
+        dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
+    except Exception:
+        pass
+
+
+RUNNABLE_EXT = {".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+                ".msi", ".msp", ".lnk", ".url", ".scr", ".hta", ".cpl", ".jar", ".reg", ".pif", ".appref-ms", ".py", ".pyw"}
+HISTORY_FILE = os.path.join(HERE, "history.json")
+GEOMETRY_FILE = os.path.join(HERE, "cache", "window.json")
+HISTORY_KEEP = 500  # сколько последних сообщений хранить
+
+
+class Api:
+    """Функции, которые окно приложения вызывает из JavaScript (window.pywebview.api.*)."""
+
+    def __init__(self, ui):
+        self._ui = ui
+
+    def send_text(self, text):
+        if self._ui.on_text:
+            threading.Thread(target=self._ui.on_text, args=(str(text),), daemon=True).start()
+        return True
+
+    def dictate(self):
+        if self._ui.on_dictate:
+            threading.Thread(target=self._ui.on_dictate, daemon=True).start()
+        return True
+
+    def clear_history(self):
+        self._ui.clear_history()
+        if self._ui.on_clear_history:
+            self._ui.on_clear_history()
+        return True
+
+    def stop(self):
+        """Кнопка на плашке и в окне: «стоп» — Mike замолкает, «отмена» — перестаёт слушать."""
+        if self._ui.on_stop:
+            self._ui.on_stop()
+        return True
+
+    def quick_ask(self, text):
+        """Быстрый чат (Ctrl+Alt+Q): вопрос текстом — ответ прямо в маленьком окне."""
+        text = str(text or "").strip()
+        if not text or not self._ui.on_quick:
+            return ""
+        return self._ui.on_quick(text) or ""
+
+    def quick_hide(self):
+        self._ui.quick_hide()
+        return True
+
+    def quick_open_main(self):
+        self._ui.quick_hide()
+        self._ui.show()
+        return True
+
+    def set_effort(self, level):
+        """Усилие модели для обычных вопросов: auto / low / medium / high / xhigh / max."""
+        if self._ui.on_effort:
+            self._ui.on_effort(str(level))
+        return True
+
+    def set_mode(self, mode):
+        """auto / fast / default / deep — переключатель модели в окне."""
+        if self._ui.on_mode and mode in ("auto", "fast", "default", "deep"):
+            self._ui.on_mode(None if mode == "auto" else mode)
+        return True
+
+    def get_settings(self):
+        return self._ui.on_get_settings() if self._ui.on_get_settings else []
+
+    def save_settings(self, changes):
+        """Возвращает {"restart": bool} — нужен ли перезапуск для применения."""
+        if not self._ui.on_save_settings or not isinstance(changes, dict):
+            return {"restart": False}
+        try:
+            result = self._ui.on_save_settings(changes)
+        except (ValueError, TypeError) as exc:
+            return {"restart": False, "error": str(exc)[:300]}
+        if isinstance(result, dict):
+            return result
+        return {"restart": bool(result)}
+
+    def home(self):
+        """Главный экран: данные всех виджетов."""
+        return self._ui.on_home() if self._ui.on_home else {}
+
+    def overview(self):
+        """Данные для панели «Возможности»: команды, навыки, напоминания, память, заметки."""
+        return self._ui.on_overview() if self._ui.on_overview else {}
+
+    def action(self, kind, arg=None):
+        """Действия из панели: удалить навык, отменить напоминание, забыть факт."""
+        if self._ui.on_action:
+            return self._ui.on_action(str(kind), arg)
+        return False
+
+    def code_info(self):
+        return self._ui.on_code_info() if self._ui.on_code_info else {}
+
+    def open_url(self, url):
+        """Ссылка из ответа — в браузере (только http/https)."""
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            webbrowser.open(url)
+        return True
+
+    def open_path(self, path):
+        """Файл или папка проекта: в VS Code, если он установлен, иначе — программой Windows."""
+        if not isinstance(path, str) or not os.path.exists(path):
+            return False
+        code_cli = shutil.which("code")
+        # исполняемое не запускаем: окно только показывает файлы (защита, если в окно попадёт чужой код)
+        if os.path.isfile(path) and os.path.splitext(path)[1].lower() in RUNNABLE_EXT:
+            if not code_cli:
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+                return True
+            subprocess.Popen([code_cli, "-g", path], creationflags=subprocess.CREATE_NO_WINDOW)
+            return True
+        try:
+            if code_cli:
+                subprocess.Popen([code_cli, "-g", path] if os.path.isfile(path) else [code_cli, path],
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+            else:
+                os.startfile(path)
+            return True
+        except OSError as e:
+            print("открыть:", e)
+            return False
+
+    def code_action(self, kind, arg=None):
+        """Режим «Код»: send, stop, new_session, project, pick_folder, mode, model, approve, dictate."""
+        if not self._ui.on_code_action:
+            return {}
+        if kind in ("send", "dictate", "pick_folder"):   # долгие действия — в фоне, окно не подвисает
+            threading.Thread(target=self._ui.on_code_action, args=(str(kind), arg), daemon=True).start()
+            return self._ui.on_code_info() if self._ui.on_code_info else {}
+        return self._ui.on_code_action(str(kind), arg)
+
+    def restart(self):
+        if self._ui.on_restart:
+            threading.Thread(target=self._ui.on_restart, daemon=True).start()
+        return True
+
+
+class UI:
+    def __init__(self):
+        self.window = None
+        self.history = self._load_history()  # [{role, text, model, time}]
+        self.status_name = "idle"
+        self.loaded = threading.Event()
+        self.visible = False
+        self.info_data = {}
+        self.overlay = None
+        self.overlay_loaded = threading.Event()
+        self.overlay_enabled = config.OVERLAY_ENABLED
+        self._ov_state = None    # что сейчас на плашке (None — спрятана)
+        self._level = 0.0        # громкость голоса с микрофона — для эквалайзера на плашке
+        self.on_text = None      # Mike подставляет обработчики запросов из окна
+        self.on_clear_history = None
+        self.on_dictate = None
+        self.on_mode = None
+        self.on_effort = None
+        self.on_quick = None     # быстрый чат поверх окон
+        self.quick = None
+        self.quick_loaded = threading.Event()
+        self.on_stop = None
+        self.on_get_settings = None
+        self.on_save_settings = None
+        self.on_restart = None
+        self.on_overview = None
+        self.on_home = None
+        self.on_action = None
+        self.on_code_info = None
+        self.on_code_action = None
+        self.code_log = []       # события режима «Код» — чтобы показать их и после повторного открытия окна
+        self.on_status = None    # значок в трее меняет цвет по состоянию
+        self._lock = threading.Lock()
+
+    # --- режим «Код» ---
+    def code_event(self, evt: dict):
+        if evt.get("t") != "text_delta":
+            self.code_log.append(evt)
+            self.code_log = self.code_log[-600:]
+        self._js(f"codeEvent({json.dumps(evt, ensure_ascii=False)})")
+
+    def code_clear(self):
+        self.code_log = []
+        self._js("codeClear()")
+
+    def set_view(self, view: str):
+        self._js(f"setView({json.dumps(view)})")
+
+    def pick_folder(self):
+        try:
+            res = self.window.create_file_dialog(webview.FileDialog.FOLDER)
+            return res[0] if res else ""
+        except Exception as e:
+            print("выбор папки:", e)
+            return ""
+
+    def bring_to_front(self):
+        """Окно Mike — на передний план и в фокус (после ui.show() по клавише F8)."""
+        try:
+            u = _user32()
+            u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+            hwnd = int(self.window.native.Handle.ToInt64())
+            u.ShowWindow(hwnd, 9)                 # SW_RESTORE — если было свёрнуто
+            u.keybd_event(0x12, 0, 0, 0)          # Alt: Windows разрешает перевести фокус
+            u.SetForegroundWindow(hwnd)
+            u.keybd_event(0x12, 0, 2, 0)
+        except Exception as e:
+            print("окно:", e)
+
+    # --- быстрый чат ---
+    def quick_show(self):
+        if not self.quick or not self.quick_loaded.is_set():
+            return
+        try:
+            u = _user32()
+            u.GetForegroundWindow.restype = ctypes.c_void_p   # 64-битный дескриптор окна
+            self._quick_prev = u.GetForegroundWindow()   # куда вернуть фокус после Esc
+            self.quick.show()
+            hwnd = int(self.quick.native.Handle.ToInt64())
+            scale = (u.GetDpiForWindow(hwnd) or 96) / 96
+            w, h = int(680 * scale), int(430 * scale)
+            u.SetWindowPos(hwnd, HWND_TOPMOST, (u.GetSystemMetrics(0) - w) // 2,
+                           int(u.GetSystemMetrics(1) * 0.18), w, h, 0)   # по центру, ближе к верху
+            u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+            u.keybd_event(0x12, 0, 0, 0)          # Alt: Windows разрешает перевести фокус в окно Mike
+            u.SetForegroundWindow(hwnd)
+            u.keybd_event(0x12, 0, 2, 0)
+            self.quick.evaluate_js("openQuick()")
+        except Exception as e:
+            print("быстрый чат:", e)
+
+    def quick_hide(self):
+        if self.quick:
+            try:
+                self.quick.hide()
+                prev = getattr(self, "_quick_prev", None)
+                if prev:
+                    u = _user32()
+                    u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+                    u.SetForegroundWindow(prev)
+            except Exception as e:
+                print("быстрый чат:", e)
+
+    def pick_file(self, save: bool = False, filename: str = "") -> str:
+        """Диалог файла сценария (импорт / экспорт)."""
+        try:
+            kind = webview.FileDialog.SAVE if save else webview.FileDialog.OPEN
+            res = self.window.create_file_dialog(kind, save_filename=filename,
+                                                 file_types=("Сценарий Mike (*.json)", "Все файлы (*.*)"))
+            if isinstance(res, str):
+                return res
+            return res[0] if res else ""
+        except Exception as e:
+            print("диалог файла:", e)
+            return ""
+
+    def open_settings(self):
+        self._js("openSettings()")
+
+    # --- история между запусками ---
+    @staticmethod
+    def _load_history():
+        try:
+            with open(HISTORY_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+            return data[-HISTORY_KEEP:] if isinstance(data, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def _save_history(self):
+        try:
+            tmp = HISTORY_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.history[-HISTORY_KEEP:], f, ensure_ascii=False)
+            os.replace(tmp, HISTORY_FILE)
+        except OSError as e:
+            print("история:", e)
+
+    def clear_history(self):
+        with self._lock:
+            self.history = []
+            self._save_history()
+        self._js("render([])")
+
+    def toast(self, text: str):
+        """Короткая подсказка в окне (например, «Mike занят»)."""
+        self._js(f"toast({json.dumps(text, ensure_ascii=False)})")
+
+    # --- размер и положение окна запоминаются ---
+    def _load_geometry(self) -> dict:
+        try:
+            with open(GEOMETRY_FILE, encoding="utf-8") as f:
+                g = json.load(f)
+            return {k: int(g[k]) for k in ("width", "height", "x", "y") if k in g}
+        except (OSError, ValueError, json.JSONDecodeError):
+            return {}
+
+    def save_geometry(self):
+        try:
+            w = self.window
+            g = {"width": w.width, "height": w.height, "x": getattr(w, "x", None), "y": getattr(w, "y", None)}
+            if g["width"] and g["width"] >= 600 and (g["x"] is None or g["x"] > -5000):
+                os.makedirs(os.path.dirname(GEOMETRY_FILE), exist_ok=True)
+                with open(GEOMETRY_FILE, "w", encoding="utf-8") as f:
+                    json.dump({k: v for k, v in g.items() if v is not None}, f)
+        except Exception as e:
+            print("окно:", e)
+
+    def create(self):
+        g = self._load_geometry()
+        self.window = webview.create_window(
+            "Mike",
+            url=os.path.join(HERE, "ui.html"),
+            js_api=Api(self),
+            width=g.get("width", 1000),
+            height=g.get("height", 720),
+            x=g.get("x"), y=g.get("y"),
+            min_size=(720, 520),
+            background_color="#070b12",
+            hidden=True,
+        )
+        self.window.events.closing += self._on_closing
+        self.window.events.loaded += self._on_loaded
+
+        # плашка-уведомление «слушаю» — без рамки, поверх всех окон
+        self.overlay = webview.create_window(
+            "Mike overlay",
+            url=os.path.join(HERE, "overlay.html"),
+            js_api=Api(self),
+            width=OVERLAY_W, height=OVERLAY_H,
+            x=OFFSCREEN_X, y=0,
+            min_size=(200, 40), frameless=True, on_top=True, resizable=False, easy_drag=False,
+            shadow=False, focus=False, hidden=False, background_color=OVERLAY_BG,
+        )
+        # Окно живёт всегда, но за краем экрана: скрытое окно WebView2 не рисует.
+        self.overlay.events.loaded += self._on_overlay_loaded
+
+        # быстрый чат поверх любого окна (Ctrl+Alt+Q)
+        self.quick = webview.create_window(
+            "Mike — быстрый вопрос", url=os.path.join(HERE, "quick.html"), js_api=Api(self),
+            width=680, height=430, frameless=True, on_top=True, resizable=False, easy_drag=True,
+            hidden=True, background_color="#0a1220")
+        self.quick.events.loaded += lambda: (self.quick_loaded.set(), _dwm_set(
+            int(self.quick.native.Handle.ToInt64()), DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND))
+
+    # --- события окна ---
+    def _on_loaded(self):
+        self.loaded.set()
+        self._sync()
+
+    def _on_closing(self):
+        # крестик только прячет окно, Mike продолжает работать
+        self.save_geometry()
+        self.hide()
+        return False
+
+    # --- вызовы JS ---
+    def _js(self, code: str):
+        if self.window is None or not self.loaded.is_set():
+            return
+        try:
+            self.window.evaluate_js(code)
+        except Exception as e:  # окно могло закрыться
+            print("ui:", e)
+
+    def _sync(self):
+        self._js(f"render({json.dumps(self.history, ensure_ascii=False)});"
+                 f"setStatus({json.dumps(self.status_name)});"
+                 f"setInfo({json.dumps(self.info_data)});"
+                 f"codeRender({json.dumps(self.code_log, ensure_ascii=False)});")
+
+    def info(self, **data):
+        """Данные нижней панели: skills=число, hotkey='F9'."""
+        self.info_data.update(data)
+        self._js(f"setInfo({json.dumps(self.info_data)})")
+
+    # --- публичный интерфейс ---
+    def show(self):
+        if self.window:
+            self.window.show()
+            self.visible = True
+            self._sync()
+
+    def hide(self):
+        if self.window:
+            self.window.hide()
+            self.visible = False
+
+    def status(self, name: str, timeout=None):
+        """idle | listening | thinking | speaking.
+        timeout — сколько секунд Mike ждёт начала фразы (на плашке «СЛУШАЮ» тает полоска)."""
+        self.status_name = name
+        self._js(f"setStatus({json.dumps(name)})")
+        if self.on_status:
+            self.on_status(name)
+        if name in config.OVERLAY_STATES:
+            self._overlay_show(name, timeout)
+        else:
+            self._overlay_hide()
+
+    def level(self, rms: float):
+        """Громкость голоса (без шума) — плашка «СЛУШАЮ» показывает её эквалайзером."""
+        self._level = rms
+
+    def _level_loop(self):
+        """~14 раз в секунду передаёт громкость на плашку, пока она показывает «СЛУШАЮ»."""
+        import time
+        while self.overlay_enabled:
+            time.sleep(0.07)
+            if self._ov_state == "listening":
+                try:
+                    self.overlay.run_js(f"lvl({self._level:.5f})")
+                except Exception:
+                    pass
+
+    # --- плашка-уведомление ---
+    def _overlay_hwnd(self):
+        return int(self.overlay.native.Handle.ToInt64())
+
+    def _on_overlay_loaded(self):
+        try:
+            u = _user32()
+            hwnd = self._overlay_hwnd()
+            # не забирать фокус у активного окна (иначе клавиши навыков уйдут не туда),
+            # не показываться в панели задач и Alt+Tab
+            style = u.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            u.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
+            _dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)   # скруглённые углы Windows 11
+            self.overlay_loaded.set()
+            self._overlay_place(on_screen=False)
+            threading.Thread(target=self._level_loop, daemon=True).start()
+        except Exception as e:
+            print("overlay:", e)
+            self.overlay_enabled = False
+
+    def _overlay_place(self, on_screen: bool):
+        u = _user32()
+        hwnd = self._overlay_hwnd()
+        scale = (u.GetDpiForWindow(hwnd) or 96) / 96
+        w, h = int(OVERLAY_W * scale), int(OVERLAY_H * scale)
+        x = (u.GetSystemMetrics(0) - w) // 2 if on_screen else OFFSCREEN_X
+        u.SetWindowPos(hwnd, HWND_TOPMOST, x, int(28 * scale), w, h, SWP_NOACTIVATE)
+
+    def _overlay_show(self, state: str, timeout=None):
+        if not self.overlay_enabled or not self.overlay_loaded.is_set():
+            return
+        if state != self._ov_state:
+            self._level = 0.0   # громкость прошлой записи не должна показаться как «слышу вас»
+        try:
+            self.overlay.evaluate_js(f"setOverlay({json.dumps(state)}, {json.dumps(timeout)})")
+            r, g, b = OVERLAY_BORDER.get(state, (63, 224, 255))
+            _dwm_set(self._overlay_hwnd(), DWMWA_BORDER_COLOR, r | (g << 8) | (b << 16))
+            self._overlay_place(on_screen=True)   # каждый раз: заодно снова поверх всех окон
+            self._ov_state = state
+        except Exception as e:
+            print("overlay:", e)
+            self.overlay_enabled = False
+
+    def _overlay_hide(self):
+        if not self.overlay_enabled or not self.overlay_loaded.is_set() or self._ov_state is None:
+            return
+        self._ov_state = None
+        try:
+            self._overlay_place(on_screen=False)
+            self.overlay.run_js("setOverlay('hidden')")   # анимации останавливаются, пока плашка спрятана
+        except Exception as e:
+            print("overlay:", e)
+
+    def add(self, role: str, text: str, model: str = "", reason: str = ""):
+        import time
+        msg = {"role": role, "text": text, "model": model, "reason": reason, "time": time.strftime("%d.%m %H:%M"),
+               "ts": round(time.time(), 2)}
+        with self._lock:
+            self.history.append(msg)
+            self._save_history()
+        self._js(f"addMessage({json.dumps(msg, ensure_ascii=False)})")
+
+    def last_answer(self) -> str:
+        for m in reversed(self.history):
+            if m["role"] == "mike":
+                return m["text"]
+        return ""

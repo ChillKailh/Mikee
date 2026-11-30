@@ -1,0 +1,133 @@
+"""Плагины Mike: свои команды управления ПК без правки кода Mike.
+
+Положите файл в папку mike/plugins/ и скажите «Майк, обнови плагины» (или перезапустите Mike).
+
+• Python (`*.py`):
+      TRIGGERS = ["подбрось монетку", r"re:брось (кубик|кость)"]   # фразы; «re:» — регулярное выражение
+      def run(text):          # text — исходная фраза
+          return "Орёл."      # что сказать (пустая строка — молча)
+• PowerShell (`*.ps1`): имя файла — фраза-команда («почисти_temp.ps1» → «почисти temp»).
+  Первая строка вывода скрипта — ответ Mike.
+
+Файлы, имя которых начинается с «_», не загружаются (так можно выключить плагин).
+Плагин выполняется с правами Mike — кладите только то, чему доверяете.
+"""
+import difflib
+import importlib.util
+import os
+import re
+import subprocess
+import threading
+
+import config
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGINS_DIR = getattr(config, "PLUGINS_DIR", os.path.join(HERE, "plugins"))
+MATCH_THRESHOLD = 0.88
+
+_plugins = None   # {имя: {"triggers": [...], "run": callable | None, "ps1": путь | None}}
+_errors = []
+
+
+def norm(s: str) -> str:
+    s = re.sub(r"[^\w\s]", " ", s.lower().replace("ё", "е"))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _load_py(path: str):
+    name = os.path.splitext(os.path.basename(path))[0]
+    spec = importlib.util.spec_from_file_location(f"mike_plugin_{name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    trig = getattr(mod, "TRIGGERS", None)
+    run = getattr(mod, "run", None)
+    if not isinstance(trig, (list, tuple)) or not trig or not callable(run):
+        raise ValueError("нужны TRIGGERS = [...] и функция run(text)")
+    return {"triggers": [str(t) for t in trig], "run": run, "ps1": None}
+
+
+def reload() -> tuple:
+    """Загрузить папку заново. Возвращает (загруженные, с ошибкой)."""
+    global _plugins, _errors
+    _plugins, _errors = {}, []
+    os.makedirs(PLUGINS_DIR, exist_ok=True)
+    for fn in sorted(os.listdir(PLUGINS_DIR)):
+        path = os.path.join(PLUGINS_DIR, fn)
+        name, ext = os.path.splitext(fn)
+        if fn.startswith(("_", ".")) or not os.path.isfile(path):
+            continue
+        try:
+            if ext == ".py":
+                _plugins[name] = _load_py(path)
+            elif ext == ".ps1":
+                _plugins[name] = {"triggers": [name.replace("_", " ")], "run": None, "ps1": path}
+        except Exception as e:
+            print(f"плагин {fn}: {type(e).__name__}: {e}")
+            _errors.append(name)
+    return list(_plugins), list(_errors)
+
+
+def all_plugins() -> dict:
+    if _plugins is None:
+        reload()
+    return _plugins
+
+
+def match(t: str, exclude=()):
+    """Имя плагина для фразы или None. exclude — имена, которые не учитывать."""
+    t = norm(t)
+    if not t:
+        return None
+    best, best_r = None, 0.0
+    for name, p in all_plugins().items():
+        if name in exclude:
+            continue
+        for trig in p["triggers"]:
+            if trig.startswith("re:"):
+                try:
+                    if re.fullmatch(trig[3:], t):
+                        return name
+                except re.error:
+                    pass
+                continue
+            nt = norm(trig)
+            r = 1.0 if t == nt else difflib.SequenceMatcher(None, t, nt).ratio()
+            if r > best_r:
+                best, best_r = name, r
+    return best if best_r >= MATCH_THRESHOLD else None
+
+
+def run(name: str, text: str = "") -> str:
+    p = all_plugins().get(name)
+    if not p:
+        return f"Нет плагина «{name}»."
+    try:
+        if p["ps1"]:
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", p["ps1"]],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            out = (r.stdout or "").strip().splitlines()
+            if r.returncode != 0:
+                return f"Скрипт «{name}» завершился с ошибкой."
+            return out[0][:300] if out else "Готово."
+        # Python-плагин — в отдельном потоке с таймаутом: зависший плагин не держит Mike
+        box = {}
+
+        def work():
+            try:
+                box["r"] = p["run"](text)
+            except Exception as e:       # noqa: BLE001 — ошибку плагина отдаём человеку понятным текстом
+                box["e"] = e
+        th = threading.Thread(target=work, daemon=True, name=f"plugin-{name}")
+        th.start()
+        th.join(getattr(config, "PLUGIN_TIMEOUT", 30))
+        if th.is_alive():
+            print(f"плагин {name}: не ответил за {getattr(config, 'PLUGIN_TIMEOUT', 30)} с")
+            return f"Плагин «{name}» не ответил вовремя."
+        if "e" in box:
+            raise box["e"]
+        reply = box.get("r")
+        return "" if reply is None else str(reply)
+    except Exception as e:
+        print(f"плагин {name}: {type(e).__name__}: {e}")
+        return f"Плагин «{name}» не сработал: {e}"

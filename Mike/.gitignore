@@ -1,0 +1,69 @@
+# секреты
+mike/fish_api_key.txt
+mike/telegram_token.txt
+mike/telegram.json
+# личные данные Mike
+mike/settings.json
+mike/history.json
+mike/memory.json
+mike/notes.md
+mike/knowledge.md
+mike/knowledge_folders.json
+mike/reminders.json
+mike/integrations_allow.json
+mike/code_projects.json
+mike/mike.log*
+mike/cache/
+mike/conversation.json
+# служебное
+__pycache__/
+*.pyc
+stt_test/*.wav
+mike/telegram_old_webhook.txt
+mike/home_layout.json
+mike/handnotes.json
+mike/конспекты/
+mike/notes_key.txt
+mike/voices/
+voice_samples/
+*.wav
+mike/layouts.json
+mike/snippets.json
+mike/usage_state.json
+mike/*.secret
+mike/recordings/
+mike/Документы/
+mike/conditions.json
+mike/cache/
+# общие секреты и окружение
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+token*.json
+# окружения, модели, кэши
+.venv/
+venv/
+env/
+models/
+*.onnx
+*.pt
+*.bin
+*.gguf
+.pytest_cache/
+.mypy_cache/
+*.log
+.vscode/
+.idea/
+
+# плагины пользователя — личные; в репозитории только пример и инструкция
+mike/plugins/*
+!mike/plugins/README.md
+!mike/plugins/монетка.py
+!mike/plugins/_пример_powershell.ps1
+
+# Claude Code: личные настройки (общие — .claude/settings.json, CLAUDE.md)
+.claude/settings.local.json
+CLAUDE.local.md
+**/.mike-ai/MEMORY.md

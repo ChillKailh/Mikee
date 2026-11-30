@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  /* цвет состояния плавно перетекает: слушаю — янтарный, думаю — индиго, говорю — бирюзовый */
+  @property --c { syntax:'<color>'; inherits:true; initial-value:#ffb54a; }
+  body { --c:#ffb54a; transition:--c .35s ease; }
+  body.thinking { --c:#8b9dff; }
+  body.speaking { --c:#3fe0ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#060b14; color:#eaf6ff; cursor:default;
+    font:600 15px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; user-select:none; }
+
+  .card { position:absolute; inset:0; display:flex; align-items:center; gap:14px; padding:0 12px 0 13px;
+    background:
+      radial-gradient(110px 80px at 40px 50%, color-mix(in srgb, var(--c) 24%, transparent), transparent 72%),
+      linear-gradient(180deg, #0b1422, #060b14 75%); }
+  /* тонкая сетка HUD и подсветка верхней кромки */
+  .card::before { content:""; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(90deg, rgba(255,255,255,.028) 0 1px, transparent 1px 12px);
+    -webkit-mask-image:linear-gradient(90deg, transparent 15%, #000 45%, #000 75%, transparent); }
+  .card::after { content:""; position:absolute; left:12%; right:12%; top:0; height:1px; pointer-events:none;
+    background:linear-gradient(90deg, transparent, var(--c), transparent); }
+  /* блик, который время от времени пробегает по плашке */
+  .sweep { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+  .sweep::before { content:""; position:absolute; top:-10px; bottom:-10px; width:60px; left:-80px; transform:skewX(-22deg);
+    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 16%, transparent), transparent);
+    animation:sweep 4.2s ease-in-out infinite; }
+  @keyframes sweep { 0% { left:-80px; } 40%,100% { left:110%; } }
+
+  /* «реактор»: три кольца крутятся с разной скоростью, ядро дышит в такт голосу */
+  .orb { width:54px; height:54px; flex:none; overflow:visible; position:relative; z-index:1;
+    filter:drop-shadow(0 0 6px color-mix(in srgb, var(--c) 75%, transparent)); }
+  .orb circle, .orb g { transform-box:fill-box; transform-origin:50% 50%; }
+  .orb .ring { fill:none; stroke:var(--c); }
+  .r1 .ring { stroke-width:1.2; stroke-dasharray:1.6 3.4; opacity:.6; }
+  .r2 .ring { stroke-width:2.6; stroke-linecap:round; stroke-dasharray:24 10 5 10 36 50.1; }
+  .r3 .ring { stroke-width:1; opacity:.75; stroke-dasharray:58 39.4; }
+  .r1 { animation:spin 16s linear infinite; }
+  .r2 { animation:spin 3.2s linear infinite reverse; }
+  .r3 { animation:spin 5.5s linear infinite; }
+  body.thinking .r2 { animation-duration:.85s; } body.thinking .r3 { animation-duration:1.5s; }
+  body.speaking .r2 { animation-duration:2s; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #halo { fill:var(--c); opacity:.14; }
+  .s0 { stop-color:#fff; } .s1 { stop-color:var(--c); } .s2 { stop-color:var(--c); stop-opacity:.1; }
+
+  .txt { display:flex; flex-direction:column; line-height:1.1; min-width:112px; position:relative; z-index:1; }
+  #label { font-size:16.5px; letter-spacing:.34em; color:var(--c);
+    text-shadow:0 0 14px color-mix(in srgb, var(--c) 65%, transparent); transition:text-shadow .2s; }
+  body.voice #label { text-shadow:0 0 18px var(--c), 0 0 4px var(--c); }
+  #sub { font:500 11px "Cascadia Mono",Consolas,monospace; letter-spacing:.1em; color:#7f95ab; margin-top:5px; white-space:nowrap; }
+  body.voice #sub { color:#cfe3f3; }
+
+  #viz { flex:1; min-width:70px; height:40px; position:relative; z-index:1; }
+
+  /* кнопка: «отмена» пока слушаю, «стоп» пока говорю */
+  #act { display:none; flex:none; align-items:center; gap:7px; height:34px; padding:0 14px 0 11px; border-radius:17px;
+    position:relative; z-index:1; cursor:pointer; outline:none;
+    font:600 11px "Cascadia Mono",Consolas,monospace; letter-spacing:.14em; color:#e9f4ff;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.2); transition:background .15s, border-color .15s, box-shadow .15s, transform .08s; }
+  #act:hover { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.45); box-shadow:0 0 12px rgba(255,255,255,.12); }
+  #act:active { transform:scale(.95); }
+  #act svg { width:11px; height:11px; display:block; }
+  body.listening #act, body.thinking #act, body.speaking #act { display:flex; }
+  body.speaking #act { color:#ffc4c4; background:rgba(255,90,90,.12); border-color:rgba(255,107,107,.7); }
+  body.speaking #act:hover { background:rgba(255,90,90,.3); color:#fff; box-shadow:0 0 14px rgba(255,90,90,.55); }
+
+  /* полоска «сколько ещё жду фразу» — тает от краёв к центру */
+  .timer { position:absolute; left:18px; right:18px; bottom:5px; height:2px; opacity:0; transition:opacity .3s; pointer-events:none;
+    background:rgba(255,255,255,.05); border-radius:1px; }
+  .timer i { display:block; height:100%; border-radius:1px; transform-origin:50% 50%;
+    background:linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); box-shadow:0 0 8px var(--c); }
+  body.timed .timer { opacity:1; }
+
+  /* появление: элементы выезжают, по плашке проходит вспышка */
+  .flash { position:absolute; inset:0; pointer-events:none; transform:translateX(-100%);
+    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 30%, transparent), transparent); }
+  body.enter .flash { animation:flash .6s cubic-bezier(.3,.7,.3,1); }
+  @keyframes flash { to { transform:translateX(100%); } }
+  body.enter .orb { animation:pop .45s cubic-bezier(.2,1.4,.4,1) both; }
+  body.enter .txt { animation:rise .35s .05s cubic-bezier(.2,.8,.2,1) both; }
+  body.enter #viz { animation:rise .35s .1s cubic-bezier(.2,.8,.2,1) both; }
+  body.enter #act { animation:rise .35s .15s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes pop { from { opacity:0; transform:scale(.4) rotate(-90deg); } }
+  @keyframes rise { from { opacity:0; transform:translateY(7px); } }
+  body.hidden * { animation-play-state:paused !important; }
+</style>
+</head>
+<body class="hidden">
+<div class="card">
+  <div class="sweep"></div>
+  <svg class="orb" viewBox="0 0 60 60" aria-hidden="true">
+    <defs>
+      <radialGradient id="g"><stop offset="0%" class="s0"/><stop offset="50%" class="s1"/><stop offset="100%" class="s2"/></radialGradient>
+    </defs>
+    <circle id="halo" cx="30" cy="30" r="19"/>
+    <g class="r1"><circle class="ring" cx="30" cy="30" r="27.5"/></g>
+    <g class="r2"><circle class="ring" cx="30" cy="30" r="21.5"/></g>
+    <g class="r3"><circle class="ring" cx="30" cy="30" r="15.5"/></g>
+    <circle id="core" cx="30" cy="30" r="9.5" fill="url(#g)"/>
+  </svg>
+  <div class="txt"><div id="label">СЛУШАЮ</div><div id="sub">говорите</div></div>
+  <canvas id="viz"></canvas>
+  <button id="act" title="Перестать слушать"><span id="actIcon"></span><span id="actText">ОТМЕНА</span></button>
+  <div class="timer"><i id="tbar"></i></div>
+  <div class="flash"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const body = document.body;
+const TEXT = { listening:['СЛУШАЮ', 'говорите'], thinking:['ДУМАЮ', 'обрабатываю'], speaking:['ГОВОРЮ', 'отвечаю'] };
+const STATES = ['listening', 'thinking', 'speaking', 'hidden'];
+const ICON_X = '<svg viewBox="0 0 12 12"><path d="M2.2 2.2l7.6 7.6M9.8 2.2l-7.6 7.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="#ff6b6b"/></svg>';
+const N = 21, MID = (N - 1) / 2;
+let state = 'hidden', since = 0, raf = 0, shownSec = -1;
+let target = 0, lv = 0, lastLvl = 0, voiceFrames = 0;
+const hist = new Array(MID + 1).fill(0);           // громкость за последние кадры: центр — сейчас, края — раньше
+const bars = new Float32Array(N), goal = new Float32Array(N);
+let nextTalk = 0, talk = 0;
+
+function setOverlay(s, timeout) {
+  const changed = s !== state, wasHidden = state === 'hidden';
+  if (changed) { STATES.forEach(c => body.classList.remove(c)); body.classList.add(s); }
+  state = s;
+  if (s === 'hidden') {
+    cancelAnimationFrame(raf); raf = 0;
+    body.classList.remove('timed', 'voice', 'enter');
+    return;
+  }
+  if (changed) {
+    since = performance.now(); shownSec = -1; voiceFrames = 0;
+    body.classList.remove('voice');
+    const t = TEXT[s] || [String(s).toUpperCase(), ''];
+    $('label').textContent = t[0];
+    $('sub').textContent = t[1];
+    $('actText').textContent = s === 'speaking' ? 'СТОП' : s === 'thinking' ? 'ПРЕРВАТЬ' : 'ОТМЕНА';
+    $('actIcon').innerHTML = s === 'speaking' ? ICON_STOP : ICON_X;
+    $('act').title = s === 'speaking' ? 'Остановить речь Mike' : 'Перестать слушать — ничего не выполнять';
+  }
+  setTimer(s === 'listening' ? timeout : null);
+  if (wasHidden) {
+    hist.fill(0); lv = target = 0;
+    body.classList.remove('enter'); void body.offsetWidth; body.classList.add('enter');
+    setTimeout(() => body.classList.remove('enter'), 700);
+  }
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+
+function setTimer(sec) {
+  const bar = $('tbar');
+  bar.style.transition = 'none';
+  bar.style.transform = 'scaleX(1)';
+  if (!sec || body.classList.contains('voice')) { body.classList.remove('timed'); return; }
+  body.classList.add('timed');
+  void bar.offsetWidth;
+  bar.style.transition = `transform ${sec}s linear`;
+  bar.style.transform = 'scaleX(0)';
+}
+
+function lvl(v) {   // громкость голоса (без шума) от Mike, ~14 раз в секунду
+  target = Math.max(0, Math.min(1, (Math.log10(v + 1e-6) + 3.0) / 1.9));
+  lastLvl = performance.now();
+}
+
+const cv = $('viz'), ctx = cv.getContext('2d'), core = $('core'), halo = $('halo');
+
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  const el = (now - since) / 1000;
+  if (now - lastLvl > 300) target *= 0.85;              // данные не приходят — затухаем
+  lv += (target - lv) * (target > lv ? 0.5 : 0.12);       // быстро вверх, плавно вниз
+
+  if (state === 'listening') {
+    if (lv > 0.42 && ++voiceFrames === 6) {             // голос пошёл: таймер больше не нужен
+      body.classList.add('voice'); body.classList.remove('timed');
+      $('sub').textContent = 'слышу вас';
+    }
+  } else if (state === 'thinking' && el >= 1 && Math.floor(el) !== shownSec) {
+    shownSec = Math.floor(el);
+    $('sub').textContent = `обрабатываю · ${shownSec} с`;
+  }
+
+  if (state === 'speaking' && now > nextTalk) {         // «речь»: слоги и паузы
+    nextTalk = now + 85 + Math.random() * 70;
+    talk = Math.random() < 0.15 ? 0.15 : 0.45 + Math.random() * 0.55;
+    for (let i = 0; i < N; i++) goal[i] = talk * (0.35 + Math.random() * 0.65);
+  }
+  for (let i = 0; i < N; i++) bars[i] += (goal[i] - bars[i]) * 0.22;
+
+  const k = state === 'listening' ? lv : state === 'speaking' ? talk * 0.7 : 0.12 + 0.1 * Math.sin(el * 4);
+  core.style.transform = `scale(${1 + 0.55 * k})`;
+  halo.style.transform = `scale(${1 + 0.7 * k})`;
+  halo.style.opacity = (0.12 + 0.3 * k).toFixed(3);
+  draw(el);
+}
+
+function draw(el) {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) {
+    cv.width = Math.round(w * r); cv.height = Math.round(h * r);
+  }
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const color = getComputedStyle(body).getPropertyValue('--c').trim() || '#3fe0ff';
+  if (state === 'listening') { hist.pop(); hist.unshift(lv); }
+  const gap = w / N, bw = Math.max(2, gap * 0.46);
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = state === 'listening' ? 4 + 8 * lv : 5;
+  for (let i = 0; i < N; i++) {
+    const d = Math.abs(i - MID) / MID;                  // 0 в центре, 1 по краям
+    let v;
+    if (state === 'listening') v = hist[Math.round(Math.abs(i - MID))] * (1 - 0.3 * d) + 0.07 + 0.035 * Math.sin(el * 5 + i * 0.9);
+    else if (state === 'thinking') v = 0.12 + 0.3 * Math.pow(0.5 + 0.5 * Math.sin(el * 6 - i * 0.5), 3) * (1 - 0.35 * d);
+    else v = bars[i] * (1 - 0.55 * d) + 0.07;
+    const bh = Math.max(3, Math.min(h, v * h));
+    ctx.globalAlpha = 0.3 + 0.7 * (1 - d);
+    ctx.beginPath();
+    ctx.roundRect(gap * i + (gap - bw) / 2, (h - bh) / 2, bw, bh, bw / 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+$('act').onclick = () => {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.stop();
+};
+</script>
+</body>
+</html>
