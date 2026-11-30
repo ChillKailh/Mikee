@@ -60,9 +60,13 @@ _k32.CreateEventW.restype = ctypes.c_void_p
 _k32.CreateMutexW.restype = ctypes.c_void_p
 _show_event = _k32.CreateEventW(None, False, False, "Local\\MikeShowWindow")
 _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
-if _k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-    if "--show" in sys.argv:
+_mutex_error = _k32.GetLastError()
+if not _mutex:
+    raise ctypes.WinError(_mutex_error)
+if _mutex_error == 183:  # ERROR_ALREADY_EXISTS
+    if "--show" in sys.argv and _show_event:
         _k32.SetEvent(_show_event)
+    _k32.CloseHandle(_mutex)
     print("Mike уже запущен — вторая копия не нужна.")
     sys.exit(0)
 
