@@ -555,9 +555,11 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                     raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
             if name in ("write_file", "edit_file", "remember_project", "write_skill"):
                 if not writable:
+                    approval_denied = True
                     raise ProjectPathError("В режиме «только план» правки запрещены.")
                 if mode != "acceptEdits" or name == "remember_project":
                     if not approve:
+                        approval_denied = True
                         raise ProjectPathError("Нет подключённого окна для одобрения правки.")
                     tool_name, inp = _approval_input(project, name, args)
                     decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
@@ -592,4 +594,4 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     emit({"t": "text", "text": answer, "streamed": True})
     history.extend([{"role": "user", "content": str(prompt)}, {"role": "assistant", "content": answer}])
     del history[:-12]
-    return {"text": answer, "ok": True, "edited": sorted(edited), "seconds": round(time.monotonic() - start)}
+    return {"text": answer, "ok": not approval_denied, "edited": sorted(edited), "seconds": round(time.monotonic() - start)}
