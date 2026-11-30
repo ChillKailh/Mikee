@@ -1655,6 +1655,8 @@ class TestSkillCommands(unittest.TestCase):
         self.assertTrue(skills.validate(valid)[0])
         invalid_specs = [
             dict(valid, triggers=["x" * 101]),
+            dict(valid, triggers=["x"] * 21),
+            dict(valid, steps=[{"type": "wait", "seconds": 0}] * 31),
             dict(valid, steps=[{"type": "wait", "seconds": 99}]),
             dict(valid, steps=[{"type": "volume", "level": 101}]),
             dict(valid, steps=[{"type": "keys", "keys": "ctrl+tab", "times": 21}]),
