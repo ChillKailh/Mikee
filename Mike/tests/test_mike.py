@@ -2171,6 +2171,19 @@ class TestSettings(unittest.TestCase):
         finally:
             config.FISH_SPEED = old
 
+    def test_bool_settings_parse_false_strings_and_reject_invalid(self):
+        old = config.WAKE_ENABLED
+        settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "bool.json")
+        try:
+            settings.save({"WAKE_ENABLED": "false"})
+            self.assertFalse(config.WAKE_ENABLED)
+            settings.save({"WAKE_ENABLED": "yes"})
+            self.assertTrue(config.WAKE_ENABLED)
+            with self.assertRaises(ValueError):
+                settings.save({"WAKE_ENABLED": "maybe"})
+        finally:
+            config.WAKE_ENABLED = old
+
     def test_current_lists_fields(self):
         keys = [f["key"] for f in settings.current()]
         for k in ("WAKE_ENABLED", "MIC_DEVICE", "STT_ENGINE", "AUTOSTART"):
