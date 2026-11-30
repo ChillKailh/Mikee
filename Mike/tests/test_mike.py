@@ -485,6 +485,20 @@ class TestResourceGates(unittest.TestCase):
 
 
 class TestLocalResearchSubagents(unittest.TestCase):
+    def test_research_json_parser_rejects_non_object_payloads(self):
+        import local_research
+        for raw in ("[]", "123", '"text"'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                local_research._parse_json(raw)
+
+    def test_planner_falls_back_when_model_returns_json_array(self):
+        import local_research
+        response = {"message": {"content": '[{"question":"неверный формат"}]'}}
+        with mock.patch.object(local_research.local_llm, "chat", return_value=response):
+            tasks = local_research._plan("резервная тема", "", None, time.monotonic() + 60)
+        self.assertEqual(len(tasks), 3)
+        self.assertEqual([task["role"] for task in tasks], ["researcher", "analyst", "critic"])
+
     def test_planner_assigns_known_roles_and_normalizes_unknown_roles(self):
         import local_research
         response = {"message": {"content": json.dumps({"tasks": [
@@ -2470,6 +2484,20 @@ class TestSettings(unittest.TestCase):
             self.assertNotEqual(data.get("STT_ENGINE"), "bad-engine")
         finally:
             settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY = old_file, old_speed, old_hotkey
+
+    def test_ensure_autostart_does_not_treat_false_string_as_enabled(self):
+        with mock.patch.object(settings, "_load", return_value={"AUTOSTART": "false"}), \
+                mock.patch.object(settings, "_run_value", return_value=None), \
+                mock.patch.object(settings, "set_autostart") as set_autostart:
+            self.assertEqual(settings.ensure_autostart(), "")
+            set_autostart.assert_not_called()
+
+    def test_ensure_autostart_ignores_invalid_persisted_boolean(self):
+        with mock.patch.object(settings, "_load", return_value={"AUTOSTART": "maybe"}), \
+                mock.patch.object(settings, "_run_value", return_value=None), \
+                mock.patch.object(settings, "set_autostart") as set_autostart:
+            self.assertEqual(settings.ensure_autostart(), "")
+            set_autostart.assert_not_called()
 
     def test_bool_settings_parse_false_strings_and_reject_invalid(self):
         old_file, old = settings.SETTINGS_FILE, config.WAKE_ENABLED
