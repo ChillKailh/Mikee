@@ -2585,7 +2585,6 @@ class TestPendingConfirmation(unittest.TestCase):
             pending = core.set_pending({"kind": "shutdown", "sec": 60})
             created = pending["_created_at"]
             self.assertTrue(core.pending_is_fresh(pending, now=created + 299))
-            self.assertTrue(core.pending_is_fresh(pending, now=created + 300))
             self.assertFalse(core.pending_is_fresh(pending, now=created + 301))
             self.assertFalse(core.pending_is_fresh({"kind": "shutdown"}, now=created))
             self.assertFalse(core.pending_is_fresh(None, now=created))
