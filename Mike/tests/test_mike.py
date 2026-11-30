@@ -1374,14 +1374,21 @@ class TestLocalCodeSafety(unittest.TestCase):
                 'NORMAL = "ok"\nAWS_SECRET_ACCESS_KEY = "do-not-share"\n'
                 'GITHUB_TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz123456"\n'
                 'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\n'
+                '-----BEGIN OPENSSH PRIVATE KEY-----\n'
+                'U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==\n'
+                '-----END OPENSSH PRIVATE KEY-----\n'
             )
         text = local_code.read_file(self.project, "settings_example.py")
         self.assertIn('NORMAL = "ok"', text)
         self.assertNotIn("do-not-share", text)
         self.assertIn("[строка скрыта: возможный секрет]", text)
+        self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", text)
+        self.assertIn("[строка скрыта: приватный ключ]", text)
         search = local_code.search_files(self.project, "aws_secret_access_key")
         self.assertNotIn("do-not-share", search)
         self.assertIn("[строка скрыта: возможный секрет]", search)
+        key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==")
+        self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", key_search)
 
     def test_project_rules_do_not_return_legacy_secret_values(self):
         path = os.path.join(self.project, ".mike-ai", "RULES.md")
