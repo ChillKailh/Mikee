@@ -4459,7 +4459,7 @@ def mike_main():
                 ui.toast("Привяжите Telegram — код в окне Mike")
             print(f"Telegram: @{tg.username or '?'} — " + (f"владелец {tg.owner_name}" if tg.owner else
                                                            tg.error or "ждёт привязки кодом"))
-        _start_background_task(pair_hint, "telegram-pair-hint")
+        threading.Thread(target=pair_hint, daemon=True).start()
 
 
 def _key(k) -> str:
