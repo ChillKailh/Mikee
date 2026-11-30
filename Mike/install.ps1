@@ -34,10 +34,25 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host $ollamaVersion
 $models = @("qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "qwen3.5:9b-q4_K_M")
+$modelSizesGB = @{
+    "qwen3.5:2b-q4_K_M" = 2.0
+    "qwen3.5:4b-q4_K_M" = 3.5
+    "qwen3.5:9b-q4_K_M" = 7.0
+}
 $installed = ollama list 2>&1
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Ollama не отвечает. Запустите Ollama и повторите установку." -ForegroundColor Red
     exit 1
+}
+$installedText = $installed -join [Environment]::NewLine
+$missingModels = @()
+foreach ($model in $models) {
+    $pattern = "(?m)^\s*" + [regex]::Escape($model) + "\s"
+    if ($installedText -match $pattern) {
+        Write-Host "Модель уже установлена: $model" -ForegroundColor DarkGray
+    } else {
+        $missingModels += $model
+    }
 }
 # Модели Ollama могут храниться не на диске Mike: учитываем OLLAMA_MODELS,
 # а если он не задан — стандартную папку профиля пользователя.
@@ -48,6 +63,10 @@ $modelRoot = if ($env:OLLAMA_MODELS) {
 }
 if (-not [System.IO.Path]::IsPathRooted($modelRoot)) {
     throw "Путь OLLAMA_MODELS должен быть абсолютным: $modelRoot"
+}
+$modelRoot = [System.IO.Path]::GetFullPath($modelRoot)
+if (Test-Path -LiteralPath $modelRoot -PathType Leaf) {
+    throw "OLLAMA_MODELS должен указывать на папку, а не на файл: $modelRoot"
 }
 $storageRoot = $modelRoot
 while (-not (Test-Path -LiteralPath $storageRoot)) {
@@ -62,19 +81,23 @@ if (-not $storageDrive) {
     throw "Не удалось определить диск хранилища Ollama: $storageRoot"
 }
 $freeGB = [math]::Floor((Get-PSDrive -Name $storageDrive.Name).Free / 1GB)
-if ($freeGB -lt 12) {
-    Write-Host "В хранилище Ollama ($modelRoot) доступно только $freeGB ГБ. Для набора моделей Mike рекомендуется не менее 12 ГБ. Освободите место и повторите." -ForegroundColor Red
+$requiredGB = 0
+if ($missingModels.Count -gt 0) {
+    $requiredGB = 3
+    foreach ($model in $missingModels) {
+        $requiredGB += $modelSizesGB[$model]
+    }
+    $requiredGB = [math]::Ceiling($requiredGB)
+}
+if ($freeGB -lt $requiredGB) {
+    Write-Host "В хранилище Ollama ($modelRoot) доступно $freeGB ГБ, а для недостающих моделей и запаса рекомендуется $requiredGB ГБ. Освободите место и повторите." -ForegroundColor Red
     exit 1
 }
 Write-Host "Свободно на диске моделей Ollama ($storageRoot): $freeGB ГБ"
-foreach ($model in $models) {
-    if ($installed -match [regex]::Escape($model)) {
-        Write-Host "Модель уже установлена: $model" -ForegroundColor DarkGray
-    } else {
-        Write-Host "Загружаю $model. Модель 9B занимает несколько гигабайт; при нехватке VRAM Ollama может использовать CPU." -ForegroundColor Cyan
-        ollama pull $model
-        if ($LASTEXITCODE -ne 0) { throw "Не удалось загрузить модель $model" }
-    }
+foreach ($model in $missingModels) {
+    Write-Host "Загружаю $model. Модель 9B занимает несколько гигабайт; при нехватке VRAM Ollama может использовать CPU." -ForegroundColor Cyan
+    ollama pull $model
+    if ($LASTEXITCODE -ne 0) { throw "Не удалось загрузить модель $model" }
 }
 
 # 3. Python-библиотеки
