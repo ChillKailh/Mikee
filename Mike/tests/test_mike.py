@@ -2672,6 +2672,33 @@ class TestKnowledgeFilePrivacy(unittest.TestCase):
             self.assertNotIn("do-not-index-this-value", joined)
             self.assertIn("[строка скрыта: возможный секрет]", joined)
 
+    def test_knowledge_memory_notes_and_history_are_redacted_before_indexing(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            notes = os.path.join(root, "notes.md")
+            memory = os.path.join(root, "memory.json")
+            history = os.path.join(root, "history.json")
+            with open(notes, "w", encoding="utf-8") as f:
+                f.write('- Обычная заметка\n- {"client_secret": "hidden-notes-value"}\n')
+            with open(memory, "w", encoding="utf-8") as f:
+                json.dump(["Обычный факт", "API_TOKEN=hidden-memory-value"], f)
+            with open(history, "w", encoding="utf-8") as f:
+                json.dump([
+                    {"role": "user", "text": "Вопрос про API_KEY=hidden-question-value"},
+                    {"role": "mike", "text": "Ответ с password: hidden-answer-value"},
+                ], f)
+            docs = (
+                knowledge._lines_docs(notes)
+                + knowledge.memory_docs(memory)
+                + knowledge.history_docs(history)
+            )
+            combined = " ".join(" ".join(doc[4]()) + " " + doc[2] for doc in docs)
+            for secret in ("hidden-notes-value", "hidden-memory-value",
+                           "hidden-question-value", "hidden-answer-value"):
+                self.assertNotIn(secret, combined)
+            self.assertIn("Обычная заметка", combined)
+            self.assertIn("Обычный факт", combined)
+
     def test_direct_sensitive_file_is_not_added_to_knowledge(self):
         import knowledge
         with tempfile.TemporaryDirectory() as root:
