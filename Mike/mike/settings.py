@@ -39,7 +39,7 @@ SCHEMA = {
     "ASSIST_EFFORT":  ("Усилие модели для вопросов (авто — по модели и вашей просьбе)", "choice",
                        ["auto", "low", "medium", "high", "xhigh", "max"], False),
     "TG_ENABLED":     ("Telegram: Mike отвечает в вашем боте (команды — только от привязанного владельца)", "bool", None, True),
-    "TG_NOTIFY":      ("Telegram: присылать напоминания, лимит, разрешения, когда окна Mike не видно", "bool", None, False),
+    "TG_NOTIFY":      ("Telegram: напоминания, состояние моделей, разрешения, когда окна Mike не видно", "bool", None, False),
     "TASK_MODEL":     ("Регулярные задачи ИИ: профиль модели", "choice", ["fast", "default", "deep"], False),
     "HANDNOTES_ENABLED": ("Конспекты с планшета: распознавать рукописные тетради из папки в OneDrive", "bool", None, True),
     "HANDNOTES_MAX_PER_DAY": ("Конспекты: не больше страниц в день (~3 тыс. токенов каждая)", "choice",
