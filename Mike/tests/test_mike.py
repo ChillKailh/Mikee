@@ -26,6 +26,63 @@ import usage  # noqa: E402
 import apps  # noqa: E402
 import macros  # noqa: E402
 import plugins  # noqa: E402
+import telegram_bot  # noqa: E402
+
+
+class TestTelegramWorkerQueues(unittest.TestCase):
+    def setUp(self):
+        with mock.patch.object(telegram_bot.Bot, "_read_token", return_value="test-token"), \
+                mock.patch.object(telegram_bot.Bot, "_load", return_value={}):
+            self.logs = []
+            self.bot = telegram_bot.Bot(lambda _text: "", lambda _audio: ("", ""),
+                                        lambda _data: "", log=self.logs.append)
+        self.bot.owner = 12345
+
+    def test_messages_and_callbacks_use_separate_queues(self):
+        message = {"update_id": 1, "message": {"chat": {"id": 12345, "type": "private"}}}
+        callback = {"update_id": 2, "callback_query": {"id": "cb-1", "data": "a:x:allow"}}
+        self.assertTrue(self.bot._dispatch_update(message))
+        self.assertTrue(self.bot._dispatch_update(callback))
+        self.assertEqual(self.bot._message_queue.qsize(), 1)
+        self.assertEqual(self.bot._callback_queue.qsize(), 1)
+        self.assertEqual(self.bot._message_queue.get_nowait(), message)
+        self.assertEqual(self.bot._callback_queue.get_nowait(), callback)
+
+    def test_full_message_queue_reports_backpressure_without_spawning_threads(self):
+        self.bot._message_queue = telegram_bot.queue.Queue(maxsize=1)
+        self.bot._message_queue.put_nowait({"update_id": 1})
+        message = {"update_id": 2, "message": {"chat": {"id": 12345, "type": "private"}}}
+        with mock.patch.object(self.bot, "send_later") as notify:
+            self.assertFalse(self.bot._dispatch_update(message))
+        notify.assert_called_once()
+        self.assertTrue(any("переполнена" in line for line in self.logs))
+
+    def test_full_callback_queue_answers_callback_immediately(self):
+        self.bot._callback_queue = telegram_bot.queue.Queue(maxsize=1)
+        self.bot._callback_queue.put_nowait({"update_id": 1})
+        with mock.patch.object(self.bot, "call") as call:
+            self.assertFalse(self.bot._dispatch_update({
+                "update_id": 2, "callback_query": {"id": "cb-2", "data": "a:x:deny"}
+            }))
+        call.assert_called_once_with("answerCallbackQuery", _timeout=5,
+                                     callback_query_id="cb-2",
+                                     text="Mike сейчас занят. Повторите нажатие.")
+
+    def test_outbound_send_queue_is_bounded_and_captures_recipient(self):
+        self.bot._send_queue = telegram_bot.queue.Queue(maxsize=1)
+        self.assertTrue(self.bot.send_later("первое сообщение"))
+        queued = self.bot._send_queue.get_nowait()
+        self.assertEqual(queued, ("первое сообщение", None, 12345))
+        self.bot._send_queue.put_nowait(("занято", None, 12345))
+        self.assertFalse(self.bot.send_later("второе сообщение"))
+
+    def test_long_photo_tasks_use_bounded_queue(self):
+        self.bot._background_queue = telegram_bot.queue.Queue(maxsize=1)
+        function = lambda: None
+        self.assertTrue(self.bot.submit_background(function))
+        self.assertFalse(self.bot.submit_background(function))
+        queued = self.bot._background_queue.get_nowait()
+        self.assertIs(queued[0], function)
 
 
 class TestResourceGates(unittest.TestCase):

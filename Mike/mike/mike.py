@@ -2625,6 +2625,10 @@ def quit_mike(silent: bool = False, *, code_stopped: bool = False):
     if not code_stopped and not _stop_code_worker():
         ui.toast("Задача Code Agent ещё работает. Mike останется открыт; повторите выход позже.")
         return False
+    try:
+        tg.stop()
+    except Exception as exc:
+        print("telegram: не удалось остановить фоновые потоки:", type(exc).__name__)
     if ui.visible:
         ui.save_geometry()
     try:
@@ -3219,7 +3223,8 @@ def tg_photo_callback(key: str, action: str) -> str:
     def go():
         answer, buttons = photo_answer(path, ask, key)
         tg_send(answer, buttons)
-    threading.Thread(target=go, daemon=True).start()
+    if not tg.submit_background(go):
+        return "Сейчас уже обрабатываются несколько фото. Попробуйте чуть позже."
     return "Секунду…"
 
 
@@ -3251,7 +3256,7 @@ def tg_send(text: str, buttons=None, force: bool = True):
     """Сообщение владельцу в Telegram (в фоне). force=False — только если включены уведомления."""
     if not config.TG_ENABLED or not tg.owner or (not force and not config.TG_NOTIFY):
         return
-    threading.Thread(target=tg.send, args=(text, buttons), daemon=True).start()
+    tg.send_later(text, buttons)
 
 
 def tg_notify(text: str, buttons=None):
