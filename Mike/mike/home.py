@@ -12,28 +12,74 @@ import config
 import features
 
 TTL = {"weather": 900, "rates": 3600, "calendar": 600, "todoist": 300}
-_cache, _lock, _busy = {}, threading.Lock(), set()
+_cache, _lock, _busy = {}, threading.RLock(), set()
+_refresh_threads = {}
+_generation = 0
+_stopping = False
 
 
 def _cached(name: str, fn):
-    """Свежие данные из кеша; устаревшие — отдаём старые и обновляем в фоне."""
+    """Свежие данные из кеша; не более одного worker на источник."""
+    global _refresh_threads
     with _lock:
         item = _cache.get(name)
         stale = not item or time.time() - item[0] > TTL[name]
-        if stale and name not in _busy:
+        if stale and name not in _busy and not _stopping:
+            generation = _generation
             _busy.add(name)
-            threading.Thread(target=_refresh, args=(name, fn), daemon=True).start()
+            thread = threading.Thread(
+                target=_refresh, args=(name, fn, generation),
+                name=f"Mike-widget-{name}", daemon=True)
+            _refresh_threads[name] = thread
+            try:
+                thread.start()
+            except Exception:
+                _refresh_threads.pop(name, None)
+                _busy.discard(name)
+                raise
     return item[1] if item else {"loading": True}
 
 
-def _refresh(name, fn):
+def _refresh(name, fn, generation):
     try:
-        data = fn()
-    except Exception as e:
-        data = {"error": f"{type(e).__name__}: {e}"[:160]}
+        try:
+            data = fn()
+        except Exception as e:
+            data = {"error": f"{type(e).__name__}: {e}"[:160]}
+        with _lock:
+            if generation == _generation and not _stopping:
+                _cache[name] = (time.time(), data)
+    finally:
+        with _lock:
+            _busy.discard(name)
+            if _refresh_threads.get(name) is threading.current_thread():
+                _refresh_threads.pop(name, None)
+
+
+def stop_refreshes(timeout: float = 5.0) -> bool:
+    """Запретить новые запросы и дождаться текущих сетевых обновлений."""
+    global _stopping
     with _lock:
-        _cache[name] = (time.time(), data)
-        _busy.discard(name)
+        _stopping = True
+        threads = list(_refresh_threads.values())
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    current = threading.current_thread()
+    if current in threads:
+        return False
+    for thread in threads:
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    alive = [thread for thread in threads if thread.is_alive()]
+    if alive:
+        return False
+    return True
+
+
+def resume_refreshes():
+    """Разрешить обновления после отменённого закрытия; старые ответы не попадут в новый кеш."""
+    global _generation, _stopping
+    with _lock:
+        _generation += 1
+        _stopping = False
 
 
 def refresh_now(name: str = ""):

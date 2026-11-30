@@ -1316,6 +1316,26 @@ class TestSkills(unittest.TestCase):
 
 
 class TestLectureRecorderLifecycle(unittest.TestCase):
+    def test_transcription_job_is_single_and_can_be_waited_for(self):
+        import threading
+        import lecture
+
+        job = lecture.TranscriptionJob()
+        entered, release = threading.Event(), threading.Event()
+
+        def run():
+            entered.set()
+            release.wait(2)
+
+        self.assertTrue(job.start(run))
+        self.assertTrue(entered.wait(1))
+        self.assertTrue(job.running)
+        self.assertFalse(job.start(lambda: None))
+        self.assertFalse(job.wait(timeout=0.01))
+        release.set()
+        self.assertTrue(job.wait(timeout=1))
+        self.assertFalse(job.running)
+
     def test_stop_waits_for_recording_workers_and_prevents_overlapping_start(self):
         import sys
         import threading
@@ -1366,8 +1386,6 @@ class TestLectureRecorderLifecycle(unittest.TestCase):
         import lecture
         import numpy as np
         import types
-
-        entered, release = threading.Event(), threading.Event()
 
         recorded = threading.Event()
 

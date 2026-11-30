@@ -17,6 +17,48 @@ BLOCK = SR // 2           # полсекунды
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Mike", "recordings")
 
 
+class TranscriptionJob:
+    """Один долгий job расшифровки; активную задачу нельзя незаметно бросить при выходе."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._thread = None
+
+    @property
+    def running(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def start(self, target, name="Mike-lecture-transcription") -> bool:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+
+            def run():
+                try:
+                    target()
+                finally:
+                    with self._lock:
+                        if self._thread is threading.current_thread():
+                            self._thread = None
+
+            thread = threading.Thread(target=run, name=name, daemon=True)
+            self._thread = thread
+            try:
+                thread.start()
+            except Exception:
+                self._thread = None
+                raise
+            return True
+
+    def wait(self, timeout=None) -> bool:
+        with self._lock:
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+        with self._lock:
+            return self._thread is None or not self._thread.is_alive()
+
+
 class Recorder:
     def __init__(self):
         self.running = False
