@@ -603,6 +603,23 @@ class TestAgentExtensions(unittest.TestCase):
 
 
 class TestMCPConfig(unittest.TestCase):
+    def test_mcp_rejects_non_string_config_values(self):
+        stdio = {"name": "demo", "transport": "stdio", "command": "node"}
+        http = {"name": "demo", "transport": "http", "url": "https://example.com/mcp"}
+        cases = (
+            (dict(stdio, command=["node"]),),
+            (dict(stdio, keywords=["demo", 123]),),
+            (dict(stdio, env={"CUSTOM_VAR": 123}),),
+            (dict(stdio, env={123: "value"}),),
+            (dict(http, url={"host": "example.com"}),),
+            (dict(http, headers={"X-Test": 123}),),
+            (dict(http, headers={123: "value"}),),
+        )
+        for (server,) in cases:
+            with self.subTest(server=server):
+                with self.assertRaises(ValueError):
+                    mcp_connectors.validate_config({"servers": [server]})
+
     def test_mcp_rejects_control_chars_in_stdio_config(self):
         base = {"name": "demo", "transport": "stdio", "command": "node"}
         for field, value in (("command", "node\nmalicious"),
