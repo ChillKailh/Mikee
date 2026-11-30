@@ -15,7 +15,12 @@ def fetch() -> list:
             payload = json.loads(response.read(1_000_000).decode("utf-8"))
     except (OSError, ValueError):
         return []
-    available = {str(item.get("name", "")) for item in payload.get("models", []) if isinstance(item, dict)}
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        return []
+    available = {
+        item["name"] for item in payload["models"]
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]
+    }
     return [
         {"key": level, "short": f"{level}: {tag}",
          "status": "установлена" if tag in available else "не установлена",
