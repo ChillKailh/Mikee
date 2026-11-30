@@ -2897,6 +2897,21 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(new, "linked-dir")))
             self.assertFalse(os.path.exists(os.path.join(new, "junction-dir")))
 
+    def test_copy_old_documents_rejects_junction_source_root(self):
+        import paths
+
+        with tempfile.TemporaryDirectory() as temp:
+            old = os.path.join(temp, "old")
+            new = os.path.join(temp, "new")
+            stamp = os.path.join(temp, "stamp.txt")
+            os.makedirs(old)
+            os.makedirs(new)
+            with open(os.path.join(old, "sample.txt"), "w", encoding="utf-8") as f:
+                f.write("data")
+            with mock.patch.object(os.path, "isjunction", side_effect=lambda p: p == old, create=True):
+                self.assertEqual(paths.migrate_old_docs(new, old, stamp), 0)
+            self.assertFalse(os.path.exists(os.path.join(new, "sample.txt")))
+
     def test_seed_bundled_data_copies_files_and_merges_experts_without_overwrite(self):
         import paths
         source, destination, stamp = tempfile.mkdtemp(), tempfile.mkdtemp(), os.path.join(tempfile.mkdtemp(), "seed.txt")
