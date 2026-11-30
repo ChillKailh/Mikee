@@ -197,6 +197,9 @@ class CodeSession:
         with self._state_lock:
             if self.busy and token == self._run_token:
                 self.busy = False
+                if self._worker_token == token:
+                    self._worker = None
+                    self._worker_token = None
                 return True
         return False
 
