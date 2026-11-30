@@ -12,7 +12,7 @@ import builtin
 import desktop
 import pc
 import sound
-from core import state, ui
+from core import set_pending, state, ui
 
 
 # ---------- звук: точная громкость, звук программ, устройство вывода ----------
@@ -187,7 +187,7 @@ def pc_command(t: str):
         if not hung:
             return "Зависших окон нет. Если что-то тормозит — спросите «что грузит компьютер»."
         names = sorted({desktop.app_name(w["exe"]) for w in hung})
-        state["pending"] = {
+        set_pending({
             "kind": "kill",
             "pids": sorted({w["pid"] for w in hung}),
             "names": names,
@@ -195,6 +195,6 @@ def pc_command(t: str):
                 str(w["pid"]): {"expected_exe": w["exe"], "expected_create_time": w["_create_time"]}
                 for w in hung
             },
-        }
+        })
         return f"Не отвечает: {', '.join(names)}. Закрыть принудительно? Несохранённое пропадёт. Скажите да или нет."
     return None
