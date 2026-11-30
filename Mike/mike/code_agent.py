@@ -219,9 +219,17 @@ class CodeSession:
             if effort_setting == "auto":
                 level, why = router.route_effort(prompt)
             self.emit({"t": "effort", "level": level, "why": why})
+            def approve_for_run(payload):
+                if not self.approve:
+                    return None
+                tagged = dict(payload or {})
+                tagged["_code_run_token"] = token
+                return self.approve(tagged)
+
             result = local_code.run(
                 prompt, project, mode, history,
-                approve=self.approve, emit=self.emit, cancel=cancel_event.is_set,
+                approve=approve_for_run if self.approve else None,
+                emit=self.emit, cancel=cancel_event.is_set,
                 effort=level, model=model,
             )
             edited.update(result.get("edited", []))
@@ -244,7 +252,10 @@ class CodeSession:
 
     def stop(self):
         with self._state_lock:
+            if not self.busy:
+                return None
             self.cancel_event.set()
+            return self._run_token
 
 
     def _fail(self, message: str, emit: bool = True) -> dict:
