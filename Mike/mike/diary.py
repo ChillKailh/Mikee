@@ -61,7 +61,12 @@ def week_material(history: list, limit: int = 7000) -> str:
 def _stamps() -> dict:
     try:
         with open(STAMPS_FILE, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {}
+        return {key: value for key, value in data.items()
+                if isinstance(key, str) and isinstance(value, (int, float))
+                and not isinstance(value, bool) and value == value}
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
 
