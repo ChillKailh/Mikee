@@ -46,13 +46,18 @@ class TestTelegramWorkerQueues(unittest.TestCase):
                 self.target, self.args, self.name = target, args, name
                 self.daemon = daemon
                 self.started = False
+                self.alive = False
 
             def start(self):
                 self.started = True
+                self.alive = True
                 created.append(self)
 
             def join(self, timeout=None):
-                return None
+                self.alive = False
+
+            def is_alive(self):
+                return self.alive
 
         with mock.patch.object(telegram_bot.threading, "Thread", FakeThread):
             self.assertTrue(self.bot.start())
@@ -98,12 +103,17 @@ class TestTelegramWorkerQueues(unittest.TestCase):
             def __init__(self, target, args=(), name=None, daemon=None):
                 self.target, self.args, self.name = target, args, name
                 self.daemon = daemon
+                self.alive = False
 
             def start(self):
+                self.alive = True
                 created.append(self)
 
             def join(self, timeout=None):
-                return None
+                self.alive = False
+
+            def is_alive(self):
+                return self.alive
 
         with mock.patch.object(telegram_bot.threading, "Thread", FakeThread):
             self.assertTrue(self.bot.start())
