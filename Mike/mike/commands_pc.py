@@ -183,6 +183,14 @@ def pc_command(t: str):
         if not hung:
             return "Зависших окон нет. Если что-то тормозит — спросите «что грузит компьютер»."
         names = sorted({desktop.app_name(w["exe"]) for w in hung})
-        state["pending"] = {"kind": "kill", "pids": sorted({w["pid"] for w in hung}), "names": names}
+        state["pending"] = {
+            "kind": "kill",
+            "pids": sorted({w["pid"] for w in hung}),
+            "names": names,
+            "processes": {
+                str(w["pid"]): {"expected_exe": w["exe"], "expected_create_time": w["_create_time"]}
+                for w in hung
+            },
+        }
         return f"Не отвечает: {', '.join(names)}. Закрыть принудительно? Несохранённое пропадёт. Скажите да или нет."
     return None
