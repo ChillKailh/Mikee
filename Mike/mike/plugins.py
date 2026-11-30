@@ -54,7 +54,7 @@ def reload() -> tuple:
     for fn in sorted(os.listdir(PLUGINS_DIR)):
         path = os.path.join(PLUGINS_DIR, fn)
         name, ext = os.path.splitext(fn)
-        if fn.startswith(("_", ".")) or not os.path.isfile(path):
+        if fn.startswith(("_", ".")) or os.path.islink(path) or not os.path.isfile(path):
             continue
         try:
             if ext == ".py":
