@@ -18,7 +18,7 @@ TRANSLIT = str.maketrans({"а": "a", "б": "b", "в": "v", "г": "g", "д": "d",
 ALIASES = {"хром": "chrome", "гугл хром": "chrome", "браузер": "chrome", "ворд": "word", "эксель": "excel",
            "пауэрпоинт": "powerpoint", "фотошоп": "photoshop", "телеграм": "telegram", "дискорд": "discord",
            "спотифай": "spotify", "стим": "steam", "зум": "zoom", "скайп": "skype", "вскод": "visual studio code",
-           "вс код": "visual studio code", "обс": "obs", "клод": "claude", "эдж": "edge", "файрфокс": "firefox",
+           "вс код": "visual studio code", "обс": "obs", "эдж": "edge", "файрфокс": "firefox",
            "опера": "opera", "яндекс браузер": "yandex", "ватсап": "whatsapp", "вотсап": "whatsapp",
            "проводник": "explorer", "блокнот": "notepad", "калькулятор": "calc", "диспетчер задач": "taskmgr",
            "панель управления": "control", "параметры": "ms-settings:", "настройки windows": "ms-settings:"}
