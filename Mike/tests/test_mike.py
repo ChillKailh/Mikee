@@ -2267,6 +2267,13 @@ class TestPlugins(unittest.TestCase):
 
 
 class TestLocalCommandValidation(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+
+    def tearDown(self):
+        self.temp.cleanup()
+
     def test_local_code_reports_mcp_approval_denial(self):
         project = tempfile.mkdtemp()
         history = []
