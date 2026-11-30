@@ -662,7 +662,7 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_kill_process_tree_uses_taskkill_tree_on_windows(self):
         process = mock.Mock(pid=4321)
-        result = subprocess.CompletedProcess(args=[], returncode=0)
+        result = local_code.subprocess.CompletedProcess(args=[], returncode=0)
         with mock.patch.object(local_code.subprocess, "run", return_value=result) as run:
             local_code._kill_process_tree(process, windows=True)
         args, kwargs = run.call_args
@@ -673,9 +673,10 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_kill_process_tree_uses_private_process_group_on_posix(self):
         process = mock.Mock(pid=4321)
-        with mock.patch.object(local_code.os, "killpg") as killpg:
+        with mock.patch.object(local_code.os, "killpg", create=True) as killpg:
             local_code._kill_process_tree(process, windows=False)
-        killpg.assert_called_once_with(4321, local_code.signal.SIGKILL)
+        kill_signal = getattr(local_code.signal, "SIGKILL", local_code.signal.SIGTERM)
+        killpg.assert_called_once_with(4321, kill_signal)
         process.kill.assert_not_called()
 
     def test_kill_process_tree_falls_back_to_main_process(self):
