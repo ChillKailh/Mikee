@@ -55,6 +55,67 @@ def _validate_public_host(host, port):
     return normalized
 
 
+def _normalized_host(host):
+    value = str(host or "").strip().rstrip(".")
+    try:
+        return str(ipaddress.ip_address(value.split("%", 1)[0])).lower()
+    except ValueError:
+        try:
+            return value.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise MCPError("Некорректное имя MCP-сервера.") from exc
+
+
+class _PinnedNetworkBackend:
+    """Передавать TCP только на IP из DNS-проверки; TLS получает исходный hostname."""
+    def __init__(self, backend, host, port, addresses):
+        self.backend = backend
+        self.host = _normalized_host(host)
+        self.port = int(port)
+        self.addresses = [str(address) for address in addresses]
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        if _normalized_host(host) != self.host or int(port) != self.port:
+            raise OSError("HTTP MCP попытался подключиться к адресу вне проверенного origin.")
+        last_error = None
+        for address in self.addresses:
+            try:
+                return await self.backend.connect_tcp(
+                    host=address, port=port, timeout=timeout,
+                    local_address=local_address, socket_options=socket_options)
+            except Exception as exc:
+                last_error = exc
+        if last_error:
+            raise last_error
+        raise OSError("Нет проверенных IP-адресов для MCP-подключения.")
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        return await self.backend.connect_unix_socket(
+            path=path, timeout=timeout, socket_options=socket_options)
+
+    async def sleep(self, seconds):
+        return await self.backend.sleep(seconds)
+
+
+def _pin_httpx_transport(transport, host, port, addresses):
+    """Закрепить IP на уровне TCP; если HTTPX/httpcore изменились — отказать безопасно."""
+    pool = getattr(transport, "_pool", None)
+    backend = getattr(pool, "_network_backend", None)
+    if pool is None or backend is None:
+        raise MCPError("Эта версия HTTPX/httpcore не поддерживает безопасное закрепление DNS.")
+    pool._network_backend = _PinnedNetworkBackend(backend, host, port, addresses)
+
+
+async def _create_pinned_http_transport(httpx, host, port, addresses):
+    transport = httpx.AsyncHTTPTransport(trust_env=False, retries=0)
+    try:
+        _pin_httpx_transport(transport, host, port, addresses)
+    except Exception:
+        await transport.aclose()
+        raise
+    return transport
+
+
 def validate_config(value):
     """Проверить конфигурацию MCP без запуска процессов и сетевых запросов."""
     if not isinstance(value, dict) or set(value) - {"servers"}:
@@ -280,13 +341,16 @@ class _Hub:
                 self.stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
             parts = urlsplit(server["url"])
-            if parts.scheme == "https":
-                await asyncio.wait_for(asyncio.to_thread(
-                    _validate_public_host, parts.hostname, parts.port or 443), timeout=DNS_TIMEOUT)
             import httpx
+            transport = None
+            if parts.scheme == "https":
+                port = parts.port or 443
+                addresses = await asyncio.wait_for(asyncio.to_thread(
+                    _validate_public_host, parts.hostname, port), timeout=DNS_TIMEOUT)
+                transport = await _create_pinned_http_transport(httpx, parts.hostname, port, addresses)
             headers = {key: _expand(val) for key, val in server["headers"].items()}
             client = await self.stack.enter_async_context(httpx.AsyncClient(
-                headers=headers, timeout=30, trust_env=False, follow_redirects=False))
+                headers=headers, timeout=30, trust_env=False, follow_redirects=False, transport=transport))
             streams = await asyncio.wait_for(
                 self.stack.enter_async_context(streamable_http_client(server["url"], http_client=client)),
                 timeout=20)
