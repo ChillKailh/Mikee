@@ -1,5 +1,6 @@
 """Компьютер: поиск файлов, тяжёлые программы, место на дисках, зависшие окна. Всё без ИИ."""
 import ctypes
+import math
 import os
 import re
 import time
@@ -8,6 +9,24 @@ HOME = os.path.expanduser("~")
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin", "cache", ".cache",
              "site-packages", "dist", "build", ".idea", ".vscode", "models", "voices"}
 MAX_DEPTH = 6
+
+PROTECTED_PROCESSES = {
+    "system", "system idle process", "registry", "smss.exe", "csrss.exe", "wininit.exe",
+    "winlogon.exe", "services.exe", "lsass.exe", "svchost.exe", "dwm.exe",
+    "explorer.exe", "fontdrvhost.exe",
+}
+
+
+def _is_link_or_junction(path: str) -> bool:
+    """Не обходить ссылки и junctions из пользовательских каталогов."""
+    try:
+        if os.path.islink(path):
+            return True
+        isjunction = getattr(os.path, "isjunction", None)
+        return bool(isjunction and isjunction(path))
+    except OSError:
+        return True
+
 STOP = {"файл", "файлы", "папку", "папка", "про", "под", "для", "из", "на", "по", "с", "со", "в", "во", "и", "названием"}
 FOLDER_NAMES = {
     "загрузки": "Downloads", "скачанное": "Downloads", "закачки": "Downloads",
@@ -55,41 +74,71 @@ def _stems(q: str) -> list:
 
 
 def find_files(query: str, limit: int = 8, budget: float = 4.0) -> list:
-    """Файлы и папки, в имени которых есть все слова запроса (с учётом окончаний). Свежие — первыми."""
+    """Найти имена в известных пользовательских папках, не заходя в ссылки и junctions."""
+    if not isinstance(query, str) or not query.strip():
+        return []
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        return []
+    limit = min(limit, 50)
+    if isinstance(budget, bool) or not isinstance(budget, (int, float)):
+        return []
+    if not math.isfinite(budget) or budget <= 0:
+        return []
+    budget = min(float(budget), 30.0)
     stems = _stems(query)
     if not stems:
         return []
-    hits, t0, seen = [], time.time(), 0
+    hits, t0 = [], time.monotonic()
     for root in search_roots():
         base = root.rstrip(os.sep).count(os.sep)
-        for dirpath, dirnames, filenames in os.walk(root):
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             if dirpath.count(os.sep) - base >= MAX_DEPTH:
                 dirnames[:] = []
-            dirnames[:] = [d for d in dirnames if d.lower() not in SKIP_DIRS and not d.startswith(".")]
+            dirnames[:] = [d for d in dirnames
+                           if d.lower() not in SKIP_DIRS and not d.startswith(".")
+                           and not _is_link_or_junction(os.path.join(dirpath, d))]
             for name in dirnames + filenames:
+                path = os.path.join(dirpath, name)
+                if _is_link_or_junction(path):
+                    continue
                 low = name.lower().replace("ё", "е")
-                if all(s in low for s in stems):
-                    path = os.path.join(dirpath, name)
+                if all(stem in low for stem in stems):
                     try:
                         hits.append((os.path.getmtime(path), path))
                     except OSError:
                         pass
-            seen += 1
-            if time.time() - t0 > budget:
+            if time.monotonic() - t0 > budget:
                 break
-        if time.time() - t0 > budget:
+        if time.monotonic() - t0 > budget:
             break
     hits.sort(reverse=True)
-    return [p for _, p in hits[:limit]]
+    return [path for _, path in hits[:limit]]
 
 
 def latest_download():
     d = known_folder("загрузки")
-    if not d:
+    if not d or _is_link_or_junction(d):
         return None
-    files = [os.path.join(d, f) for f in os.listdir(d)
-             if not f.endswith((".crdownload", ".part", ".tmp")) and os.path.isfile(os.path.join(d, f))]
-    return max(files, key=os.path.getmtime) if files else None
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return None
+    files = []
+    for name in names:
+        path = os.path.join(d, name)
+        if name.casefold().endswith((".crdownload", ".part", ".tmp")) or _is_link_or_junction(path):
+            continue
+        try:
+            if os.path.isfile(path):
+                files.append(path)
+        except OSError:
+            continue
+    try:
+        return max(files, key=os.path.getmtime) if files else None
+    except OSError:
+        return None
+
+
 
 
 # ---------- нагрузка ----------
@@ -137,16 +186,55 @@ def disks() -> list:
 
 
 def hung_windows() -> list:
-    """Окна, которые Windows считает зависшими (не отвечают)."""
+    """Зависшие окна с отпечатком процесса, чтобы безопасно проверить его перед завершением."""
     import desktop
-    u32 = ctypes.windll.user32
-    return [w for w in desktop.windows() if u32.IsHungAppWindow(w["hwnd"])]
-
-
-def kill(pid: int) -> bool:
     import psutil
+    u32 = ctypes.windll.user32
+    out = []
+    for window in desktop.windows():
+        try:
+            if not u32.IsHungAppWindow(window["hwnd"]):
+                continue
+            process = psutil.Process(window["pid"])
+            name = (process.name() or "").casefold()
+            if name in PROTECTED_PROCESSES:
+                continue
+            exe = process.exe()
+            if not exe:
+                continue
+            item = dict(window)
+            item["exe"] = exe
+            item["_create_time"] = process.create_time()
+            out.append(item)
+        except (psutil.Error, OSError, KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def kill(pid: int, expected_exe: str = "", expected_create_time=None) -> bool:
+    """Завершить только тот же процесс, который пользователь видел в списке зависших."""
+    import psutil
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
     try:
-        psutil.Process(pid).kill()
+        process = psutil.Process(pid)
+        name = (process.name() or "").casefold()
+        if name in PROTECTED_PROCESSES:
+            return False
+        actual_exe = process.exe()
+        if not actual_exe:
+            return False
+        if expected_exe and os.path.normcase(os.path.abspath(actual_exe)) != os.path.normcase(
+                os.path.abspath(expected_exe)):
+            return False
+        if expected_create_time is not None:
+            current_create_time = process.create_time()
+            if (isinstance(expected_create_time, bool)
+                    or not isinstance(expected_create_time, (int, float))
+                    or not math.isfinite(expected_create_time)
+                    or abs(current_create_time - expected_create_time) > 0.01):
+                return False
+        process.kill()
         return True
-    except Exception:
+    except (psutil.Error, OSError, TypeError, ValueError, OverflowError):
         return False
