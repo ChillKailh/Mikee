@@ -25,13 +25,45 @@ _ALLOWED_CATEGORIES = {"correction", "preference", "workflow", "quality"}
 _LOCK = threading.RLock()
 
 
+def _clean_items(items):
+    """Отфильтровать повреждённые записи и ограничить размер/типы полей из локального JSON."""
+    if not isinstance(items, list):
+        return []
+    clean = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        lesson_id, text = item.get("id"), item.get("text")
+        if (not isinstance(lesson_id, str) or not re.fullmatch(r"L-[a-f0-9]{6}", lesson_id)
+                or lesson_id in seen or not isinstance(text, str)):
+            continue
+        text = " ".join(text.split()).strip()
+        if not text or len(text) > MAX_LESSON_CHARS:
+            continue
+        category = item.get("category")
+        category = category if category in _ALLOWED_CATEGORIES else "correction"
+        source = item.get("source")
+        source = str(source)[:40] if isinstance(source, (str, int, float)) else "user"
+        created = item.get("created")
+        created = created if isinstance(created, (int, float)) and not isinstance(created, bool) else 0
+        cleaned = {"id": lesson_id, "text": text, "category": category,
+                   "source": source, "created": created}
+        approved = item.get("approved")
+        if isinstance(approved, (int, float)) and not isinstance(approved, bool):
+            cleaned["approved"] = approved
+        clean.append(cleaned)
+        seen.add(lesson_id)
+    return clean
+
+
 def _load():
     try:
         with open(DATA_FILE, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            pending_items = [x for x in data.get("pending", []) if isinstance(x, dict) and x.get("id") and x.get("text")]
-            accepted_items = [x for x in data.get("accepted", []) if isinstance(x, dict) and x.get("id") and x.get("text")]
+            pending_items = _clean_items(data.get("pending", []))
+            accepted_items = _clean_items(data.get("accepted", []))
             return {"pending": pending_items[-MAX_PENDING:],
                     "accepted": accepted_items[-MAX_ACCEPTED:]}
     except (OSError, ValueError, TypeError):
