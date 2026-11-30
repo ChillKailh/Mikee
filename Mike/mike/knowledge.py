@@ -86,11 +86,7 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list:
 
 def read_file(path: str) -> str:
     """Прочитать текстовый документ, не индексируя файлы с секретами."""
-    try:
-        import local_code
-        if local_code.is_sensitive_path(path):
-            return ""
-    except Exception:
+    if not _safe_kb_file(path):
         return ""  # при недоступности фильтра безопаснее не индексировать файл
     ext = os.path.splitext(path)[1].lower()
     text = ""
@@ -110,10 +106,7 @@ def read_file(path: str) -> str:
     elif ext == ".docx":
         import docx
         text = "\n\n".join(p.text for p in docx.Document(path).paragraphs)
-    try:
-        return local_code._redact_sensitive_lines(text)
-    except Exception:
-        return ""  # не передавать необработанный текст, если фильтр завершился ошибкой
+    return _safe_kb_text(text)
 
 
 def _safe_kb_file(path: str) -> bool:
@@ -124,6 +117,15 @@ def _safe_kb_file(path: str) -> bool:
     except Exception:
         return False
 
+
+
+def _safe_kb_text(text: str) -> str:
+    """Очистить любой текст до сохранения в векторный и полнотекстовый индекс."""
+    try:
+        import local_code
+        return local_code._redact_sensitive_lines(str(text or ""))
+    except Exception:
+        return ""
 
 
 def _h(text: str) -> str:
@@ -456,43 +458,67 @@ def set_folders(paths: list):
 def add_entry(text: str) -> str:
     """«Добавь в базу: …» — строка в knowledge.md (её Mike проиндексирует)."""
     text = " ".join(text.split())
+    text = " ".join(_safe_kb_text(text).split())
+    if not text:
+        return ""
     with open(KB_NOTES_FILE, "a", encoding="utf-8") as f:
         f.write(f"- {dt.datetime.now():%d.%m.%Y %H:%M} — {text}\n")
     return text
 
 
 def _lines_docs(path: str) -> list:
-    """Файл со строками «- …» (заметки, knowledge.md): каждая строка — отдельная запись."""
+    """Файл со строками «- …»: каждую запись очищаем до индексации."""
     try:
         with open(path, encoding="utf-8") as f:
-            lines = [ln.strip()[2:].strip() for ln in f if ln.startswith("- ")]
+            raw_lines = [ln.strip()[2:].strip() for ln in f if ln.startswith("- ")]
     except OSError:
         return []
-    return [(_h(ln), _h(ln), ln[:60], time.time(), (lambda t=ln: [t])) for ln in lines if ln]
+    docs = []
+    for line in raw_lines:
+        safe = _safe_kb_text(line).strip()
+        if safe:
+            docs.append((_h(safe), _h(safe), safe[:60], time.time(), (lambda t=safe: [t])))
+    return docs
 
 
 def memory_docs(memory_file: str) -> list:
     facts = _load_json(memory_file, [])
-    return [(_h(f), _h(f), f[:60], time.time(), (lambda t=f: [t])) for f in facts if isinstance(f, str) and f.strip()]
+    docs = []
+    for fact in facts:
+        if not isinstance(fact, str) or not fact.strip():
+            continue
+        safe = _safe_kb_text(fact).strip()
+        if safe:
+            docs.append((_h(safe), _h(safe), safe[:60], time.time(), (lambda t=safe: [t])))
+    return docs
 
 
 def history_docs(history_file: str) -> list:
-    """Пары «вопрос — ответ» из истории окна."""
+    """Пары «вопрос — ответ» из истории окна с очисткой до индексации."""
     hist = _load_json(history_file, [])
     docs = []
-    for i, m in enumerate(hist):
-        if m.get("role") != "user" or i + 1 >= len(hist) or hist[i + 1].get("role") != "mike":
+    for i, message in enumerate(hist):
+        if not isinstance(message, dict) or message.get("role") != "user" or i + 1 >= len(hist):
             continue
-        q, a = str(m.get("text", "")).strip(), str(hist[i + 1].get("text", "")).strip()
-        # команды без ИИ («открой блокнот» → «Открываю») и служебные сообщения — не знания, только шум в поиске
-        if not q or not a or hist[i + 1].get("model") in ("лимит", "напоминание", "без ИИ"):
+        answer = hist[i + 1]
+        if not isinstance(answer, dict) or answer.get("role") != "mike":
             continue
-        ts = _msg_time(m)
+        q = str(message.get("text", "")).strip()
+        a = str(answer.get("text", "")).strip()
+        if not q or not a or answer.get("model") in ("лимит", "напоминание", "без ИИ"):
+            continue
+        q_safe, a_safe = _safe_kb_text(q).strip(), _safe_kb_text(a).strip()
+        if not q_safe or not a_safe:
+            continue
+        ts = _msg_time(message)
         when = dt.datetime.fromtimestamp(ts).strftime("%d.%m.%Y") if ts else ""
-        body = f"Вопрос: {q}\nОтвет: {a}"
-        docs.append((f"{m.get('time', '')}|{_h(q)}", _h(body), (when + " " + q)[:80].strip(), ts,
+        body = f"Вопрос: {q_safe}\nОтвет: {a_safe}"
+        docs.append((f"{message.get('time', '')}|{_h(q_safe)}", _h(body),
+                     (when + " " + q_safe)[:80].strip(), ts,
                      (lambda b=body: chunk_text(b, 1200, 0)[:3])))
     return docs
+
+
 
 
 def _msg_time(m: dict) -> float:
@@ -532,7 +558,7 @@ def file_docs(paths: list, source: str = "files") -> list:
                 continue
             if st.st_size > MAX_FILE_MB * 1024 * 1024:
                 continue
-            docs.append((os.path.normcase(os.path.abspath(p)), f"{int(st.st_mtime)}:{st.st_size}",
+            docs.append((os.path.normcase(os.path.abspath(p)), f"redacted-v2:{int(st.st_mtime)}:{st.st_size}",
                          os.path.basename(p), st.st_mtime, (lambda path=p: chunk_text(read_file(path)))))
     return docs
 
