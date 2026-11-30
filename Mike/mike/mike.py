@@ -1289,8 +1289,10 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
             expert = state.pop("force_expert", None) or experts.for_question(question)
             if expert:
                 known = experts.read_knowledge(expert)[:3500]
+                profile = str(expert.get("profile", "")).strip()
                 if known:
-                    prompt = f"Справка эксперта «{expert['topic']}» (может быть неактуальной):\n{known}\n\n{prompt}"
+                    prompt = (f"Профиль эксперта «{expert['topic']}»: {profile}\n" if profile else "") + \
+                             f"Справка эксперта «{expert['topic']}» (может быть неактуальной):\n{known}\n\n{prompt}"
                     state["last_reason"] += f" · эксперт «{expert['topic']}»"
         except Exception as exc:
             print("эксперты:", type(exc).__name__, exc)
@@ -1587,7 +1589,7 @@ def expert_seed(exp: dict, origin: str, auto: bool = False):
     """Собрать базовые знания эксперта. Вызывать под _expert_lock."""
     try:
         raw = _expert_local(experts.SEED_SYSTEM.format(topic=exp["topic"], n=config.EXPERT_MAX_AGENTS),
-                             f"Тема эксперта: {exp['topic']}")
+                             f"Тема эксперта: {exp['topic']}\nСоставь самостоятельный профиль эксперта, ключевые слова и первичную базу знаний.")
         n = experts.seed(exp, experts.parse_json(raw))
         if not n:
             raise ValueError("ответ без пунктов знаний")
