@@ -471,10 +471,8 @@ def briefing() -> str:
             for i in today[:3]) + ".")
     else:
         parts.append("Напоминаний на сегодня нет.")
-    if usage_monitor.limits:
-        s = next((lim for lim in usage_monitor.limits if lim["short"] == "сессия"), None)
-        if s:
-            parts.append(f"Лимит Claude: использовано {s['pct']}% текущей сессии.")
+    if usage_monitor.checked:
+        parts.append(usage_monitor.summary())
     return " ".join(parts)
 
 
@@ -1893,9 +1891,6 @@ def expert_command(t: str, text: str):
 
 def experts_due_check():
     """Из регулярного обслуживания: проверить экспертов, у которых подошёл срок (по одному)."""
-    limits = getattr(usage_monitor, "limits", None) or []
-    if any(x.get("pct", 0) >= 90 for x in limits):
-        return            # лимит почти исчерпан — не тратим его на фоновые проверки
     if _expert_lock.locked() or _experts_bg.get("on"):
         return            # эксперт уже работает — остальные подождут следующего круга
     items = experts.due()
@@ -3171,12 +3166,14 @@ def tg_notify(text: str, buttons=None):
 
 
 def status_text() -> str:
-    lim = " · ".join(f"{x['short']} {x['pct']}%" for x in (usage_monitor.limits or [])) or "ещё не проверен"
-    tasks = [s for s in skills.load_all() if s.get("schedule")]
-    proj = os.path.basename(code.project) if code.project else "не выбран"
-    return (f"Mike на связи, компьютер включён.\nЛимит Claude: {lim}\n"
-            f"Код: проект {proj}{' — модель работает' if code.busy else ''}\n"
-            f"Регулярных задач: {len(tasks)} · слово «Майк»: {'вкл' if state.get('wake') else 'выкл'}")
+    models = usage_monitor.summary() if usage_monitor.checked else "Статус Ollama ещё не проверен."
+    tasks = [item for item in skills.load_all() if item.get("schedule")]
+    project = os.path.basename(code.project) if code.project else "не выбран"
+    code_status = " — модель работает" if code.busy else ""
+    wake = "вкл" if state.get("wake") else "выкл"
+    return (f"Mike на связи, компьютер включён.\\n{models}\\n"
+            f"Код: проект {project}{code_status}\\n"
+            f"Регулярных задач: {len(tasks)} · слово «Майк»: {wake}")
 
 
 def tg_show_pair_code() -> str:
@@ -3980,8 +3977,8 @@ def mike_main():
         state_getters={"wake": lambda: bool(state.get("wake")), "mode": lambda: state["level"] or "auto"})
     tray_icon.start()
     ui.on_status = tray_icon.status
-    if config.USAGE_ALERTS:
-        threading.Thread(target=usage_monitor.loop, daemon=True).start()
+    usage_monitor.check_soon()
+    threading.Thread(target=usage_monitor.loop, daemon=True).start()
     ui.info(mode=state["level"] or "auto", effort=config.ASSIST_EFFORT)
     threading.Thread(target=show_window_listener, daemon=True).start()
     if "--show" in sys.argv:
