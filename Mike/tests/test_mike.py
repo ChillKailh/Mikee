@@ -1803,8 +1803,8 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
         self.voice._spoken.clear()
 
     def test_speak_worker_start_exception_clears_state(self):
-        with mock.patch.object(self.voice, "stop_speaking"), \\
-                mock.patch.object(self.voice, "_start_speech_thread", side_effect=RuntimeError("thread error")), \\
+        with mock.patch.object(self.voice, "stop_speaking"), \
+                mock.patch.object(self.voice, "_start_speech_thread", side_effect=RuntimeError("thread error")), \
                 mock.patch.object(self.voice.ui, "status"):
             self.voice.speak("Проверка обычной озвучки")
         self.assertFalse(self.voice._speaking.is_set())
@@ -1813,7 +1813,7 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
     def test_synthesis_worker_start_exception_finishes_playback(self):
         self.voice._speak_gen = 7
         self.voice._speaking.set()
-        with mock.patch.object(self.voice, "_start_speech_thread", side_effect=RuntimeError("thread error")), \\
+        with mock.patch.object(self.voice, "_start_speech_thread", side_effect=RuntimeError("thread error")), \
                 mock.patch.object(self.voice.ui, "status"):
             self.voice._speak_worker(["Проверка синтеза"], 7)
         self.assertFalse(self.voice._speaking.is_set())

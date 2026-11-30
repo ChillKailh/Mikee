@@ -9,7 +9,6 @@ import time
 
 import agent_extensions
 import config
-import local_llm
 import web_tools
 
 BRAIN_DIR = ".mike-ai"
@@ -411,7 +410,7 @@ def _tool_definitions(writable, project=None, *, web_enabled=False):
              "parameters": {"type": "object", "properties": {"path": {"type": "string"},
                           "old_text": {"type": "string"}, "new_text": {"type": "string"}},
                           "required": ["path", "old_text", "new_text"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "write_skill", "description": "Создать или обновить project skill в .mike-ai/skills. В обычном режиме требуется одобрение. Не обходить разрешения и не запрашивать секреты.", "parameters": {"type": "object", "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "body": {"type": "string"}, "triggers": {"type": "array", "items": {"type": "string"}, "maxItems": 20}}, "required": ["slug", "name", "description", "body"], "additionalProperties": false}}},
+            {"type": "function", "function": {"name": "write_skill", "description": "Создать или обновить project skill в .mike-ai/skills. В обычном режиме требуется одобрение. Не обходить разрешения и не запрашивать секреты.", "parameters": {"type": "object", "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}, "body": {"type": "string"}, "triggers": {"type": "array", "items": {"type": "string"}, "maxItems": 20}}, "required": ["slug", "name", "description", "body"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "remember_project", "description":
              "Добавить короткий факт в приватную память проекта только по явной просьбе пользователя.",
              "parameters": {"type": "object", "properties": {"fact": {"type": "string"}},

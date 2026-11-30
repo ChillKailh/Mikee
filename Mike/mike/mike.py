@@ -3384,7 +3384,7 @@ def code_voice_command(t: str, text: str):
             return "Сначала выберите папку проекта в режиме кода."
         if not rule:
             return "Что запомнить для проекта?"
-        ok = local_code.add_project_rule(code.project, rule))
+        ok = local_code.add_project_rule(code.project, rule)
         if not ok:
             return "Не получилось записать правило проекта."
         return f"Записал правило проекта {os.path.basename(code.project)}. Модель учтёт его в следующих задачах."
