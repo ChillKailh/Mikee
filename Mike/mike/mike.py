@@ -600,7 +600,7 @@ def feature_command(t: str, text: str):
         keyboard.send("ctrl+v")
         return ""
     # Последний ответ можно повторно проверить локальной моделью Mike.
-    if re.search(r"отправь (это|ответ|последний ответ|результат) в (клод|claude)", t):
+    if re.search(r"(проверь|оцени|улучши|перепроверь) (это|ответ|последний ответ|результат)", t):
         last = ui.last_answer()
         return ask_ollama("Проверь последний ответ и предложи улучшения: " + last, text_mode=True) if last else "Пока нечего проверять."
     # голосовой набор
@@ -1452,7 +1452,7 @@ def run_compound(parts: list, voice: bool) -> str:
     for i, part in enumerate(parts):
         part = re.sub(r"^(в нём|в нем|там|в браузере)( же)?\s+", "", part, flags=re.I)
         r = try_local_command(part)
-        if r is None:          # часть — не команда: спросить Claude только про неё
+        if r is None:          # часть — не команда: спросить локальную модель только про неё
             r = ask_local_model(part, text_mode=not voice)
         if r:
             replies.append(r.strip())
@@ -1461,7 +1461,7 @@ def run_compound(parts: list, voice: bool) -> str:
     return " ".join(replies) or "Готово."
 
 
-# ---------- «напиши … и вставь в блокнот / ворд»: текст от Claude → файл → открыть ----------
+# ---------- «напиши … и вставь в блокнот / ворд»: ответ локальной модели → файл → открыть ----------
 WRITE_TO_APP = re.compile(r"\b(в|во) (блокнот\w*|ворд\w*|word|документ\w*|файл\w*)\b")
 CODE_EXT = [(r"пайтон\w*|питон\w*|python", "py"), (r"javascript|джаваскрипт\w*|\bjs\b", "js"), (r"html|хтмл", "html"),
             (r"css", "css"), (r"c\+\+|си плюс плюс", "cpp"), (r"\bc#|си шарп", "cs"), (r"java\b|джав\w", "java"),
@@ -2133,7 +2133,7 @@ def save_lecture_docx(title: str, kind: str, secs: int, summary: str, transcript
     d = docx.Document()
     d.add_heading(title, 0)
     d.add_paragraph(f"{kind.capitalize()} · {datetime.datetime.now():%d.%m.%Y} · {builtin.fmt_duration(secs)} · "
-                    "расшифровка GigaAM, конспект Claude")
+                    "расшифровка GigaAM, конспект локальной модели")
     d.add_heading("Конспект", 1)
     for line in summary.splitlines():
         s = line.strip()
@@ -2333,7 +2333,7 @@ def repeat_command(t: str):
 
 
 def process_text(text: str, voice: bool = True):
-    """Обработать фразу: навыки и команды без ИИ, иначе вопрос к Claude.
+    """Обработать фразу: навыки и команды без ИИ, иначе вопрос к локальной модели.
     voice=False — запрос напечатан в окне: подробный ответ текстом, без озвучки."""
     ui.status("thinking")
     print(f"Вы: {text}")
@@ -2342,7 +2342,7 @@ def process_text(text: str, voice: bool = True):
     state["voice"] = voice
     _cancel_flag.clear()
     reply, model, reason = None, "без ИИ", ""
-    speech = None          # потоковая озвучка ответа Claude (SpeechStream)
+    speech = None          # потоковая озвучка ответа локальной модели (SpeechStream)
     try:
         parts = split_compound(text)
         had_pending = bool(state.get("pending"))
@@ -3746,7 +3746,7 @@ CAPS_SUMMARY = (
 
 
 NO_AI_SUMMARY = (
-    "Без ИИ — мгновенно и без расхода лимита Claude:\n"
+    "Без ИИ — мгновенно, без обращения к локальной модели:\n"
     "- **Программы и сайты:** «открой телеграм», «открой ютуб», «найди на ютубе …», «открой браузер и зайди на …».\n"
     "- **Окна:** «сверни / разверни / закрой все окна», «запомни раскладку работа», «включи раскладку работа».\n"
     "- **Файлы:** «найди файл …», «открой второй», «открой загрузки», «открой последний скачанный файл».\n"
