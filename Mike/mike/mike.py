@@ -1662,11 +1662,7 @@ def expert_check(exp: dict, origin: str = "assistant", auto: bool = False):
             return expert_seed(exp, origin, auto)
         known = experts.read_knowledge(exp)
         srcs = experts.read_sources(exp)
-        profile = str(exp.get("profile", "")).strip()
-        prompt = (f"Профиль эксперта: {profile}\n\n" if profile else "") + \
-                 (f"Мои знания:\n<<<\n{known[:12000]}\n>>>\n\n"
-                  + ("Доверенные сайты: " + ", ".join(srcs[:15]) + "\n" if srcs else "")
-                  + "Проверь актуальность и верни JSON.")
+        prompt = experts.check_prompt(exp, known, srcs)
         try:
             raw = _expert_local(experts.CHECK_SYSTEM.format(topic=exp["topic"], today=f"{datetime.date.today():%d.%m.%Y}",
                                                              n=config.EXPERT_MAX_AGENTS, max_points=experts.MAX_POINTS), prompt)
