@@ -128,33 +128,44 @@ def validate_config(value):
     for index, item in enumerate(servers, 1):
         if not isinstance(item, dict):
             raise ValueError(f"Сервер {index}: ожидался объект.")
-        name = str(item.get("name", "")).strip().lower()
+        raw_name = item.get("name", "")
+        raw_transport = item.get("transport", "")
+        if not isinstance(raw_name, str) or not isinstance(raw_transport, str):
+            raise ValueError(f"Сервер {index}: name и transport должны быть строками.")
+        name = raw_name.strip().lower()
+        transport = raw_transport.strip().lower()
         if not _NAME.fullmatch(name) or name in seen:
             raise ValueError(f"Сервер {index}: задайте уникальное имя латиницей (a-z, 0-9, _ и -).")
         seen.add(name)
-        transport = str(item.get("transport", "")).lower()
         if transport not in ("stdio", "http"):
             raise ValueError(f"{name}: transport должен быть stdio или http.")
         allowed = common | ({"command", "args", "cwd", "env"} if transport == "stdio" else {"url", "headers"})
         if set(item) - allowed:
             raise ValueError(f"{name}: неизвестные поля: {', '.join(sorted(set(item) - allowed))}.")
         keywords = item.get("keywords", [name])
-        if not isinstance(keywords, list) or not 1 <= len(keywords) <= 20:
-            raise ValueError(f"{name}: keywords должен содержать от 1 до 20 слов.")
-        keywords = [str(x).strip()[:80] for x in keywords]
-        if any(not x for x in keywords):
-            raise ValueError(f"{name}: keywords не может содержать пустые значения.")
+        if (not isinstance(keywords, list) or not 1 <= len(keywords) <= 20
+                or any(not isinstance(x, str) or not x.strip() or len(x) > 80
+                       or any(ord(ch) < 32 or ord(ch) == 127 for ch in x) for x in keywords)):
+            raise ValueError(f"{name}: keywords должен содержать от 1 до 20 непустых строк (до 80 символов).")
+        keywords = [x.strip() for x in keywords]
         readonly = item.get("readonly_tools", [])
         included = item.get("include_tools", [])
-        if not isinstance(readonly, list) or len(readonly) > 100 or any(not isinstance(x, str) for x in readonly):
+        if (not isinstance(readonly, list) or len(readonly) > 100 or any(
+                not isinstance(x, str) or not x.strip() or len(x) > 120
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in x) for x in readonly)):
             raise ValueError(f"{name}: readonly_tools должен быть списком имён инструментов.")
-        if not isinstance(included, list) or len(included) > 100 or any(not isinstance(x, str) for x in included):
+        if (not isinstance(included, list) or len(included) > 100 or any(
+                not isinstance(x, str) or not x.strip() or len(x) > 120
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in x) for x in included)):
             raise ValueError(f"{name}: include_tools должен быть списком имён инструментов.")
         normalized = {"name": name, "transport": transport, "keywords": keywords,
                       "readonly_tools": [x[:120] for x in readonly],
                       "include_tools": [x[:120] for x in included]}
         if transport == "stdio":
-            command = str(item.get("command", "")).strip()
+            raw_command = item.get("command", "")
+            if not isinstance(raw_command, str):
+                raise ValueError(f"{name}: command должен быть строкой.")
+            command = raw_command.strip()
             args = item.get("args", [])
             cwd = item.get("cwd", "")
             env = item.get("env", {})
@@ -172,16 +183,19 @@ def validate_config(value):
                 raise ValueError(f"{name}: env должен быть объектом максимум с 30 переменными.")
             clean_env = {}
             for key, val in env.items():
-                val = str(val)
-                if (not _ENV_NAME.fullmatch(str(key)) or len(val) > 2000 or
-                        any(ord(ch) < 32 or ord(ch) == 127 for ch in val)):
-                    raise ValueError(f"{name}: неверное имя или значение переменной окружения.")
-                if _SENSITIVE.search(str(key)) and not _SECRET_REF.fullmatch(val):
+                if (not isinstance(key, str) or not isinstance(val, str)
+                        or not _ENV_NAME.fullmatch(key) or len(val) > 2000
+                        or any(ord(ch) < 32 or ord(ch) == 127 for ch in val)):
+                    raise ValueError(f"{name}: имя и значение переменной окружения должны быть корректными строками.")
+                if _SENSITIVE.search(key) and not _SECRET_REF.fullmatch(val):
                     raise ValueError(f"{name}: для переменной {key} укажите DPAPI-секрет через mcp_имя.")
-                clean_env[str(key)] = val
+                clean_env[key] = val
             normalized.update(command=command, args=list(args), cwd=cwd, env=clean_env)
         else:
-            url = str(item.get("url", "")).strip()
+            raw_url = item.get("url", "")
+            if not isinstance(raw_url, str):
+                raise ValueError(f"{name}: URL должен быть строкой.")
+            url = raw_url.strip()
             try:
                 parts = urlsplit(url)
                 host = (parts.hostname or "").lower()
@@ -208,7 +222,9 @@ def validate_config(value):
                 raise ValueError(f"{name}: headers должен быть объектом максимум с 30 заголовками.")
             clean_headers = {}
             for key, val in headers.items():
-                key, val = str(key).strip(), str(val)
+                if not isinstance(key, str) or not isinstance(val, str):
+                    raise ValueError(f"{name}: имена и значения HTTP-заголовков должны быть строками.")
+                key = key.strip()
                 if (not re.fullmatch(r"[A-Za-z0-9-]{1,80}", key) or len(val) > 2000 or
                         any(ord(ch) < 32 or ord(ch) == 127 for ch in val)):
                     raise ValueError(f"{name}: неверный HTTP-заголовок.")
