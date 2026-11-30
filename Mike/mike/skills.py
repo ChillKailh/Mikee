@@ -22,6 +22,7 @@ SKILLS_DIR = getattr(config, "SKILLS_DIR", os.path.join(HERE, "skills"))
 
 STEP_TYPES = {"open", "url", "keys", "text", "wait", "powershell", "say", "ask", "volume", "task", "command", "plugin"}
 MAX_DEPTH = 3   # навык может звать команды и другие навыки, но не бесконечно
+MAX_SKILL_FILE_BYTES = 100_000
 DELIVER = ("window", "telegram", "voice")   # куда отдавать результат сценария по клавише/расписанию
 QUIET_STEPS = {"task", "say", "wait", "url", "ask"}   # не трогают клавиатуру — можно параллельно с разговором
 WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
@@ -125,6 +126,9 @@ def save(spec: dict):
     ok, reason = validate(spec)
     if not ok:
         raise ValueError(f"некорректный навык: {reason}")
+    serialized = json.dumps(spec, ensure_ascii=False, indent=2)
+    if len(serialized.encode("utf-8")) > MAX_SKILL_FILE_BYTES:
+        raise ValueError(f"Навык превышает лимит файла {MAX_SKILL_FILE_BYTES} байт.")
     directory = _safe_skill_dir(create=True)
     target = _path(spec["name"])
     tmp = ""
@@ -132,7 +136,7 @@ def save(spec: dict):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory,
                                         prefix=".skill-", suffix=".tmp", delete=False) as f:
             tmp = f.name
-            json.dump(spec, f, ensure_ascii=False, indent=2)
+            f.write(serialized)
             f.flush()
             os.fsync(f.fileno())
         if _is_link_or_junction(target):
