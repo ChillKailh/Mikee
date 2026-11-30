@@ -331,7 +331,7 @@ def confirm_pending(pend: dict) -> str:
 
 
 # ---------- запуски Claude, которые можно прервать (кнопка «Прервать», F10 во время «думаю») ----------
-from brain import Cancelled, SentenceSplitter, claude_oneshot, claude_vision, needs_web, save_conversation  # noqa: E402
+from brain import Cancelled, SentenceSplitter, local_oneshot, local_vision, needs_web, save_conversation  # noqa: E402
 from core import _cancel_flag  # noqa: E402
 
 
@@ -366,7 +366,7 @@ def ask_vision(question: str, text_mode: bool = False) -> str:
                 timeout=config.OLLAMA_TIMEOUT, model=config.OLLAMA_VISION_MODEL,
             )
         else:
-            answer = claude_vision(prompt, system, config.VISION_MODEL, path, effort="", status=True)
+            answer = local_vision(prompt, system, config.VISION_MODEL, path, effort="", status=True)
     except Exception as e:
         print("зрение:", e)
         answer = f"Не получилось рассмотреть экран: {e}"
@@ -405,7 +405,7 @@ def clipboard_command(t: str):
     if not clip:
         return "Буфер обмена пуст — сначала скопируйте текст."
     try:
-        result = claude_oneshot(f"{instruction}\nВерни только результат, без пояснений.\n\nТекст:\n<<<\n{clip[:8000]}\n>>>",
+        result = local_oneshot(f"{instruction}\nВерни только результат, без пояснений.\n\nТекст:\n<<<\n{clip[:8000]}\n>>>",
                                 config.TEXT_PROMPT + features.memory_prompt(), config.MODELS["default"]).strip()
     except Exception as e:
         print("буфер:", e)
@@ -594,7 +594,7 @@ def text_after(text: str, pattern: str) -> str:
 
 def run_skill(spec: dict) -> str:
     return skills.run(spec, speak=speak, show=lambda txt: ui.add("mike", txt, state.get("last_model", "") or "сценарий"),
-                      command=run_phrase, ask=lambda p: ask_claude(p, text_mode=True), task=ask_task)
+                      command=run_phrase, ask=lambda p: ask_local_model(p, text_mode=True), task=ask_task)
 
 
 def run_phrase(phrase: str):
@@ -611,7 +611,7 @@ def ask_task(prompt: str) -> str:
     tools = "WebSearch,WebFetch" if needs_web(prompt) or re.search(TASK_WEB, prompt.lower()) else ""
     system = config.TASK_PROMPT + features.memory_prompt()
     try:
-        return claude_oneshot(prompt, system, config.MODELS.get(config.TASK_MODEL, config.TASK_MODEL), tools=tools,
+        return local_oneshot(prompt, system, config.MODELS.get(config.TASK_MODEL, config.TASK_MODEL), tools=tools,
                               effort=config.TASK_EFFORT, status=False, timeout=config.OLLAMA_TIMEOUT * 3,
                               foreground=False).strip() \
             or "Пустой ответ."
@@ -788,7 +788,7 @@ def compose_skill(desc: str) -> tuple:
     print(f"[обучение: {desc}]")
     system = config.TEACH_PROMPT.replace("{apps}", ", ".join(sorted(set(config.APPS))))
     try:
-        raw = claude_oneshot(desc, system, config.TEACH_MODEL)
+        raw = local_oneshot(desc, system, config.TEACH_MODEL)
         spec = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
     except Exception as e:
         print("обучение:", e)
@@ -1155,7 +1155,7 @@ def try_local_command(text: str):
     if m:
         rest = m.group(3).strip()
         if rest:
-            answer = ask_claude(rest, text_mode=True)
+            answer = ask_local_model(rest, text_mode=True)
         else:
             answer = ui.last_answer()
         if not answer:
@@ -1335,7 +1335,7 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
     return answer
 
 
-def ask_claude(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
+def ask_local_model(prompt: str, text_mode: bool = False, on_sentence=None) -> str:
     """Совместимый старый вызов: весь диалог обрабатывается локальными моделями Ollama."""
     return ask_ollama(prompt, text_mode=text_mode, on_sentence=on_sentence)
 
@@ -1386,7 +1386,7 @@ def run_compound(parts: list, voice: bool) -> str:
         part = re.sub(r"^(в нём|в нем|там|в браузере)( же)?\s+", "", part, flags=re.I)
         r = try_local_command(part)
         if r is None:          # часть — не команда: спросить Claude только про неё
-            r = ask_claude(part, text_mode=not voice)
+            r = ask_local_model(part, text_mode=not voice)
         if r:
             replies.append(r.strip())
         if i < len(parts) - 1 and re.match(r"(майк[, ]+)?(открой|запусти)\b", part.lower()):
@@ -1460,7 +1460,7 @@ def write_to_app_command(t: str, text: str):
     if state.get("voice", True):
         speak("Секунду, пишу.")
     try:
-        content = _strip_fences(claude_oneshot(prompt, "Ты пишешь содержимое файла по просьбе пользователя.",
+        content = _strip_fences(local_oneshot(prompt, "Ты пишешь содержимое файла по просьбе пользователя.",
                                                config.MODELS["default"], effort="low"))
     except Exception as e:
         return f"Не получилось написать: {e}"
@@ -1874,7 +1874,7 @@ def expert_command(t: str, text: str):
         question = text_after(text, r"эксперт\w*(?:\s+по)?\s+\S+") or m.group(2)
         state["force_expert"] = exp
         try:
-            return ask_claude(question, text_mode=not state.get("voice", True))
+            return ask_local_model(question, text_mode=not state.get("voice", True))
         finally:
             state.pop("force_expert", None)
     # вернуть знания до последних правок
@@ -2051,10 +2051,10 @@ def summarize_transcript(text: str, kind: str) -> str:
     kind_gen = "созвона" if kind == "созвон" else "лекции"
     if len(text) > 150_000:      # очень длинная запись — сначала конспект частей
         parts = [text[i:i + 100_000] for i in range(0, len(text), 100_000)]
-        text = "\n\n".join(claude_oneshot(LECTURE_PROMPT.format(kind=f"части {kind_gen}", text=p), config.TEXT_PROMPT,
+        text = "\n\n".join(local_oneshot(LECTURE_PROMPT.format(kind=f"части {kind_gen}", text=p), config.TEXT_PROMPT,
                                           model, effort="low", status=False, foreground=False, timeout=600)
                            for p in parts)
-    return claude_oneshot(LECTURE_PROMPT.format(kind=kind_gen, text=text), config.TEXT_PROMPT, model, effort="medium",
+    return local_oneshot(LECTURE_PROMPT.format(kind=kind_gen, text=text), config.TEXT_PROMPT, model, effort="medium",
                           status=False, foreground=False, timeout=900).strip()
 
 
@@ -2180,7 +2180,7 @@ def selection_command(t: str, text: str):
         instruction = None
     if instruction:
         try:
-            result = claude_oneshot(f"{instruction}\nВерни только результат, без пояснений.\n\nТекст:\n<<<\n{sel[:8000]}\n>>>",
+            result = local_oneshot(f"{instruction}\nВерни только результат, без пояснений.\n\nТекст:\n<<<\n{sel[:8000]}\n>>>",
                                     config.TEXT_PROMPT + features.memory_prompt(), config.MODELS["default"]).strip()
         except Exception as e:
             print("выделенное:", e)
@@ -2198,7 +2198,7 @@ def selection_command(t: str, text: str):
                 else result if len(result) < 400 else "Готово, результат в окне и в буфере обмена" + note + ".")
     # любой другой вопрос о выделенном: «расскажи подробнее», «посчитай», «это правда?»
     question = re.sub(rf"\s*(?:о|об|про|в|по|из|на)?\s*{SEL_WORDS}\s*", " ", text, flags=re.I).strip(" ,.?") or "Объясни"
-    return ask_claude(f"{question}\n\nВыделенный текст:\n<<<\n{sel[:8000]}\n>>>", text_mode=not state.get("voice", True))
+    return ask_local_model(f"{question}\n\nВыделенный текст:\n<<<\n{sel[:8000]}\n>>>", text_mode=not state.get("voice", True))
 
 
 # ---------- режим фокуса ----------
@@ -2298,11 +2298,11 @@ def process_text(text: str, voice: bool = True):
             if voice and config.STREAM_SPEECH:
                 speech = SpeechStream()
                 speech.feed("Секунду.")
-                reply = ask_claude(text, text_mode=False, on_sentence=speech.feed)
+                reply = ask_local_model(text, text_mode=False, on_sentence=speech.feed)
             else:
                 if voice:
                     speak("Секунду.")
-                reply = ask_claude(text, text_mode=not voice)
+                reply = ask_local_model(text, text_mode=not voice)
             model, reason = state.get("last_model", ""), state.get("last_reason", "")
     except Cancelled:
         pass
@@ -2966,7 +2966,7 @@ kb = knowledge.Service(features.MEMORY_FILE, features.NOTES_FILE, HISTORY_FILE,
 # ---------- конспекты с планшета ----------
 def _handnotes_ocr(img_path: str, cwd: str) -> str:
     """Страница рукописного конспекта → текст (картинка прямо в запросе, без инструментов: ~3 тыс. токенов)."""
-    return claude_vision(handnotes.PROMPT, handnotes.SYSTEM,
+    return local_vision(handnotes.PROMPT, handnotes.SYSTEM,
                          config.MODELS.get(config.HANDNOTES_MODEL, config.HANDNOTES_MODEL), img_path, effort="low",
                          foreground=False)
 
@@ -3011,7 +3011,7 @@ def handnotes_command(t: str, text: str):
         if not body:
             return "Не нашёл такой конспект. Скажите «какие у меня конспекты»."
         try:
-            summary = claude_oneshot(
+            summary = local_oneshot(
                 "Сделай выжимку конспекта: главные понятия, определения, формулы и выводы — по пунктам, "
                 "до 1500 знаков. Ничего не выдумывай.\n\n" + body[:14000],
                 config.TEXT_PROMPT, config.MODELS["default"], effort="low", foreground=False)
@@ -3099,7 +3099,7 @@ def photo_answer(path: str, caption: str, key: str) -> tuple:
     prompt = PHOTO_PROMPT.format(cap=f" с подписью: «{caption}»" if caption else " без подписи",
                                  today=f"{now:%d.%m.%Y, %A}", now=f"{now:%H:%M}")
     try:
-        raw = claude_vision(prompt, config.TEXT_PROMPT, config.VISION_MODEL, path, effort="low", timeout=120,
+        raw = local_vision(prompt, config.TEXT_PROMPT, config.VISION_MODEL, path, effort="low", timeout=120,
                             foreground=False)
         m = re.search(r"\{.*\}", raw or "", re.S)
         res = json.loads(m.group(0)) if m else {"answer": raw.strip()}
@@ -3469,7 +3469,7 @@ def weekly_review(auto: bool = False) -> str:
               "совета на следующую неделю. По-русски, без воды, до 1500 знаков. Не выдумывай того, чего нет в "
               "материале.\n\n" + material)
     try:
-        review = claude_oneshot(prompt, config.TASK_PROMPT + features.memory_prompt(),
+        review = local_oneshot(prompt, config.TASK_PROMPT + features.memory_prompt(),
                                 config.MODELS.get(config.REVIEW_MODEL, config.REVIEW_MODEL), effort="low",
                                 status=not auto, timeout=config.OLLAMA_TIMEOUT * 2)
     except Exception as e:
@@ -3495,7 +3495,7 @@ def memory_cleanup() -> str:
                 "ничего не выдумывай и не теряй важное. Верни ТОЛЬКО JSON: "
                 '{"keep": ["факт", …], "changes": ["что и почему изменил", …]}')
     try:
-        raw = claude_oneshot(prompt, "Ты аккуратно редактируешь список фактов. Только JSON.",
+        raw = local_oneshot(prompt, "Ты аккуратно редактируешь список фактов. Только JSON.",
                              config.MODELS["fast"], effort="low")
         data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
         keep = [str(x).strip() for x in data.get("keep", []) if str(x).strip()]
@@ -3543,7 +3543,7 @@ def _agent_think(prompt: str, system: str, image_path: str) -> str:
             options={"temperature": 0.1, "num_ctx": config.OLLAMA_CONTEXT, "num_predict": 500},
             timeout=config.OLLAMA_TIMEOUT, model=config.OLLAMA_VISION_MODEL,
         )
-    return claude_vision(prompt, system, config.MODELS.get(config.AGENT_MODEL, config.AGENT_MODEL), image_path,
+    return local_vision(prompt, system, config.MODELS.get(config.AGENT_MODEL, config.AGENT_MODEL), image_path,
                          effort="low", timeout=120)
 
 
