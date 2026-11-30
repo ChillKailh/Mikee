@@ -73,7 +73,7 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
     """Вызвать /api/chat; потоковый текст передаётся в on_text, tool calls возвращаются целиком."""
     model = model or config.OLLAMA_MODEL
     data = {"model": model, "messages": messages, "stream": on_text is not None, "keep_alive": getattr(config, "OLLAMA_KEEP_ALIVE", "5m"),
-            "think": bool(think), "options": options or {}}
+            "think": bool(think), "keep_alive": config.OLLAMA_KEEP_ALIVE, "options": options or {}}
     if tools:
         data["tools"] = tools
     req = urllib.request.Request(

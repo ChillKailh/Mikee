@@ -576,7 +576,7 @@ class TestUsage(unittest.TestCase):
             {"short": "default: qwen4b", "status": "не установлена", "installed": False},
         ]
         updates = []
-        monitor = usage.Monitor(None, updates.append, lambda items: None)
+        monitor = usage.Monitor(None, lambda _message: None, updates.append)
         with mock.patch("usage.fetch", return_value=models):
             monitor.check()
         self.assertTrue(monitor.available)
