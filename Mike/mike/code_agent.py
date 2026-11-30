@@ -35,7 +35,7 @@ def load_projects() -> dict:
             "sessions": sessions if isinstance(sessions, dict) else {},
             "last": last if isinstance(last, str) else "",
         }
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return {"recent": [], "last": "", "sessions": {}}
 
 
