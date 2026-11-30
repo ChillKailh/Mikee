@@ -348,11 +348,43 @@ class TestMCPConfig(unittest.TestCase):
             with self.assertRaises(mcp_connectors.MCPError):
                 mcp_connectors._validate_public_host("mcp.example.com", 443)
 
-    def test_remote_mcp_dns_check_runs_before_http_client_creation(self):
+    def test_remote_mcp_uses_pinned_transport_but_local_http_does_not(self):
         import inspect
         source = inspect.getsource(mcp_connectors._Hub._connect)
+        self.assertIn("_validate_public_host, parts.hostname, port)", source)
+        self.assertIn("_create_pinned_http_transport(httpx, parts.hostname, port, addresses)", source)
+        self.assertIn("transport=transport", source)
         self.assertIn("if parts.scheme == \"https\":", source)
-        self.assertIn("_validate_public_host, parts.hostname, parts.port or 443)", source)
+
+    def test_pinned_backend_connects_to_validated_ip_and_rejects_other_origins(self):
+        import asyncio
+
+        class Backend:
+            def __init__(self):
+                self.targets = []
+            async def connect_tcp(self, **kwargs):
+                self.targets.append(kwargs)
+                return "connected"
+            async def connect_unix_socket(self, **kwargs):
+                return "unix"
+            async def sleep(self, seconds):
+                return None
+
+        backend = Backend()
+        pinned = mcp_connectors._PinnedNetworkBackend(backend, "mcp.example.com", 443, ["8.8.8.8"])
+        self.assertEqual(asyncio.run(pinned.connect_tcp("MCP.EXAMPLE.COM.", 443)), "connected")
+        self.assertEqual(backend.targets[0]["host"], "8.8.8.8")
+        with self.assertRaises(OSError):
+            asyncio.run(pinned.connect_tcp("127.0.0.1", 443))
+
+    def test_pin_httpx_transport_fails_closed_without_supported_backend(self):
+        class Pool:
+            pass
+        class Transport:
+            def __init__(self):
+                self._pool = Pool()
+        with self.assertRaises(mcp_connectors.MCPError):
+            mcp_connectors._pin_httpx_transport(Transport(), "mcp.example.com", 443, ["8.8.8.8"])
 
     def test_http_localhost_is_allowed_for_local_mcp(self):
         cfg = mcp_connectors.validate_config({"servers": [{"name": "demo", "transport": "http",
