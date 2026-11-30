@@ -125,7 +125,7 @@ class Scheduler:
         try:
             with open(REMINDERS_FILE, encoding="utf-8") as f:
                 return json.load(f)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeError, json.JSONDecodeError):
             return []
 
     def _save(self):
