@@ -295,12 +295,22 @@ def sandbox_test(code: str) -> dict:
         if (not isinstance(result, dict) or not isinstance(result.get("ok"), bool)
                 or not isinstance(result.get("tests"), list)
                 or any(not isinstance(item, dict) or not isinstance(item.get("ok"), bool)
+                       or not isinstance(item.get("phrase"), str)
+                       or not isinstance(item.get("reply"), str)
                        for item in result["tests"])):
             return {"ok": False, "tests": [], "error": "worker вернул результат неверной структуры"}
+        triggers = result.get("triggers", [])
+        if (not isinstance(triggers, list)
+                or any(not isinstance(item, str) or not item.strip() for item in triggers)):
+            return {"ok": False, "tests": [], "error": "worker вернул некорректные триггеры"}
+        result["triggers"] = triggers[:50]
+        result["tests"] = [
+            {"phrase": item["phrase"][:100], "reply": item["reply"][:200], "ok": item["ok"]}
+            for item in result["tests"][:8]
+        ]
         if not isinstance(result.get("error", ""), str):
             result["error"] = "worker сообщил некорректную ошибку"
-        if not isinstance(result.get("triggers", []), list):
-            result["triggers"] = []
+        result["ok"] = bool(result["ok"] and result["tests"] and all(item["ok"] for item in result["tests"]))
         return result
     except subprocess.TimeoutExpired:
         return {"ok": False, "tests": [], "error": f"плагин не уложился в {TEST_TIMEOUT} с (завис?)"}
