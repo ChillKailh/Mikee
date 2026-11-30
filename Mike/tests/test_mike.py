@@ -1662,6 +1662,23 @@ class TestMacros(unittest.TestCase):
         self.assertEqual(macros.match_windows("все", wins), [])
 
 
+class TestProjectSkills(unittest.TestCase):
+    def test_project_skill_saved_atomically_with_valid_metadata(self):
+        project = tempfile.mkdtemp()
+        path = agent_extensions.save_project_skill(project, "study", "Учёба", "Помогает учиться", "Сначала объясни тему.", ["учёба"])
+        self.assertTrue(path.startswith(project))
+        with open(path, encoding="utf-8") as f:
+            saved = f.read()
+        self.assertIn("name: Учёба", saved)
+        self.assertIn("Сначала объясни тему.", saved)
+        folder = os.path.dirname(path)
+        self.assertFalse(any(name.startswith(".SKILL-") for name in os.listdir(folder)))
+
+    def test_project_skill_rejects_invalid_slug(self):
+        with self.assertRaises(ValueError):
+            agent_extensions.render_project_skill("../escape", "x", "y", "z")
+
+
 class TestSkillCommands(unittest.TestCase):
     """Шаг «команда» и защита от навыка, который зовёт сам себя."""
 
