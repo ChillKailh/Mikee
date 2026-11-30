@@ -135,7 +135,7 @@ def project_context(project):
         content = _read_brain_file(project, name).strip()
         if name in ("RULES.md", "MEMORY.md") and content:
             # При чтении также очищать старые записи: они могли быть сохранены до фильтра.
-            content = "\\n".join(
+            content = "\n".join(
                 line for line in content.splitlines()
                 if not SENSITIVE_TEXT.search(line)
             ).strip()
