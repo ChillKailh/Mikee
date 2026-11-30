@@ -85,13 +85,14 @@ def run_exclusive(lock, target):
 
 
 def launch_replacement(start, release, reacquire, restore):
-    """Передать singleton новой копии; при ошибке запуска восстановить текущую."""
+    """Передать singleton новой копии; восстановить службы только после возврата mutex."""
     release()
     try:
         return start()
     except Exception:
-        try:
-            reacquire()
-        finally:
-            restore()
+        # Без подтверждённого возврата mutex старый экземпляр не должен запускать
+        # фоновые службы: иначе он может работать параллельно с другим Mike.
+        if reacquire() is False:
+            raise RuntimeError("Не удалось повторно захватить mutex Mike")
+        restore()
         raise
