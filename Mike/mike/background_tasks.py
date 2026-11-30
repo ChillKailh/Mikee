@@ -59,3 +59,16 @@ class TaskRegistry:
         with self._lock:
             alive = [worker for worker in self._threads if worker.is_alive()]
         return not alive
+
+
+def launch_replacement(start, release, reacquire, restore):
+    """Передать singleton новой копии; при ошибке запуска восстановить текущую."""
+    release()
+    try:
+        return start()
+    except Exception:
+        try:
+            reacquire()
+        finally:
+            restore()
+        raise
