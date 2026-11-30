@@ -326,6 +326,14 @@ class KB:
         query = (query or "").strip()
         if not query:
             return []
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            return []
+        k = min(k, 100)
+        try:
+            min_score = float(min_score)
+        except (TypeError, ValueError):
+            min_score = 0.0
+        min_score = max(0.0, min(1.0, min_score))
         qv = self.embed([query], query=True)[0]
         with self.lock:
             n_items = self.db.execute("SELECT count(*) FROM items").fetchone()[0]
