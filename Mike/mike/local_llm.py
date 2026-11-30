@@ -1,6 +1,7 @@
 """Тонкий клиент к локальному API Ollama. Запросы уходят только на localhost."""
 import base64
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -18,12 +19,18 @@ class LocalCancelled(Exception):
 
 
 _MODEL_GATE = threading.Lock()
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
 
 
 def vision_messages(prompt, system, image_path):
-    """Build a local Ollama vision request from a screenshot or image file."""
+    """Build a local Ollama vision request from a bounded-size image."""
+    if os.path.getsize(image_path) > MAX_IMAGE_BYTES:
+        raise LocalModelError(f"Изображение слишком большое (лимит {MAX_IMAGE_BYTES // (1024 * 1024)} МБ).")
     with open(image_path, "rb") as image_file:
-        image = base64.b64encode(image_file.read()).decode("ascii")
+        raw = image_file.read(MAX_IMAGE_BYTES + 1)
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise LocalModelError("Изображение слишком большое.")
+    image = base64.b64encode(raw).decode("ascii")
     return [
         {"role": "system", "content": str(system or "")},
         {"role": "user", "content": str(prompt or ""), "images": [image]},
