@@ -314,10 +314,12 @@ def _run(spec: dict, speak, show, command, ask, task) -> str:
                 if r:
                     said.append(r)
             elif t == "powershell":
-                subprocess.run(
+                result = subprocess.run(
                     ["powershell", "-NoProfile", "-NonInteractive", "-Command", str(st.get("script", ""))],
-                    timeout=60, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True,
+                    timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True,
                 )
+                if result.returncode != 0:
+                    return f"PowerShell-шаг навыка «{spec['name']}» завершился с кодом {result.returncode}."
             elif t in ("ask", "task"):
                 fn = (task or ask) if t == "task" else ask
                 if fn is None:
