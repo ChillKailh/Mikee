@@ -1258,6 +1258,16 @@ class TestTelegramWorkerQueues(unittest.TestCase):
                                         lambda _data: "", log=self.logs.append)
         self.bot.owner = 12345
 
+    def test_telegram_file_download_errors_redact_bot_token(self):
+        token = self.bot.token
+        url = telegram_bot.FILE_API.format(token=token, path="documents/private.ogg")
+        failure = telegram_bot.requests.ConnectionError(f"connection failed for {url}")
+        with mock.patch.object(telegram_bot.requests, "get", side_effect=failure):
+            with self.assertRaisesRegex(RuntimeError, "downloadFile") as raised:
+                self.bot._download_file("documents/private.ogg")
+        self.assertNotIn(token, str(raised.exception))
+        self.assertIn("[REDACTED]", str(raised.exception))
+
     def test_start_uses_fixed_worker_pool_and_is_idempotent(self):
         created = []
 
