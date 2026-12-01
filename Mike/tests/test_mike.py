@@ -2549,7 +2549,9 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_project_path_blocks_common_credential_files_and_secret_directories(self):
         for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config",
-                     "backup/private.p8", "backup/identity.kdbx"):
+                     "backup/private.p8", "backup/identity.kdbx", ".envrc", ".env.local",
+                     "credentials.toml", "id_ed25519", "service_account.json",
+                     "application_default_credentials.json", "terraform.tfstate"):
             with self.subTest(path=path), self.assertRaises(local_code.ProjectPathError):
                 local_code.safe_project_path(self.project, path, allow_missing=True)
 
