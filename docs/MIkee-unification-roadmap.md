@@ -128,3 +128,14 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Compared the legacy `master` README feature sections with the current `Mike/README.md` and module inventory. Voice/hotkeys, quick chat, scenarios/automation, diary/weekly review, Telegram, knowledge, project code agent, screen agent/Vision, settings, tray/autostart, notifications, PC control, and handnotes are represented in current Mikee documentation/modules. The implementation/provider architecture has changed (legacy Claude Code subscription path → local Ollama plus current agents/tools), so provider-specific old assumptions were not copied.
 - The only distinct legacy *planned* capability found in its `ПЛАНЫ.md` is the full stylus notebook PWA with offline storage and cloud synchronization. Mikee currently has handnotes import/recognition integration, not the tablet PWA itself. This remains deferred pending explicit product/privacy/cloud/hosting/device decisions.
 - This comparison is based on repository docs and source inventory, not live feature-by-feature runtime testing. Phase 6 is therefore marked as documentation/source comparison complete with live validation deferred.
+
+
+## Final checkpoint for this work session — 2026-12-01
+
+- **Latest code commit validated:** `672c1f610ce780e7af5c138d4f61dfa9457ded02`.
+- **CI run 46662937861: SUCCESS.** Windows suite: 422 tests, 0 failures; Linux syntax and Ruff F-checks passed. Link: https://github.com/ChillKailh/Mikee/actions/runs/46662937861
+- A prior intermediate commit failed static checks because the new atomic folder-setting code omitted `tempfile`; this import was added in the latest validated commit. The intermediate failure is resolved, not hidden.
+- Phase 5 has received targeted data-integrity hardening: SHA-256 file fingerprints catch same-size edits with preserved timestamps; knowledge folder roots reject symlink/junction components; folder settings are written via temp file + fsync + atomic replace; regressions cover fingerprint updates, symlink rejection, and preservation of old settings on replace failure. **Phase 5 remains in progress** because the overall storage/migration/integration consolidation is larger than these focused fixes.
+- Phase 6 source/document comparison is complete for this pass; full tablet notebook PWA remains deferred as described above.
+- Phase 7 CI regression/static review passed for the latest code. Remaining Phase 1–4 items are not claimed complete: the full unified tool registry is architectural work, and live desktop UI, audio/microphone, Jarvis playback, Ollama, installer, and real-machine shutdown validation require the user's Windows device.
+- Branch head after documentation: `7b186ff46ec409efb7a6535105628a00b9e96926`. `main` remains unchanged; no merge performed.
