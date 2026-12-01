@@ -145,3 +145,11 @@ The origin allowlist is now a named constant and is checked both when constructi
 ## Conditional Code Agent skill-read inventory (2026-12-01)
 
 Regression test now verifies load_skill metadata only when a skill catalog exists; no tool is fabricated for an empty inventory. The initial overly broad test was corrected after CI failure. Final CI run 46693296802 passed 511 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
+
+
+## Consolidated permission audit checkpoint (2026-12-01)
+
+- Latest CI run 46693296802 passed 511 Windows tests, zero failures, and Linux syntax/Ruff; diagnostics inspected. Latest validated code commit: 2d6a7a1191d869ad9c0eeaeca2ecc6bcf0e4de86.
+- Current branch compare: 274 ahead/0 behind; 42 changed files; main remains db0bac91034f3506c130e5150096a49a171a7ebe. Work is not merged.
+- Additional test coverage this session includes registry thread races, descriptor metadata controls, explicit origin-gating, conditional skill reads, personal-data name blocks, sensitive credential-label redaction, bilingual Screen Agent secret/risk terms, and expanded project credential-file paths.
+- Remaining architecture work and real-machine validation are still required; this prototype/audit does not assert universal registry enforcement or subprocess sandboxing.

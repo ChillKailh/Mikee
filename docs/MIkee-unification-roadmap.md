@@ -439,3 +439,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - Added registry regression for the Code Agent's load_skill read descriptor when skills are actually available. The first test incorrectly expected the conditional skill tool in an inventory with no project/skills; CI caught this. Test now mocks a nonempty skill catalog and verifies the descriptor, preserving conditional availability.
 - Final run 46693296802 SUCCESS: Windows **511 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46693296802
+
+
+## Consolidated checkpoint — extended work session (2026-12-01)
+
+- Latest code-validation commit: 2d6a7a1191d869ad9c0eeaeca2ecc6bcf0e4de86; latest CI run **46693296802 SUCCESS** with **511 Windows tests, 0 failures**, Linux syntax and Ruff passed; diagnostic artifact inspected. Subsequent commit b7205e27e766dffc1f495528b92ba4f4d2a43b95 updates documentation only.
+- Work branch compare to main: **274 commits ahead, 0 behind, 42 files changed**. Main SHA remains db0bac91034f3506c130e5150096a49a171a7ebe; no merge.
+- Added/expanded this session: registry concurrency tests, descriptor control-character validation, explicit origin allowlist at descriptor and decision layers, conditional load_skill read inventory test, common secret-field sanitizer coverage, Screen Agent sensitive-input and risky-action confirmation coverage in English/Russian, MCP personal-data auto-read negative cases, sensitive project-file path regression list.
+- Several intermediate CI failures were surfaced and corrected: malformed concurrency-test syntax, incorrect control-character test literals, Screen Agent test-source line escape, and an overly broad load_skill inventory assumption. They are documented at their checkpoints; none were suppressed or bypassed.
+- Still incomplete: full tool runtime unification, built-in/Plugins/Skills/Desktop registry dispatch, full Phase 1–5 architecture/data consolidation, and real Windows hardware validation (UI/audio/voice/Ollama/installer/shutdown). No claim that these are completed.
