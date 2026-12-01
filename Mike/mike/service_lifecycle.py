@@ -22,3 +22,21 @@ def join_threads_until_timeout(threads, timeout=5.0, current_thread=None,
             continue
         worker.join(timeout=max(0.0, deadline - monotonic()))
     return [worker for worker in workers if worker is not current and worker.is_alive()]
+
+def run_stop_sequence(steps, restore):
+    """Run named stop callbacks in order and restore after the first failure.
+
+    Each item is (name, callback). A false callback stops the sequence, invokes
+    restore once, and returns (False, name). Exceptions also invoke restore
+    once and are then re-raised so callers retain the original error contract.
+    """
+    for name, stop in steps:
+        try:
+            stopped = stop()
+        except Exception:
+            restore()
+            raise
+        if not stopped:
+            restore()
+            return False, name
+    return True, None
