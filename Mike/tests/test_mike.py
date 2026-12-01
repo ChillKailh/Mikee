@@ -6166,6 +6166,23 @@ class TestPlugins(unittest.TestCase):
         finally:
             plugins._plugins = original
 
+    def test_oversized_powershell_plugin_is_rejected_during_reload(self):
+        path = os.path.join(self.dir, "too_large.ps1")
+        with open(path, "wb") as target:
+            target.write(b"x" * (plugins.MAX_PLUGIN_BYTES + 1))
+        loaded, errors = plugins.reload()
+        self.assertNotIn("too_large", loaded)
+        self.assertIn("too_large", errors)
+
+    def test_powershell_plugin_size_is_rechecked_before_execution(self):
+        path = os.path.join(self.dir, "почисти_temp.ps1")
+        with open(path, "wb") as target:
+            target.write(b"x" * (plugins.MAX_PLUGIN_BYTES + 1))
+        with mock.patch.object(plugins.subprocess, "run") as run:
+            result = plugins.run("почисти_temp", "почисти temp")
+        self.assertIn("не сработал", result)
+        run.assert_not_called()
+
     def test_plugin_reload_handles_unreadable_directory(self):
         import plugins
         old_dir, old_plugins, old_errors = plugins.PLUGINS_DIR, plugins._plugins, plugins._errors
