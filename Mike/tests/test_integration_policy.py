@@ -1,7 +1,11 @@
 """Unit tests for conservative integration auto-approval policy."""
+import json
 import os
 import sys
+import tempfile
+import threading
 import unittest
+from unittest import mock
 
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
 sys.path.insert(0, MIKE_DIR)
@@ -65,6 +69,76 @@ class TestIntegrationAutoApproval(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(integration_policy.integration_auto_allowed(name))
 
+
+class TestIntegrationAllowlistPersistence(unittest.TestCase):
+    def test_missing_and_malformed_files_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+            with open(path, "w", encoding="utf-8") as file:
+                file.write("{broken")
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+
+    def test_wrong_json_shape_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump({"tool": "mcp__service__read"}, file)
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+
+    def test_load_filters_invalid_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(["read", "", 4, None, "x" * 201, "mcp__service__read"], file)
+            self.assertEqual(integration_policy.load_integration_allowlist(path),
+                             {"read", "mcp__service__read"})
+
+    def test_write_deduplicates_sorts_and_roundtrips(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            self.assertTrue(integration_policy.write_integration_allowlist(
+                path, ["b", "a", "a", "", 3, "mcp__service__read"]))
+            with open(path, encoding="utf-8") as file:
+                self.assertEqual(json.load(file), ["a", "b", "mcp__service__read"])
+            self.assertEqual(integration_policy.load_integration_allowlist(path),
+                             {"a", "b", "mcp__service__read"})
+
+    def test_failed_atomic_replace_preserves_previous_file_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write('["original"]')
+            with mock.patch.object(integration_policy.os, "replace", side_effect=OSError("simulated")):
+                self.assertFalse(integration_policy.write_integration_allowlist(path, ["new"]))
+            with open(path, encoding="utf-8") as file:
+                self.assertEqual(json.load(file), ["original"])
+            self.assertEqual(os.listdir(temp), ["allow.json"])
+
+    def test_concurrent_additions_are_not_lost(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            errors = []
+
+            def add(name):
+                if not integration_policy.add_integration_allowlist(path, name):
+                    errors.append(name)
+
+            threads = [threading.Thread(target=add, args=(f"tool_{index}",))
+                       for index in range(12)]
+            for worker in threads:
+                worker.start()
+            for worker in threads:
+                worker.join(timeout=3)
+            self.assertFalse(any(worker.is_alive() for worker in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(integration_policy.load_integration_allowlist(path),
+                             {f"tool_{index}" for index in range(12)})
+
+    def test_invalid_write_input_fails_without_exception(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            self.assertFalse(integration_policy.write_integration_allowlist(path, None))
 
 if __name__ == "__main__":
     unittest.main()
