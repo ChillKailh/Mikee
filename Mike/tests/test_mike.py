@@ -2394,13 +2394,66 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
 
     def setUp(self):
         self.voice._voice_shutdown.clear()
+        self.voice._listen_cancel.clear()
         self.voice._speaking.clear()
         self.voice._spoken.clear()
         self.voice._speak_gen = 0
 
     def tearDown(self):
+        self.voice._voice_shutdown.clear()
+        self.voice._listen_cancel.clear()
         self.voice._speaking.clear()
         self.voice._spoken.clear()
+
+    def test_request_shutdown_signals_listen_and_voice_without_closing_mic(self):
+        with mock.patch.object(self.voice.mic, "stop") as stop_mic:
+            self.voice.request_voice_shutdown()
+        self.assertTrue(self.voice._voice_shutdown.is_set())
+        self.assertTrue(self.voice._listen_cancel.is_set())
+        stop_mic.assert_not_called()
+
+    def test_resume_clears_shutdown_signals_and_restarts_mic_only_when_wake_is_on(self):
+        self.voice.request_voice_shutdown()
+        with mock.patch.dict(self.voice.state, {"wake": True}), \
+                mock.patch.object(self.voice.mic, "start") as start_mic:
+            self.voice.resume_voice_services()
+        self.assertFalse(self.voice._voice_shutdown.is_set())
+        self.assertFalse(self.voice._listen_cancel.is_set())
+        start_mic.assert_called_once_with()
+
+        self.voice.request_voice_shutdown()
+        with mock.patch.dict(self.voice.state, {"wake": False}), \
+                mock.patch.object(self.voice.mic, "start") as start_mic:
+            self.voice.resume_voice_services()
+        self.assertFalse(self.voice._voice_shutdown.is_set())
+        self.assertFalse(self.voice._listen_cancel.is_set())
+        start_mic.assert_not_called()
+
+    def test_stop_keeps_mic_open_when_speech_workers_do_not_finish(self):
+        with mock.patch.object(self.voice, "stop_speech_workers", return_value=False) as stop_workers, \
+                mock.patch.object(self.voice.mic, "stop") as stop_mic:
+            self.assertFalse(self.voice.stop_voice_services(timeout=0.25))
+        stop_workers.assert_called_once_with(timeout=0.25)
+        stop_mic.assert_not_called()
+        self.assertTrue(self.voice._voice_shutdown.is_set())
+        self.assertTrue(self.voice._listen_cancel.is_set())
+
+    def test_stop_closes_mic_only_after_speech_workers_finish(self):
+        with mock.patch.object(self.voice, "stop_speech_workers", return_value=True) as stop_workers, \
+                mock.patch.object(self.voice.mic, "stop") as stop_mic:
+            self.assertTrue(self.voice.stop_voice_services(timeout=0.75))
+        stop_workers.assert_called_once_with(timeout=0.75)
+        stop_mic.assert_called_once_with()
+        self.assertTrue(self.voice._voice_shutdown.is_set())
+        self.assertTrue(self.voice._listen_cancel.is_set())
+
+    def test_stop_reports_microphone_close_failure(self):
+        with mock.patch.object(self.voice, "stop_speech_workers", return_value=True), \
+                mock.patch.object(self.voice.mic, "stop", side_effect=OSError("device busy")), \
+                mock.patch("builtins.print") as print_message:
+            self.assertFalse(self.voice.stop_voice_services(timeout=0.5))
+        self.assertTrue(self.voice._voice_shutdown.is_set())
+        self.assertTrue(any("device busy" in str(call) for call in print_message.call_args_list))
 
     def test_speak_worker_start_exception_clears_state(self):
         with mock.patch.object(self.voice, "stop_speaking"), \
