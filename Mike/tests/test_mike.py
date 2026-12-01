@@ -2918,6 +2918,20 @@ class TestSkills(unittest.TestCase):
         skills.delete("Кино")
         self.assertEqual([s["name"] for s in skills.load_all()], ["Тишина"])   # удалённый
 
+    def test_cache_detects_same_size_edit_with_preserved_mtime(self):
+        spec = {"name": "Кэш", "triggers": ["cache"], "reply": "old",
+                "steps": [{"type": "wait", "seconds": 0}]}
+        skills.save(spec)
+        self.assertEqual(skills.load_all()[0]["reply"], "old")
+        path = skills._path("Кэш")
+        before = os.stat(path)
+        updated = dict(spec, reply="new")
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(updated, file, ensure_ascii=False, indent=2)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(os.stat(path).st_size, before.st_size)
+        self.assertEqual(skills.load_all()[0]["reply"], "new")
+
     def test_save_match_run_delete(self):
         spec = {"name": "Рабочий режим", "triggers": ["рабочий режим", "включи рабочий режим"],
                 "reply": "Готово", "steps": [{"type": "wait", "seconds": 0}]}
