@@ -2978,7 +2978,10 @@ session_allow = set()           # «разрешить всегда» до ко�
 
 def approval_key(tool: str, inp: dict) -> str:
     if tool in ("Bash", "PowerShell"):
-        return tool + ":" + " ".join(str(inp.get("command", "")).split()[:2])
+        # Session "always" is tied to the exact approved command, not merely
+        # its first executable and argument; otherwise later commands sharing
+        # a prefix could inherit approval.
+        return tool + ":" + str(inp.get("command", ""))
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return "edit"
     return tool
