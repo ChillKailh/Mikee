@@ -70,6 +70,15 @@ These are different ownership domains, not duplicate registries to merge automat
 - Tests cover shared timeout budgeting, never joining the current worker, reusable/generation startup, partial startup rollback, ordered shutdown, timeout rollback and exception rollback.
 - Voice shutdown/resume contracts are covered by mocked tests for both shutdown events, wake-dependent microphone restart, waiting for speech workers before mic close, and mic close errors. Tests do not start a live audio device.
 
+## Ollama transport and model profile audit (2026-12-01)
+
+- Static scan of all 53 `Mike/mike/*.py` modules found the only direct local Ollama HTTP calls in `local_llm.py`: `POST /api/chat` and bounded `GET /api/tags`. No `/api/generate` use or other direct Ollama URL/open calls were found.
+- `usage.py` now calls `local_llm.list_models()`; it no longer constructs an Ollama URL or performs its own HTTP/JSON parsing. The client owns timeout validation, bounded response reads, JSON validation and network error conversion.
+- `brain.py`, MCP/code/research paths continue to route generation through `local_llm.chat()`; the model gate remains the single serialization point for generation. The small `/api/tags` metadata request intentionally does not hold that generation lock.
+- `config.OLLAMA_MODELS` is the authoritative fast/default/deep registry. `config.MODELS` is now an alias to the same dictionary object, preserving old call sites without a copy that could drift. A unit test asserts object identity and usage-profile mapping.
+- `features.py` has an independent network request for Open-Meteo weather/geocoding; it is not an Ollama transport.
+- Context compatibility values (`OLLAMA_CONTEXT`, `CODE_OLLAMA_CONTEXT`, and fixed Vision options) remain unchanged for now; audit their consumers separately before consolidating them.
+
 ## Do not do
 
 - Do not replace the UI with a new framework as part of this refactor.
