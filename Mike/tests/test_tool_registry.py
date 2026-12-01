@@ -72,6 +72,14 @@ class TestToolDescriptor(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool_registry.ToolDescriptor("mcp.valid", "mcp", "unknown")
 
+    def test_non_string_origin_effect_and_registry_names_fail_closed(self):
+        for origin, effect in (([], "read"), ("mcp", [])):
+            with self.subTest(origin=origin, effect=effect), self.assertRaises(ValueError):
+                tool_registry.ToolDescriptor("mcp.valid", origin, effect)
+        registry = tool_registry.ToolRegistry()
+        self.assertIsNone(registry.get(None))
+        self.assertFalse(registry.unregister(None))
+
     def test_title_and_description_limits(self):
         with self.assertRaises(ValueError):
             tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", title="x" * 161)
