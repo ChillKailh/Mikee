@@ -3,6 +3,8 @@ import os
 import re
 import tempfile
 
+from sensitive_text import redact_sensitive_lines
+
 MAX_SKILL_BYTES = 32_000
 MAX_SKILLS = 100
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -69,8 +71,7 @@ def _frontmatter(text):
 def _redact_skill_text(text):
     """Фильтровать секреты из skill metadata и тела до передачи в модель."""
     try:
-        import local_code
-        return local_code._redact_sensitive_lines(str(text or ""))
+        return redact_sensitive_lines(str(text or ""))
     except Exception:
         return "[строка скрыта: проверка секретов недоступна]"
 

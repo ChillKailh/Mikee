@@ -183,6 +183,46 @@ class TestUIBridgeContract(unittest.TestCase):
         open_browser.assert_called_once_with("https://example.test/path")
 
 
+class TestCodeModuleImportContract(unittest.TestCase):
+    def test_local_code_and_agent_extensions_import_in_either_order(self):
+        import subprocess
+
+        for order in (("local_code", "agent_extensions"),
+                      ("agent_extensions", "local_code")):
+            with self.subTest(order=order):
+                source = (
+                    "import sys\\n"
+                    f"sys.path.insert(0, {MIKE_DIR!r})\\n"
+                    f"import {order[0]}\\n"
+                    f"import {order[1]}\\n"
+                    "import sensitive_text\\n"
+                    "assert local_code._redact_sensitive_lines is sensitive_text.redact_sensitive_lines\\n"
+                    "assert local_code.SENSITIVE_TEXT is sensitive_text.SENSITIVE_TEXT\\n"
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", source],
+                    cwd=MIKE_DIR, capture_output=True, text=True, timeout=20,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_agent_skill_redaction_uses_the_shared_sanitizer(self):
+        with mock.patch.object(agent_extensions, "redact_sensitive_lines",
+                               return_value="[строка скрыта: возможный секрет]") as sanitizer:
+            self.assertEqual(
+                agent_extensions._redact_skill_text("API_TOKEN=example"),
+                "[строка скрыта: возможный секрет]",
+            )
+        sanitizer.assert_called_once_with("API_TOKEN=example")
+
+    def test_agent_skill_redaction_fails_closed_when_sanitizer_errors(self):
+        with mock.patch.object(agent_extensions, "redact_sensitive_lines",
+                               side_effect=RuntimeError("sanitizer unavailable")):
+            self.assertEqual(
+                agent_extensions._redact_skill_text("text"),
+                "[строка скрыта: проверка секретов недоступна]",
+            )
+
+
 class TestBackgroundTaskRegistry(unittest.TestCase):
     def test_wait_tracks_task_until_worker_exits(self):
         import threading

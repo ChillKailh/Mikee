@@ -41,7 +41,7 @@ The following helpers have been separated from `mike.py` and are intentionally s
 ### Import graph
 
 - A static scan of the root-level application modules found **no confirmed direct cycle among top-level imports**. This is a source-level scan, not proof against every dynamic import path.
-- There is still deferred, bidirectional runtime coupling between `local_code.py` and `agent_extensions.py`: `local_code` imports the extension layer at module load, while `agent_extensions` reaches back into `local_code` inside a function. It currently avoids an import-time cycle, but should be covered by an explicit contract before either side is rearranged.
+- The former deferred `local_code.py` ↔ `agent_extensions.py` link is now one-way: both use the independent `sensitive_text.py` sanitizer, and `local_code.py` keeps its old `_redact_sensitive_lines` and `SENSITIVE_TEXT` names as compatibility aliases. A subprocess contract verifies that both modules import cleanly in either order.
 - Other function-local imports connect `brain` with `core`/MCP, `settings` with secrets/MCP/audio, and MCP/tool execution with the model and web layers. Keep these lazy imports in place until their startup and error-handling contracts are tested.
 
 ### State and worker ownership
