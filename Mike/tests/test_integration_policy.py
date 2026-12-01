@@ -30,6 +30,16 @@ class TestIntegrationAutoApproval(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(integration_policy.integration_auto_allowed(name))
 
+    def test_personal_profile_and_contact_data_require_confirmation(self):
+        for name in (
+            "mcp__provider__search_user_profile",
+            "mcp__provider__list_contacts",
+            "mcp__provider__get_email_address",
+            "mcp__provider__find_personal_data",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(integration_policy.integration_auto_allowed(name))
+
     def test_financial_operations_and_data_are_not_auto_approved(self):
         for name in (
             "mcp__provider__list_invoices",
