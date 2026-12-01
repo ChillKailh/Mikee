@@ -47,7 +47,7 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn("ui.on_dictate = lambda: _start_background_task(", code)
         self.assertIn('ui_dictate, "ui-dictation"', code)
         self.assertIn('ui.on_quick = _quick_ask_tracked', code)
-        self.assertIn('_LONG_TASKS.start(run, name="quick-ask")', code)
+        self.assertIn('_LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")', code)
 
     def test_javascript_api_calls_have_python_implementations(self):
         import ui
@@ -147,6 +147,52 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertTrue(registry.start(lambda: None, name="after-resume"))
         self.assertTrue(registry.wait(timeout=1))
         self.assertEqual(registry.active_names, ())
+
+    def test_call_tracks_worker_until_result_is_ready(self):
+        registry = background_tasks.TaskRegistry()
+        entered, release = threading.Event(), threading.Event()
+        outcome = []
+
+        def work(value):
+            entered.set()
+            release.wait(2)
+            return value.upper()
+
+        caller = threading.Thread(
+            target=lambda: outcome.append(registry.call(work, args=("mike",), name="ui-call"))
+        )
+        caller.start()
+        self.assertTrue(entered.wait(1))
+        self.assertEqual(registry.active_names, ("ui-call",))
+        self.assertTrue(caller.is_alive())
+        self.assertFalse(registry.wait(timeout=0.01))
+        registry.resume()
+        release.set()
+        caller.join(1)
+        self.assertFalse(caller.is_alive())
+        self.assertEqual(outcome, [(True, "MIKE")])
+        self.assertTrue(registry.wait(timeout=1))
+
+    def test_call_rejects_work_after_shutdown_begins(self):
+        registry = background_tasks.TaskRegistry()
+        self.assertTrue(registry.wait(timeout=1))
+        called = []
+        self.assertEqual(
+            registry.call(lambda: called.append("run"), name="late-call"),
+            (False, None),
+        )
+        self.assertEqual(called, [])
+
+    def test_call_propagates_target_exception_to_waiting_caller(self):
+        registry = background_tasks.TaskRegistry()
+
+        def fail():
+            raise ValueError("ui action failed")
+
+        with self.assertRaisesRegex(ValueError, "ui action failed"):
+            registry.call(fail, name="failing-ui-call")
+        self.assertTrue(registry.wait(timeout=1))
+
 
     def test_worker_cannot_claim_its_own_shutdown_complete(self):
         import threading

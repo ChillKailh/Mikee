@@ -45,6 +45,31 @@ class TaskRegistry:
         with self._lock:
             self._accepting = True
 
+    def call(self, target, args=(), kwargs=None, *, name=None):
+        """Выполнить задачу в реестре и синхронно вернуть её результат.
+
+        Сама работа остаётся зарегистрированной до завершения, поэтому shutdown
+        не может пропустить её, пока вызывающий UI/API поток ожидает ответ.
+        """
+        kwargs = dict(kwargs or {})
+        completed = threading.Event()
+        outcome = {}
+
+        def invoke():
+            try:
+                outcome["result"] = target(*args, **kwargs)
+            except BaseException as exc:
+                outcome["error"] = exc
+            finally:
+                completed.set()
+
+        if not self.start(invoke, name=name):
+            return False, None
+        completed.wait()
+        if "error" in outcome:
+            raise outcome["error"]
+        return True, outcome.get("result")
+
     def wait(self, timeout=5.0):
         """Закрыть приём новых задач и дождаться всех worker."""
         deadline = time.monotonic() + max(0.0, float(timeout))

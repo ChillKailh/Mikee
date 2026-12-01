@@ -2352,27 +2352,14 @@ def quick_ask(text: str) -> str:
 
 def _quick_ask_tracked(text: str) -> str:
     """Вернуть ответ быстрого чата, учитывая запрос в общем lifecycle-реестре."""
-    completed = threading.Event()
-    result = {"text": ""}
-
-    def run():
-        try:
-            result["text"] = quick_ask(text)
-        except Exception as exc:
-            print(f"[быстрый чат] фоновая ошибка: {type(exc).__name__}: {exc}")
-            result["text"] = "Не получилось выполнить запрос."
-        finally:
-            completed.set()
-
     try:
-        started = _LONG_TASKS.start(run, name="quick-ask")
+        started, result = _LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")
     except Exception as exc:
-        print(f"[быстрый чат] не удалось запустить: {type(exc).__name__}: {exc}")
-        return "Не удалось запустить быстрый вопрос."
+        print(f"[быстрый чат] ошибка запроса: {type(exc).__name__}: {exc}")
+        return "Не получилось выполнить запрос."
     if not started:
         return "Mike завершает работу. Быстрый вопрос пока недоступен."
-    completed.wait()
-    return str(result.get("text") or "")
+    return str(result or "")
 
 
 def _after_keys_released(fn):
@@ -4196,7 +4183,12 @@ def ui_action(kind: str, arg):
         # не сохраняем сразу: сценарий открывается в редакторе — сначала посмотрите шаги
         return {"spec": spec, "error": err, "script": bool(spec and skills.has_script(spec))}
     if kind == "skill_ai" and arg:
-        spec, err = compose_skill(str(arg))
+        started, result = _LONG_TASKS.call(
+            compose_skill, args=(str(arg),), name="skill-ai"
+        )
+        if not started:
+            return {"spec": None, "error": "Mike завершает работу. Создание сценария пока недоступно."}
+        spec, err = result
         return {"spec": spec, "error": err}
     if kind == "cancel_reminder" and isinstance(arg, dict):
         return scheduler.cancel(float(arg.get("when", 0)), str(arg.get("text", "")))
