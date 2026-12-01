@@ -86,6 +86,15 @@ class TestToolDescriptor(unittest.TestCase):
         self.assertEqual({item.name for item in registry.snapshot()},
                          {"list_files", "read_file", "search_files"})
 
+    def test_auto_approval_origins_are_explicitly_limited(self):
+        for origin in ("builtin", "mcp", "code_agent"):
+            with self.subTest(origin=origin):
+                descriptor = tool_registry.ToolDescriptor(
+                    f"{origin}.safe_read", origin, "read", auto_approve=True)
+                registry = tool_registry.ToolRegistry()
+                registry.register(descriptor)
+                self.assertTrue(registry.evaluate(descriptor.name).auto_allowed)
+
     def test_auto_approval_rejects_non_read_and_sensitive_descriptors(self):
         with self.assertRaises(ValueError):
             tool_registry.ToolDescriptor("mcp.write", "mcp", "write", auto_approve=True)

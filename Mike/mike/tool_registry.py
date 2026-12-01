@@ -13,6 +13,7 @@ import threading
 _TOOL_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 _ORIGINS = frozenset({"builtin", "code_agent", "screen_agent", "mcp", "plugin", "skill", "desktop"})
 _EFFECTS = frozenset({"read", "write", "destructive", "system", "secret"})
+_AUTO_APPROVAL_ORIGINS = frozenset({"builtin", "mcp", "code_agent"})
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class ToolDescriptor:
             raise ValueError("tool description must be a string up to 2000 characters without control characters")
         if not isinstance(self.auto_approve, bool) or not isinstance(self.sensitive, bool):
             raise ValueError("permission flags must be booleans")
-        if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in {"builtin", "mcp", "code_agent"}):
+        if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in _AUTO_APPROVAL_ORIGINS):
             raise ValueError("auto-approval is only allowed for explicitly configured non-sensitive reads")
 
 
@@ -90,6 +91,7 @@ class ToolRegistry:
         descriptor = self.get(name)
         if descriptor is None:
             return ToolDecision(False, True, "unknown tool: fail closed")
-        if descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive:
+        if (descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive
+                and descriptor.origin in _AUTO_APPROVAL_ORIGINS):
             return ToolDecision(True, False, "explicitly configured non-sensitive read")
         return ToolDecision(False, True, "confirmation required")
