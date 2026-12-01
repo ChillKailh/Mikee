@@ -2773,7 +2773,23 @@ def _restore_background_services():
 
 
 def _stop_background_services(timeout=5.0):
-    """Сохранить активную запись, затем остановить планировщики и зависимые ресурсы."""
+    """Остановить внешние входы, затем задачи и зависимые службы в безопасном порядке."""
+    if config.TG_ENABLED:
+        # Из обработчика Telegram нельзя закрывать пул, который сейчас выполняет этот же handler.
+        # Проверяем до любых сигналов остановки, чтобы не оставить приложение наполовину выключенным.
+        if tg.is_worker_thread():
+            print("[telegram] выход из обработчика Telegram отменён; повторите из окна Mike.")
+            return False
+        try:
+            if not tg.stop(timeout=timeout):
+                print("[telegram] обработчики ещё выполняются; закрытие отменено.")
+                _restore_background_services()
+                return False
+        except Exception as exc:
+            print(f"[telegram] не удалось дождаться остановки: {type(exc).__name__}: {exc}")
+            _restore_background_services()
+            return False
+
     active_recorder = globals().get("recorder")
     if active_recorder is not None and active_recorder.busy:
         try:
@@ -2789,6 +2805,8 @@ def _stop_background_services(timeout=5.0):
     request_voice_shutdown()
     stop_steps = (
         ("tasks", lambda: _LONG_TASKS.wait(timeout=timeout, allow_current=True)),
+        # Intake is closed and all task dispatchers are idle; no new CodeSession can appear now.
+        ("code", lambda: _stop_code_worker()),
         ("lecture", lambda: lecture_job.wait(timeout=timeout)),
         ("home", lambda: home.stop_refreshes(timeout=timeout)),
         ("core", lambda: _stop_core_services(timeout=timeout)),
@@ -2800,6 +2818,7 @@ def _stop_background_services(timeout=5.0):
     if not stopped:
         messages = {
             "tasks": "[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.",
+            "code": "[код] задача Code Agent ещё выполняется; закрытие отменено.",
             "lecture": "[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.",
             "home": "[виджеты] сетевые обновления ещё выполняются; закрытие отменено.",
             "core": f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.",
@@ -2808,20 +2827,6 @@ def _stop_background_services(timeout=5.0):
         if message:
             print(message)
         return False
-    if config.TG_ENABLED:
-        if tg.is_worker_thread():
-            print("[telegram] выход из обработчика Telegram отменён; повторите из окна Mike.")
-            _restore_background_services()
-            return False
-        try:
-            if not tg.stop(timeout=timeout):
-                print("[telegram] обработчики ещё выполняются; закрытие отменено.")
-                _restore_background_services()
-                return False
-        except Exception as exc:
-            print(f"[telegram] не удалось дождаться остановки: {type(exc).__name__}: {exc}")
-            _restore_background_services()
-            return False
     stopped = True
     for label, service in (("конспекты", globals().get("notes_hw")),
                            ("база знаний", globals().get("kb"))):
@@ -2869,9 +2874,6 @@ def restart_mike():
 def _restart_mike_locked():
     global _mutex
     print("перезапуск…")
-    if not _stop_code_worker():
-        ui.toast("Не удалось дождаться завершения задачи Code Agent. Перезапуск отменён.")
-        return False
     if not _stop_background_services():
         ui.toast("Фоновые службы ещё работают. Перезапуск отменён; попробуйте позже.")
         return False
@@ -2932,9 +2934,6 @@ def quit_mike(silent: bool = False, *, code_stopped: bool = False, services_stop
 def _quit_mike_locked(silent: bool = False, *, code_stopped: bool = False, services_stopped: bool = False):
     if not silent:
         print("выход")
-    if not code_stopped and not _stop_code_worker():
-        ui.toast("Задача Code Agent ещё работает. Mike останется открыт; повторите выход позже.")
-        return False
     if not services_stopped and not _stop_background_services():
         ui.toast("Фоновые службы ещё работают. Mike останется открыт; повторите выход позже.")
         return False
@@ -3221,6 +3220,23 @@ def ui_code_action(kind: str, arg=None):
         ok = local_code.add_project_rule(code.project, str(arg))
         return dict(code.info(), rule_ok=ok)
     return code.info()
+
+
+def _tracked_ui_code_action(kind: str, arg=None):
+    """Учесть отправку и быстрые пресеты Code Agent в общем shutdown registry."""
+    if kind not in ("send", "preset"):
+        return ui_code_action(kind, arg)
+    try:
+        started, result = _LONG_TASKS.call(
+            ui_code_action, args=(kind, arg), name="ui-code-action"
+        )
+    except Exception as exc:
+        print(f"[код] не удалось передать действие интерфейса: {type(exc).__name__}: {exc}")
+        return code.info()
+    if not started:
+        ui.toast("Mike завершает работу. Новые задачи Code Agent не принимаются.")
+        return code.info()
+    return result
 
 
 PRESET_LABELS = {"critique": "Критика: проверь свои изменения", "explain": "Объясни простыми словами, что сделано",
@@ -4445,7 +4461,7 @@ def mike_main():
     ui.on_home = ui_home
     ui.on_action = ui_action
     ui.on_code_info = ui_code_info
-    ui.on_code_action = ui_code_action
+    ui.on_code_action = _tracked_ui_code_action
     tray_icon = tray.Tray(
         actions={"open": ui.show, "settings": lambda: (ui.show(), ui.open_settings()),
                  "toggle_wake": toggle_wake, "set_mode": lambda m: set_model_mode(None if m == "auto" else m),

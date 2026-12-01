@@ -50,6 +50,36 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn('_LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")', code)
         self.assertIn('_LONG_TASKS.wait(timeout=timeout, allow_current=True)', code)
 
+    def test_shutdown_stops_telegram_and_task_dispatch_before_code_worker(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        start = code.index("def _stop_background_services(")
+        end = code.index("_LIFECYCLE_LOCK =", start)
+        shutdown = code[start:end]
+        telegram_stop = shutdown.index("tg.stop(timeout=timeout)")
+        task_wait = shutdown.index('_LONG_TASKS.wait(timeout=timeout, allow_current=True)')
+        code_stop = shutdown.index('("code", lambda: _stop_code_worker())')
+        self.assertLess(telegram_stop, task_wait)
+        self.assertLess(task_wait, code_stop)
+        self.assertIn('if tg.is_worker_thread():', shutdown[:telegram_stop])
+        self.assertIn('ui.on_code_action = _tracked_ui_code_action', code)
+        self.assertIn('_LONG_TASKS.call(', code[code.index("def _tracked_ui_code_action"):])
+
+    def test_shutdown_owners_do_not_stop_code_before_closing_task_intake(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        restart_start = code.index("def _restart_mike_locked():")
+        quit_start = code.index("def _quit_mike_locked(")
+        restart = code[restart_start:quit_start]
+        quit_end = code.index("def toggle_wake(", quit_start)
+        quit_code = code[quit_start:quit_end]
+        self.assertNotIn("_stop_code_worker()", restart)
+        self.assertNotIn("_stop_code_worker()", quit_code)
+        self.assertIn("if not _stop_background_services():", restart)
+        self.assertIn("if not services_stopped and not _stop_background_services():", quit_code)
+
     def test_javascript_api_calls_have_python_implementations(self):
         import ui
 
