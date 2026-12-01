@@ -43,7 +43,7 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
         import mike
         approved = {"command": "python script_a.py --safe"}
         changed = {"command": "python script_b.py --safe"}
-        self.assertEqual(mike.approval_key("Bash", approved), mike.approval_key("Bash", approved))
+        self.assertEqual(mike.approval_key("Bash", approved), "Bash:python script_a.py --safe")
         self.assertNotEqual(mike.approval_key("Bash", approved), mike.approval_key("Bash", changed))
         self.assertNotEqual(mike.approval_key("PowerShell", approved), mike.approval_key("PowerShell", changed))
 
