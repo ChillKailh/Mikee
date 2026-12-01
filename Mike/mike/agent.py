@@ -29,8 +29,20 @@ RISKY = re.compile(r"удал|стер|очист|отправ|опублико�
                    r"\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\b|"
                    r"delete|remove|erase|send|submit|publish|post\b|pay|buy|purchase|order|confirm|sign out|log ?out",
                    re.I)
-SECRET = re.compile(r"парол|password|pin\b|пин-?код|cvv|cvc|номер карты|card number|код из смс|код подтвержд|"
-                    r"one-time|2fa|seed|секретн", re.I)
+SECRET = re.compile(r"парол|password|pin\\b|пин-?код|cvv|cvc|номер карты|card number|код из смс|код подтвержд|"
+                    r"one-time|otp|verification code|2fa|seed|секретн", re.I)
+
+
+def sensitive_input(goal, step):
+    """Refuse secret entry when the request or the model's proposed text mentions a secret."""
+    fields = ("target", "thought", "text")
+    context = " ".join(
+        [str(goal or "")] + [str(step.get(field, "")) for field in fields]
+        if isinstance(step, dict) else [str(goal or "")]
+    )
+    return bool(SECRET.search(context))
+
+
 ACTIONS = {"open", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "done", "ask"}
 KEY_OK = re.compile(r"^[a-z0-9+ ]{1,40}$")
 
@@ -236,8 +248,7 @@ class Agent:
                     return step.get("message") or "Готово."
                 if act == "ask":
                     return "Нужна ваша помощь: " + (step.get("message") or "агент не смог продолжить.")
-                if act == "type" and SECRET.search(" ".join(
-                        str(step.get(k, "")) for k in ("target", "thought", "text"))):
+                if act == "type" and sensitive_input(goal, step):
                     return "Здесь нужен пароль или платёжные данные — их я не ввожу. Введите сами и дайте задачу снова."
                 if self.needs_confirm(step):
                     title = f"Агент: {step.get('target') or act}"
