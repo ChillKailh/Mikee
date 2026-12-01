@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
 sys.path.insert(0, MIKE_DIR)
@@ -10,6 +11,16 @@ import agent  # noqa: E402
 
 
 class TestSensitiveInputGuard(unittest.TestCase):
+    def test_sensitive_actions_require_confirmation(self):
+        instance = agent.Agent(lambda *args: "", lambda *args: True, lambda *args: None,
+                               lambda *args: None)
+        with mock.patch.object(instance, "_terminal_is_foreground", return_value=False):
+            for target in ("Transfer funds", "Withdraw", "Cancel subscription",
+                           "Refund", "Close account", "Delete account", "Revoke access"):
+                with self.subTest(target=target):
+                    self.assertTrue(instance.needs_confirm({"action": "click", "target": target}))
+            self.assertFalse(instance.needs_confirm({"action": "click", "target": "Open article"}))
+
     def test_secret_in_user_goal_blocks_input_even_if_step_is_generic(self):
         step = {"action": "type", "target": "text field", "text": "example"}
         self.assertTrue(agent.sensitive_input("Enter my password in the form", step))
