@@ -32,6 +32,31 @@ class TestSensitiveText(unittest.TestCase):
                     "[строка скрыта: возможный секрет]",
                 )
 
+    def test_private_key_blocks_are_redacted_and_state_resets(self):
+        blocks = (
+            ("-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----"),
+            ("-----BEGIN OPENSSH PRIVATE KEY-----", "-----END OPENSSH PRIVATE KEY-----"),
+            ("-----BEGIN PGP PRIVATE KEY BLOCK-----", "-----END PGP PRIVATE KEY BLOCK-----"),
+        )
+        for begin, end in blocks:
+            with self.subTest(begin=begin):
+                text = f"{begin}\\nprivate key material\\n{end}\\nafter block"
+                self.assertEqual(
+                    sensitive_text.redact_sensitive_lines(text),
+                    "[строка скрыта: приватный ключ]\\n"
+                    "[строка скрыта: приватный ключ]\\n"
+                    "[строка скрыта: приватный ключ]\\n"
+                    "after block",
+                )
+
+    def test_unterminated_private_key_block_redacts_remainder(self):
+        text = "before\\n-----BEGIN PRIVATE KEY-----\\nprivate material\\nmore material"
+        self.assertEqual(
+            sensitive_text.redact_sensitive_lines(text),
+            "before\\n[строка скрыта: приватный ключ]\\n"
+            "[строка скрыта: приватный ключ]\\n[строка скрыта: приватный ключ]",
+        )
+
     def test_non_sensitive_lines_remain_visible(self):
         text = "ordinary text\nVALUE = 42\n"
         self.assertEqual(sensitive_text.redact_sensitive_lines(text), text.rstrip())
