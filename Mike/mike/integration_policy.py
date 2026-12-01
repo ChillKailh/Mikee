@@ -71,6 +71,9 @@ def integration_auto_allowed(tool):
         or ("date" in full_name_tokens and any(
             token.startswith("рожд") for token in full_name_tokens
         ))
+        or ("birth" in full_name_tokens and any(
+            token.startswith("рожд") for token in full_name_tokens
+        ))
         or ("дата" in full_name_tokens and any(
             token.startswith("рожд") for token in full_name_tokens
         ))
