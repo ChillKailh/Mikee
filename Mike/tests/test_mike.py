@@ -1958,6 +1958,72 @@ class TestLocalVision(unittest.TestCase):
 
 
 class TestLocalLLMTransport(unittest.TestCase):
+    def test_list_models_uses_central_url_and_returns_valid_names(self):
+        import local_llm
+
+        class FakeResponse:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                return (b'{"models":[{"name":"qwen-fast"},{"name":42},null,{"name":""}]}')[:size]
+
+        with mock.patch.object(local_llm.urllib.request, "urlopen", return_value=FakeResponse()) as urlopen:
+            names = local_llm.list_models(timeout=2.5)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, config.OLLAMA_URL.rstrip("/") + "/api/tags")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 2.5)
+        self.assertEqual(names, ["qwen-fast"])
+
+    def test_list_models_rejects_oversized_content_length_before_read(self):
+        import local_llm
+
+        class FakeResponse:
+            headers = {"Content-Length": str(local_llm.MAX_TAGS_RESPONSE_BYTES + 1)}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                raise AssertionError("oversized catalog must not be read")
+
+        with mock.patch.object(local_llm.urllib.request, "urlopen", return_value=FakeResponse()):
+            with self.assertRaisesRegex(local_llm.LocalModelError, "превышает допустимый размер"):
+                local_llm.list_models()
+
+    def test_list_models_rejects_bad_json_and_invalid_shape(self):
+        import local_llm
+
+        class FakeResponse:
+            headers = {}
+            def __init__(self, body):
+                self.body = body
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, size=-1):
+                return self.body[:size]
+
+        for body, message in (
+            (b"not-json", "неизвестном формате"),
+            (b"[]", "списка models"),
+            (b'{"models": null}', "списка models"),
+        ):
+            with self.subTest(body=body), mock.patch.object(
+                    local_llm.urllib.request, "urlopen", return_value=FakeResponse(body)):
+                with self.assertRaisesRegex(local_llm.LocalModelError, message):
+                    local_llm.list_models()
+
+    def test_list_models_wraps_connection_errors(self):
+        import local_llm
+        with mock.patch.object(
+                local_llm.urllib.request, "urlopen", side_effect=OSError("connection refused")):
+            with self.assertRaisesRegex(local_llm.LocalModelError, "Нет соединения с Ollama"):
+                local_llm.list_models()
+
     def test_chat_passes_only_remaining_timeout_after_queue_wait(self):
         import local_llm
         with mock.patch.object(local_llm.time, "monotonic", side_effect=[10.0, 10.2, 10.7]), \
@@ -3027,7 +3093,7 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
         for body in (b"[]", b"null", b'{"models": null}',
                      b'{"models": [null, 1, {}, {"name": 42}]}'):
             with self.subTest(body=body), mock.patch.object(
-                    usage.urllib.request, "urlopen", return_value=FakeResponse(body)):
+                    local_llm.urllib.request, "urlopen", return_value=FakeResponse(body)):
                 result = usage.fetch()
                 self.assertIsInstance(result, list)
                 self.assertTrue(all(isinstance(item, dict) for item in result))
