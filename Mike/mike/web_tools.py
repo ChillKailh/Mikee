@@ -127,8 +127,12 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
     def __init__(self, host, *, pinned_ip, **kwargs):
         self._pinned_ip = pinned_ip
         super().__init__(host, **kwargs)
+        # HTTPConnection may install its own _create_connection instance
+        # attribute, which would shadow a subclass method. Override it only
+        # after base initialization so the validated IP is always used.
+        self._create_connection = self._create_pinned_connection
 
-    def _create_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    def _create_pinned_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
         return socket.create_connection((self._pinned_ip, address[1]), timeout, source_address)
 
 
@@ -138,8 +142,10 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(self, host, *, pinned_ip, **kwargs):
         self._pinned_ip = pinned_ip
         super().__init__(host, **kwargs)
+        # HTTPSConnection has the same instance-attribute shadowing behavior.
+        self._create_connection = self._create_pinned_connection
 
-    def _create_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    def _create_pinned_connection(self, address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
         return socket.create_connection((self._pinned_ip, address[1]), timeout, source_address)
 
 
