@@ -317,3 +317,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - CI run **46679584898 FAILED** on commit `4df2bdb8e4de2d62703e3a5921d45d1df7ef98fe`: Windows **457 tests, 1 failure**. The new PIN-label test exposed that the word-boundary expression still contained two backslashes in the Python raw regex string, so literal “PIN” was not matched. Diagnostic artifact was downloaded and inspected; failure was exactly `test_pin_label_is_sensitive`, not an unrelated test.
 - **Correction:** changed the regex source to a single backslash before `b`, verified the actual file bytes/code points, and confirmed the source now contains `pin\\b` (one literal backslash in the Python source). Code commit: `1bf6f053b5b99fd280ca02b8e589f5d2ba190da1`.
 - **Correction verified:** CI run **46680056766 SUCCESS** on commit `1bf6f053b5b99fd280ca02b8e589f5d2ba190da1`; Windows **457 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostic artifact inspected: `Тестов: 457, упало: 0; ИТОГ: всё в порядке`. PIN regression is now passing. Link: https://github.com/ChillKailh/Mikee/actions/runs/46680056766.
+
+
+## Follow-up — broader personal-data auto-approval block (2026-12-01)
+
+- Expanded the MCP name-based sensitivity scan beyond credentials, API, accounts and finance to personal/user/profile/email/contact/phone/address/PII terms. Clearly read-only search/list/get tools that refer to private identity or contact data should now ask first; service-name prefixes remain subject to the same scan.
+- Added a dedicated unittest for user-profile, contacts, email-address and personal-data names. CI runs **46680518777** (policy source) and **46680532149** (unit-test commit) are in progress/queued; this additional block is pending validation.
