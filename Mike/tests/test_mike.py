@@ -706,7 +706,7 @@ class TestMCPConfig(unittest.TestCase):
             {"message": {"content": "Официальные документы: https://docs.python.org/"}},
         ]
         with mock.patch("local_llm.chat", side_effect=replies) as model, \
-                mock.patch("web_tools.search", return_value="1. Python docs\\nhttps://docs.python.org/") as search:
+                mock.patch("web_tools.search", return_value="1. Python docs\nhttps://docs.python.org/") as search:
             result = mcp_connectors.chat([{"role": "user", "content": "поищи документацию"}],
                                          mcp_config={"servers": []}, prompt="поищи документацию")
         self.assertIn("https://docs.python.org/", result["message"]["content"])
@@ -1232,7 +1232,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             seen.append(messages)
             return replies.pop(0)
         with mock.patch.object(local_code.local_llm, "chat", side_effect=reply), \
-                mock.patch.object(web_tools, "call", return_value="Python docs\\nhttps://docs.python.org/") as web_call:
+                mock.patch.object(web_tools, "call", return_value="Python docs\nhttps://docs.python.org/") as web_call:
             result = local_code.run("поищи документацию Python", self.project, "plan", [])
         self.assertTrue(result["ok"])
         self.assertEqual(result["edited"], [])
@@ -3321,8 +3321,8 @@ class TestVoiceMicLifecycle(unittest.TestCase):
         mic = object.__new__(voice.Mic)
         mic._stream_lock = threading.RLock()
         mic.stream = None
-        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \\
-                mock.patch.dict(voice.state, {"wake": False}), \\
+        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \
+                mock.patch.dict(voice.state, {"wake": False}), \
                 mock.patch.object(mic, "_open") as open_stream:
             self.assertFalse(mic.start())
             open_stream.assert_not_called()
@@ -3331,9 +3331,9 @@ class TestVoiceMicLifecycle(unittest.TestCase):
         import voice
         mic = object.__new__(voice.Mic)
         mic._stream_lock = threading.RLock()
-        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \\
-                mock.patch.dict(voice.state, {"wake": False}), \\
-                mock.patch.object(mic, "stop") as stop_stream, \\
+        with mock.patch.object(voice, "_voice_shutdown", threading.Event()), \
+                mock.patch.dict(voice.state, {"wake": False}), \
+                mock.patch.object(mic, "stop") as stop_stream, \
                 mock.patch.object(mic, "start") as start_stream:
             mic.check_alive()
             stop_stream.assert_not_called()
@@ -5322,7 +5322,7 @@ class TestLocalCommandValidation(unittest.TestCase):
             local_code._approval_input(self.project, "run_command", {"command": argv})
 
     def test_command_limits_and_invalid_arguments(self):
-        invalid = (None, [], [" "], ["python", "\\x00bad"], ["python"] * (local_code.MAX_COMMAND_ARGS + 1))
+        invalid = (None, [], [" "], ["python", "\x00bad"], ["python"] * (local_code.MAX_COMMAND_ARGS + 1))
         for command in invalid:
             with self.subTest(command=command), self.assertRaises(local_code.ProjectPathError):
                 local_code._command_argv({"command": command})
