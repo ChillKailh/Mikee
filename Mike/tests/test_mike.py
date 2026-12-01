@@ -3048,6 +3048,11 @@ class TestCommandParser(unittest.TestCase):
             ["открой браузер", "сверни все окна"],
         )
 
+    def test_normalizes_nearby_command_verbs_without_changing_other_text(self):
+        self.assertEqual(command_parser.canonical_verbs("открою окно"), "открой окно")
+        self.assertEqual(command_parser.canonical_verbs("выключи компьютер"), "выключи компьютер")
+        self.assertEqual(command_parser.canonical_verbs("расскажи анекдот"), "расскажи анекдот")
+
     def test_preserves_phrases_that_must_not_be_split(self):
         for phrase in (
             "найди рецепт борща и салата",
