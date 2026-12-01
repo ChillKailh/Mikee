@@ -1232,7 +1232,7 @@ class TestLocalCodeSafety(unittest.TestCase):
         def reply(messages, **kwargs):
             seen.append(messages)
             return replies.pop(0)
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=reply), \
+        with mock.patch.object(local_llm, "chat", side_effect=reply), \
                 mock.patch.object(web_tools, "call", return_value="Python docs\nhttps://docs.python.org/") as web_call:
             result = local_code.run("поищи документацию Python", self.project, "plan", [])
         self.assertTrue(result["ok"])
@@ -1251,7 +1251,7 @@ class TestLocalCodeSafety(unittest.TestCase):
         def reply(messages, **kwargs):
             seen.append(messages)
             return replies.pop(0)
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=reply):
+        with mock.patch.object(local_llm, "chat", side_effect=reply):
             local_code.run("покажи файлы", self.project, "plan", [])
         tool_message = seen[1][-1]
         self.assertEqual(tool_message["role"], "tool")
@@ -1338,7 +1338,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             {"message": {"role": "assistant", "content": "Команду не разрешили."}},
         ]
         approvals = []
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies), \
+        with mock.patch.object(local_llm, "chat", side_effect=replies), \
                 mock.patch.object(local_code, "_run_command") as execute:
             local_code.run("проверь Python", self.project, "acceptEdits", [],
                            approve=lambda payload: approvals.append(payload) or {"allow": False})
@@ -1354,7 +1354,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             {"message": {"role": "assistant", "content": "Python готов."}},
         ]
         approved = []
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies), \
+        with mock.patch.object(local_llm, "chat", side_effect=replies), \
                 mock.patch.object(local_code, "_run_command", return_value="Код выхода: 0.") as execute:
             result = local_code.run("проверь Python", self.project, "acceptEdits", [],
                                     approve=lambda payload: approved.append(payload) or {"allow": True})
@@ -1597,7 +1597,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             {"message": {"role": "assistant", "content": "Запись отклонена."}},
         ]
         approvals = []
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+        with mock.patch.object(local_llm, "chat", side_effect=replies):
             local_code.run("создай result.txt", self.project, "default", [],
                            approve=lambda payload: approvals.append(payload) or {"allow": False})
         self.assertEqual(len(approvals), 1)
@@ -1613,7 +1613,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             {"message": {"role": "assistant", "content": "Прервал работу после отказа."}},
         ]
         approvals = []
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+        with mock.patch.object(local_llm, "chat", side_effect=replies):
             result = local_code.run("создай два файла", self.project, "default", [],
                 approve=lambda payload: approvals.append(payload) or {"allow": False})
         self.assertEqual(len(approvals), 1)
@@ -1628,7 +1628,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             {"message": {"role": "assistant", "content": "Запись памяти отклонена."}},
         ]
         approvals = []
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+        with mock.patch.object(local_llm, "chat", side_effect=replies):
             result = local_code.run("добавь факт в память", self.project, "acceptEdits", [],
                 approve=lambda payload: approvals.append(payload) or {"allow": False})
         self.assertEqual(len(approvals), 1)
@@ -1644,7 +1644,7 @@ class TestLocalCodeSafety(unittest.TestCase):
             }]}},
             {"message": {"role": "assistant", "content": "Файл создан."}},
         ]
-        with mock.patch.object(local_code.local_llm, "chat", side_effect=replies):
+        with mock.patch.object(local_llm, "chat", side_effect=replies):
             result = local_code.run("создай result.txt", self.project, "acceptEdits", [],
                                     approve=lambda _payload: self.fail("approval should not be requested"))
         self.assertTrue(result["ok"])
