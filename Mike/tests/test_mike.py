@@ -2490,7 +2490,10 @@ class TestLocalCodeSafety(unittest.TestCase):
         tool, payload = local_code._approval_input(
             self.project, "remember_project", {"fact": "Проверяй изменения"})
         self.assertEqual(tool, "Edit")
-        self.assertEqual(payload["file_path"], os.path.join(brain, "MEMORY.md"))
+        self.assertEqual(
+            os.path.normcase(os.path.realpath(payload["file_path"])),
+            os.path.normcase(os.path.realpath(os.path.join(brain, "MEMORY.md"))),
+        )
         self.assertIn("Проверяй изменения", payload["new_string"])
         self.assertFalse(os.path.exists(brain), "approval preview must be side-effect free")
 
