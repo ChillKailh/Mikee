@@ -116,6 +116,18 @@ class TestToolDescriptor(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", description="x" * 2001)
 
+    def test_metadata_rejects_control_characters(self):
+        for title in ("bad\\x00title", "bad\\x1ftitle"):
+            with self.subTest(title=repr(title)), self.assertRaises(ValueError):
+                tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", title=title)
+        for description in ("bad\\x00description", "bad\\x07description"):
+            with self.subTest(description=repr(description)), self.assertRaises(ValueError):
+                tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", description=description)
+        # Newlines and tabs are allowed in descriptions, but not in titles.
+        tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", description="line one\\nline two\\tindented")
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", title="two\\nlines")
+
     def test_registry_rejects_duplicate_and_wrong_type(self):
         registry = tool_registry.ToolRegistry()
         descriptor = tool_registry.ToolDescriptor("mcp.read", "mcp", "read")

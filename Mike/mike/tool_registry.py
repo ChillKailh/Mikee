@@ -34,10 +34,12 @@ class ToolDescriptor:
             raise ValueError("unknown tool origin")
         if not isinstance(self.effect, str) or self.effect not in _EFFECTS:
             raise ValueError("unknown tool effect")
-        if not isinstance(self.title, str) or len(self.title) > 160:
-            raise ValueError("tool title must be a string up to 160 characters")
-        if not isinstance(self.description, str) or len(self.description) > 2000:
-            raise ValueError("tool description must be a string up to 2000 characters")
+        if (not isinstance(self.title, str) or len(self.title) > 160
+                or any(ord(char) < 32 for char in self.title)):
+            raise ValueError("tool title must be a string up to 160 characters without control characters")
+        if (not isinstance(self.description, str) or len(self.description) > 2000
+                or any(ord(char) < 32 and char not in "\n\t" for char in self.description)):
+            raise ValueError("tool description must be a string up to 2000 characters without control characters")
         if not isinstance(self.auto_approve, bool) or not isinstance(self.sensitive, bool):
             raise ValueError("permission flags must be booleans")
         if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in {"builtin", "mcp", "code_agent"}):
