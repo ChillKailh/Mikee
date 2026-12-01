@@ -2437,11 +2437,16 @@ def ui_dictate():
     if not busy.acquire(blocking=False):
         ui.toast("Mike занят предыдущим запросом")
         return
-    temp = mic.stream is None
+    temp = False
     try:
         stop_speaking()
-        if temp:
-            mic.start()
+        if mic.stream is None:
+            if state.get("wake"):
+                mic.start()
+            else:
+                temp = mic.start_temporary()
+        if mic.stream is None:
+            return
         sounds.play("listen", wait=True)
         mic.drain()
         begin_listening(6)
