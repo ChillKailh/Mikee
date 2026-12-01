@@ -562,9 +562,11 @@ def _approval_input(project, name, args):
             raise ProjectPathError("Нужен факт для памяти проекта.")
         if len(fact) > 500 or SENSITIVE_TEXT.search(fact):
             raise ProjectPathError("Факт слишком длинный или содержит секретные/контактные данные.")
-        brain = ensure_project_brain(project)
-        path = os.path.join(brain, "MEMORY.md")
-        old = _redact_sensitive_lines(_read_brain_file(project, "MEMORY.md"))
+        path = safe_project_path(project, os.path.join(BRAIN_DIR, "MEMORY.md"), allow_missing=True)
+        if os.path.exists(path):
+            old = _editable_text_file(path)
+        else:
+            old = BRAIN_DEFAULTS["MEMORY.md"]
         new = old + f"- {fact[0].upper()}{fact[1:]}.\n"
         return "Edit", {"file_path": path, "old_string": old, "new_string": new}
     path = safe_project_path(project, args.get("path", ""), allow_missing=True)
