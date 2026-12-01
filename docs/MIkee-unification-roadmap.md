@@ -511,3 +511,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Commits: policy `2803c1f1426958647797f93df4e024aa5f1687af`; regression `7fd931277cfa080fe3d043c0168e40f52d7afb5d`.
 - CI run **46697973887** was observed `in_progress` for the regression commit at the time of this checkpoint. No local checkout is available for running tests here; validation is pending completion of that workflow. Source review confirms the new check and test are present.
 - Branch compare at this checkpoint: **312 commits ahead, 0 behind** `main`; main remains at `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge performed.
+
+
+## Phase 1 follow-up — file-size cap and birth-date name detection (2026-12-01)
+
+- Added a 5 MiB limit on persisted integration allowlist files, checked with `fstat` before JSON parsing. Oversized files fail closed. Added a regression test that proves the size guard triggers before parsing.
+- Refined the MCP name heuristic for mixed-language birth-date identifiers (English `date` + Russian `рожд...`) while preserving auto-approval candidates for public birth-rate/statistics names. The full regression set includes both sensitive birth-date names and benign demographic-statistics names.
+- Final code validation: commit `d5ba1348c56c59b8f8c42e7c6710d7875bc3b21f`, run **46697581721 SUCCESS**; Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded artifact and verified `checks.log` reports 514/0, all checks OK. https://github.com/ChillKailh/Mikee/actions/runs/46697581721
+- The immediately preceding run 46697322741 failed on the mixed-language birth-date regression; diagnostics were inspected and the heuristic corrected, then revalidated green.
