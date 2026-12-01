@@ -438,20 +438,57 @@ def _is_link_or_junction(path: str) -> bool:
     return bool(isjunction and isjunction(path))
 
 
+def _has_link_component(path: str) -> bool:
+    """Reject configured roots reached through symlinks/junctions, not just linked roots."""
+    absolute = os.path.abspath(path)
+    drive, tail = os.path.splitdrive(absolute)
+    current = drive + os.sep
+    for part in tail.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        if os.path.lexists(current) and _is_link_or_junction(current):
+            return True
+    return False
+
+
 def folders() -> list:
     data = _load_json(FOLDERS_FILE, [])
+    if not isinstance(data, list):
+        return []
     return [p for p in data if isinstance(p, str) and os.path.isdir(p) and
-            not _is_link_or_junction(p)]
+            not _has_link_component(p)]
 
 
 def set_folders(paths: list):
     uniq = []
-    for p in paths:
-        p = os.path.normpath(p)
-        if os.path.isdir(p) and not _is_link_or_junction(p) and os.path.normcase(p) not in [os.path.normcase(x) for x in uniq]:
+    for p in paths if isinstance(paths, (list, tuple)) else []:
+        if not isinstance(p, (str, os.PathLike)):
+            continue
+        p = os.path.normpath(os.fspath(p))
+        if (os.path.isdir(p) and not _has_link_component(p) and
+                os.path.normcase(p) not in [os.path.normcase(x) for x in uniq]):
             uniq.append(p)
-    with open(FOLDERS_FILE, "w", encoding="utf-8") as f:
-        json.dump(uniq, f, ensure_ascii=False, indent=1)
+    fd = None
+    temporary = None
+    try:
+        parent = os.path.dirname(os.path.abspath(FOLDERS_FILE))
+        fd, temporary = tempfile.mkstemp(prefix=".knowledge-folders-", suffix=".tmp", dir=parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = None
+            json.dump(uniq, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, FOLDERS_FILE)
+        temporary = None
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if temporary is not None:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
     return uniq
 
 
