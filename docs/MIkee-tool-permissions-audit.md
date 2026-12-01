@@ -78,4 +78,4 @@ Build a registry that only *routes* tools and centralizes decision logic. It mus
 
 ## Status
 
-This audit is a documentation/review checkpoint only. It does **not** implement the registry or change runtime permissions. The next code changes should be small, test-driven contracts/adapters; defer any behavior-changing permission unification until the matrix and compatibility tests are agreed and green.
+The metadata-only contract is now implemented in `Mike/mike/tool_registry.py` and tested in `Mike/tests/test_tool_registry.py`. It validates stable ids, origin/effect metadata, explicit read-only auto-approval eligibility, duplicate registration, immutable snapshots, and fail-closed unknown-tool decisions. It does **not** execute tools or change runtime permissions; the existing runtime remains unchanged. CI validation of the contract is pending. The next step is a narrow adapter migration only after the descriptor/policy contract is green.
