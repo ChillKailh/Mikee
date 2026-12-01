@@ -415,3 +415,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - Added further negative tests to ensure read-oriented tool names do not auto-approve when they reference user profiles, contacts, accounts, customer emails, personal data, phone numbers, addresses or PII.
 - Final CI run 46690101211 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46690101211
+
+
+## Phase 3/4 follow-up — bilingual risky-action coverage (2026-12-01)
+
+- Screen Agent risky-action confirmation patterns now also include Russian cancellation/refund/account closure/access revocation phrases. Tests cover English and Russian labels, plus a harmless click target.
+- An intermediate CI run (46690739281) failed syntax validation because the test edit inserted a literal newline escape into Python source. This was diagnosed and fixed; the subsequent final run 46690925327 SUCCESS validates the correction. Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46690925327

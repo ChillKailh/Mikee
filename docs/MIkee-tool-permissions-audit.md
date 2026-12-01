@@ -125,3 +125,8 @@ Risk classification now recognizes English transfer/withdraw/cancel/refund/accou
 ## MCP personal-data auto-read boundary (2026-12-01)
 
 Additional negative cases assert that read-like verbs cannot auto-approve tools referencing profiles, contacts, accounts, customer email, personal data, phone, address or PII. CI run 46690101211 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
+
+
+## Bilingual risky-action confirmation update (2026-12-01)
+
+Confirmation classification now includes Russian phrases for cancel/refund/close-account/revoke-access as well as English labels. The test-source syntax issue in an intermediate commit was fixed; final CI run 46690925327 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
