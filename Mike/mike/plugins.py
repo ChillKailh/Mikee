@@ -32,6 +32,9 @@ MAX_PLUGIN_BYTES = 100_000
 _plugins = None   # {имя: {"triggers": [...], "ps1": путь | None, "path": путь | None}}
 _errors = []
 
+_STATE_LOCK = __import__("threading").RLock()
+_RELOAD_LOCK = __import__("threading").Lock()
+
 
 def norm(s: str) -> str:
     s = re.sub(r"[^\w\s]", " ", s.lower().replace("ё", "е"))
@@ -141,40 +144,52 @@ def _safe_plugin_path(path):
 
 
 def reload() -> tuple:
-    """Загрузить папку заново. Возвращает (загруженные, с ошибкой)."""
+    """Загрузить папку заново. Возвращает (загруженные, с ошибкой).
+
+    Сборка выполняется отдельно от опубликованного registry: readers не видят
+    частично загруженный набор во время обновления.
+    """
     global _plugins, _errors
-    _plugins, _errors = {}, []
-    if _has_link_component(PLUGINS_DIR):
-        _errors.append("plugins_dir")
-        return [], list(_errors)
-    try:
-        os.makedirs(PLUGINS_DIR, exist_ok=True)
-        filenames = sorted(os.listdir(PLUGINS_DIR))
-    except OSError as exc:
-        _errors.append("plugins_dir")
-        print(f"каталог плагинов недоступен: {type(exc).__name__}")
-        return [], list(_errors)
-    for fn in filenames:
-        path = os.path.join(PLUGINS_DIR, fn)
-        name, ext = os.path.splitext(fn)
-        if fn.startswith(("_", ".")) or _is_link_or_junction(path) or not os.path.isfile(path):
-            continue
-        try:
-            if ext in (".py", ".ps1") and os.path.getsize(path) > MAX_PLUGIN_BYTES:
-                raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
-            if ext == ".py":
-                _plugins[name] = _load_py(path)
-            elif ext == ".ps1":
-                _plugins[name] = {"triggers": [name.replace("_", " ")], "run": None, "ps1": path}
-        except Exception as e:
-            print(f"плагин {fn}: {type(e).__name__}: {e}")
-            _errors.append(name)
-    return list(_plugins), list(_errors)
+    with _RELOAD_LOCK:
+        loaded_plugins, errors = {}, []
+        if _has_link_component(PLUGINS_DIR):
+            errors.append("plugins_dir")
+        else:
+            try:
+                os.makedirs(PLUGINS_DIR, exist_ok=True)
+                filenames = sorted(os.listdir(PLUGINS_DIR))
+            except OSError as exc:
+                errors.append("plugins_dir")
+                print(f"каталог плагинов недоступен: {type(exc).__name__}")
+                filenames = []
+            if not errors:
+                for fn in filenames:
+                    path = os.path.join(PLUGINS_DIR, fn)
+                    name, ext = os.path.splitext(fn)
+                    if fn.startswith(("_", ".")) or _is_link_or_junction(path) or not os.path.isfile(path):
+                        continue
+                    try:
+                        if ext in (".py", ".ps1") and os.path.getsize(path) > MAX_PLUGIN_BYTES:
+                            raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
+                        if ext == ".py":
+                            loaded_plugins[name] = _load_py(path)
+                        elif ext == ".ps1":
+                            loaded_plugins[name] = {"triggers": [name.replace("_", " ")], "run": None, "ps1": path}
+                    except Exception as exc:
+                        print(f"плагин {fn}: {type(exc).__name__}: {exc}")
+                        errors.append(name)
+        with _STATE_LOCK:
+            _plugins, _errors = loaded_plugins, errors
+            return list(_plugins), list(_errors)
 
 def all_plugins() -> dict:
-    if _plugins is None:
-        reload()
-    return _plugins
+    global _plugins
+    with _STATE_LOCK:
+        if _plugins is not None:
+            return _plugins
+    reload()
+    with _STATE_LOCK:
+        return _plugins or {}
 
 
 def match(t: str, exclude=()):
