@@ -68,6 +68,8 @@ jobs:
         with:
           # Match the supported runtime and pinned lock file.
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: Mike/mike/requirements.lock
       - name: Установить зависимости Mike
         working-directory: Mike
         shell: pwsh
