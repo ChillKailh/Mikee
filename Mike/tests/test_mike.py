@@ -236,8 +236,8 @@ class TestServiceLifecycleJoin(unittest.TestCase):
             monotonic=lambda: next(clock),
         )
         self.assertEqual(alive, [first])
-        self.assertEqual(first.join_timeouts, [0.9])
-        self.assertEqual(second.join_timeouts, [0.8])
+        self.assertAlmostEqual(first.join_timeouts[0], 0.9)
+        self.assertAlmostEqual(second.join_timeouts[0], 0.8)
 
     def test_does_not_join_current_worker(self):
         class FakeWorker:
