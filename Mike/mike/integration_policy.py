@@ -45,10 +45,13 @@ def integration_auto_allowed(tool):
 
     action = tool.rsplit("__", 1)[-1].casefold()
     tokens = re.findall(r"[a-z0-9]+", action)
+    full_name_tokens = re.findall(r"[a-z0-9]+", tool.casefold())
     if not tokens or any(
         token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
-        or any(fragment in token for fragment in _SENSITIVE_NAME_FRAGMENTS)
         for token in tokens
+    ) or any(
+        fragment in token for token in full_name_tokens
+        for fragment in _SENSITIVE_NAME_FRAGMENTS
     ):
         return False
 
