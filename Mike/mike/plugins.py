@@ -103,6 +103,8 @@ def _safe_plugin_path(path):
             raise ValueError("плагин находится вне каталога")
     except ValueError as exc:
         raise ValueError("плагин находится вне каталога") from exc
+    if os.path.getsize(real) > MAX_PLUGIN_BYTES:
+        raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
     return real
 
 
@@ -126,6 +128,8 @@ def reload() -> tuple:
         if fn.startswith(("_", ".")) or _is_link_or_junction(path) or not os.path.isfile(path):
             continue
         try:
+            if os.path.getsize(path) > MAX_PLUGIN_BYTES:
+                raise ValueError(f"плагин превышает {MAX_PLUGIN_BYTES} байт")
             if ext == ".py":
                 _plugins[name] = _load_py(path)
             elif ext == ".ps1":
