@@ -183,3 +183,14 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Focused mitigation:** plugin loader rejects common nested-repeat and quantified-alternation patterns, plus backreferences/lookarounds; matching ignores inputs longer than 512 characters. Ordinary safe regex triggers remain supported.
 - **Regression coverage:** unsafe regex rejected at plugin reload; oversized command text skipped.
 - **CI:** pending for this checkpoint. The mitigation is intentionally conservative and does not sandbox trusted plugin code; plugin scripts still run with Mike's user privileges in their worker process.
+
+
+## Follow-up checkpoint — plugin regex safety subset (2026-12-01)
+
+- **Risk:** regex plugin triggers use Python's backtracking engine against incoming text. Although triggers are capped at 200 chars and input text at 512, an unrestricted pattern could still consume disproportionate CPU.
+- **Mitigation:** `re:` trigger validation now permits only a restricted subset: no backreferences, lookarounds, alternation, nested groups, `+`, `*`, `{…}`, and at most one optional `?`. Invalid or unsupported patterns are rejected on reload. This keeps the supported regex surface deliberately narrow; use multiple literal phrases for complex matching.
+- **Compatibility adjustment:** the built-in coin plugin now uses explicit literal phrases rather than its prior alternation/repetition regex. The test fixture for greetings also uses literals.
+- **Regression coverage:** direct policy tests accept simple optional literal/group and reject nested/ambiguous repetition, alternation, multiple optionals, lookarounds and unsupported constructs. Loader tests verify malformed/unsafe triggers are rejected. Oversized incoming text is ignored.
+- **Documentation:** plugin README and module header explain the supported regex subset and explicitly warn that plugins are trusted code, not sandboxed.
+- **CI history:** intermediate commits exposed test-fixture syntax mistakes and the policy's incompatibility with old example regexes. These were fixed on the work branch; Linux syntax/Ruff for commit `55b972a0` passed. Windows tests for that commit are still running; final validation must use the latest branch head after all corrections.
+- Main is unchanged; no merge performed.
