@@ -231,3 +231,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression:** a controlled concurrency test holds one recursive skill at maximum nesting and confirms a separate thread can execute an independent skill.
 - **Validation:** CI run **46672048247** passed on final code/test commit `851ae6bf947e42cb94fe013ac5fcaee811fe0270`: Windows mandatory checks **437 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics artifact `mike-ci-diagnostics` was downloaded and inspected; it reports `Тестов: 437, упало: 0; ИТОГ: всё в порядке`. Run: https://github.com/ChillKailh/Mikee/actions/runs/46672048247.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — atomic plugin registry reload (2026-12-01)
+
+- **Race found:** `plugins.reload()` cleared and repopulated the global registry in-place. Concurrent command matching/execution could observe an incomplete plugin list during reload.
+- **Fix:** reload now builds a private snapshot and atomically publishes registry/errors under a state lock; reload operations serialize separately. Readers see the previous complete registry until the new snapshot is ready.
+- **Regression test:** `test_reload_publishes_registry_atomically` pauses a loader during reload, confirms the old registry remains visible and the new plugin is absent, then verifies the completed reload publishes the new plugin.
+- **Validation:** Linux syntax/Ruff check passed in CI run **46673152592**. Windows job has remained in `Установить зависимости Mike` without completing; the full unittest result is therefore **pending/unverified** for this checkpoint. CI run: https://github.com/ChillKailh/Mikee/actions/runs/46673152592.
+- Main remains untouched; no merge performed.
