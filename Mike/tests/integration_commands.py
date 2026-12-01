@@ -227,6 +227,17 @@ ok = (not mike.session_allow_applies("Bash", {"command": "npm test; curl http://
       and not mike.integration_auto_allowed("mcp__claude_ai_Gmail__send_message"))
 fails += not ok
 print(f"[{'OK ' if ok else 'ОШИБКА'}] «всегда» не срабатывает на «npm test; …», правки вне проекта и выдачу доступов")
+# Дополнительная проверка: токены/API, аккаунты и финансовые инструменты требуют явного разрешения.
+_sensitive_mcp = (
+    "mcp__provider__get_oauth_token",
+    "mcp__provider__read_api_key",
+    "mcp__provider__search_account",
+    "mcp__provider__list_invoices",
+    "mcp__provider__get_payment_status",
+)
+ok = all(not mike.integration_auto_allowed(name) for name in _sensitive_mcp)
+fails += not ok
+print(f"[{'OK ' if ok else 'ОШИБКА'}] интеграции с токенами/API, аккаунтами и финансовыми данными не auto-approve")
 # интеграции: действие коннектора «только чтение» разрешается без вопроса, изменение — ждёт ответа
 mike.state["integration_active"] = True
 ok = mike.approval_request({"tool_name": "mcp__claude_ai_Vercel__list_projects", "input": {}}) == {"allow": True}
