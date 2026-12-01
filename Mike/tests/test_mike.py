@@ -6326,6 +6326,37 @@ class TestPlugins(unittest.TestCase):
         self.assertNotIn("side-effect", errors)
         self.assertFalse(os.path.exists(marker))
 
+    def test_reload_publishes_registry_atomically(self):
+        plugin = os.path.join(self.dir, "delayed.py")
+        with open(plugin, "w", encoding="utf-8") as f:
+            f.write("TRIGGERS = ['delayed']\ndef run(text):\n    return 'ok'\n")
+        previous_registry = plugins.all_plugins()
+        entered, release = threading.Event(), threading.Event()
+        original_loader = plugins._load_py
+        reload_result = []
+
+        def delayed_loader(path):
+            if path == plugin:
+                entered.set()
+                if not release.wait(3):
+                    raise TimeoutError("test release timed out")
+            return original_loader(path)
+
+        with mock.patch.object(plugins, "_load_py", side_effect=delayed_loader):
+            worker = threading.Thread(target=lambda: reload_result.append(plugins.reload()), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2), "reload did not reach delayed loader")
+                visible = plugins.all_plugins()
+                self.assertIs(visible, previous_registry)
+                self.assertNotIn("delayed", visible)
+            finally:
+                release.set()
+                worker.join(timeout=3)
+        self.assertFalse(worker.is_alive(), "reload worker did not finish")
+        self.assertEqual(len(reload_result), 1)
+        self.assertIn("delayed", plugins.all_plugins())
+
     def test_match_ignores_unbounded_free_form_text(self):
         self.assertIsNone(plugins.match("a" * 513))
 
