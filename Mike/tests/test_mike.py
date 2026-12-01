@@ -42,16 +42,10 @@ class TestUIBridgeContract(unittest.TestCase):
         mike_path = os.path.join(MIKE_DIR, "mike.py")
         with open(mike_path, encoding="utf-8") as source:
             code = source.read()
-        self.assertRegex(
-            code,
-            r"ui\\.on_text\\s*=\\s*lambda text:\\s*_start_background_task\\(\\s*"
-            r"ui_send_text,\\s*[\"']ui-text-request[\"']",
-        )
-        self.assertRegex(
-            code,
-            r"ui\\.on_dictate\\s*=\\s*lambda:\\s*_start_background_task\\(\\s*"
-            r"ui_dictate,\\s*[\"']ui-dictation[\"']",
-        )
+        self.assertIn("ui.on_text = lambda text: _start_background_task(", code)
+        self.assertIn('ui_send_text, "ui-text-request", text', code)
+        self.assertIn("ui.on_dictate = lambda: _start_background_task(", code)
+        self.assertIn('ui_dictate, "ui-dictation"', code)
 
     def test_javascript_api_calls_have_python_implementations(self):
         import ui
