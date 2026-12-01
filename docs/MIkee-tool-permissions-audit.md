@@ -79,3 +79,10 @@ Build a registry that only *routes* tools and centralizes decision logic. It mus
 ## Status
 
 The metadata contract is implemented in `Mike/mike/tool_registry.py` and tested in `Mike/tests/test_tool_registry.py`. It validates stable ids, origin/effect metadata, explicit read-only auto-approval eligibility, duplicate registration, immutable snapshots, and fail-closed unknown-tool decisions. The first narrow runtime adapter now registers Code Agent request-local tools and checks read-tool decisions through the registry; write/system tools remain subject to the existing approval/mode logic. MCP read auto-approval also uses the descriptor policy after the existing name heuristic. CI validation of this Code Agent adapter is pending. The next step is a narrow adapter migration only after the descriptor/policy contract is green.
+
+
+## Registry adapter validation checkpoint — Code Agent
+
+- **CI run 46684942439 SUCCESS** on commit `2e189c20bcca1cbd0a6f5128d37cef4a6d03b9e5`: Windows **502 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46684942439.
+- The Code Agent's per-request tool inventory is now represented by descriptors and checked at dispatch: unregistered names fail closed; read tools must pass the descriptor read policy; write and system tools continue to follow existing confirmation and selected-mode rules.
+- This adapter intentionally leaves user-selected `acceptEdits` behavior separate from registry auto-approval. A shell/program command remains individually confirmed.
