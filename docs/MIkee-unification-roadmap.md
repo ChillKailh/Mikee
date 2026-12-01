@@ -91,7 +91,7 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Current status (updated 2026-12-01)
 
 - **Phase 0 — Baseline and safety: complete.** The repository/module inventory, storage and startup boundaries, and CI entry points have been reviewed. The workflow now checks the `Python/` resources on push and pull requests.
-- **Phase 1 — Architecture contracts: in progress.** The top-level import graph has no confirmed direct cycles in the scanned modules; deferred runtime links remain. Shared-state and worker ownership have been mapped. `TaskRegistry` and Telegram workers are tested, but central service orchestration and voice shutdown/resume still lack direct contract tests. Add those tests before extracting a lifecycle coordinator.
+- **Phase 1 — Architecture contracts: in progress.** A first lifecycle primitive was extracted as `service_lifecycle.py`; service-specific sequencing and rollback remain in `mike.py`. The top-level import graph has no confirmed direct cycles in the scanned modules; deferred runtime links remain. Shared-state and worker ownership have been mapped. `TaskRegistry` and Telegram workers are tested, but central service orchestration and voice shutdown/resume still lack direct contract tests. Add those tests before extracting a lifecycle coordinator.
 - **Phase 2 — Core and AI runtime: started with incremental extractions.** Three helper groups have been moved out of `mike.py`:
   - `recurrence.py`: recurring schedule phrase parsing.
   - `text_utils.py`: text normalization and yes/no confirmation helpers.
