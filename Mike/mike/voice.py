@@ -678,7 +678,20 @@ def resume_voice_services():
     _voice_shutdown.clear()
     _listen_cancel.clear()
     if state.get("wake"):
-        mic.start()
+        try:
+            started = mic.start()
+        except Exception as exc:
+            print(f"микрофон: не удалось восстановить прослушивание: {type(exc).__name__}: {exc}")
+            started = False
+        if started is False and not _voice_shutdown.is_set() and state.get("wake"):
+            # Не оставлять UI/режим пробуждения включённым при недоступном устройстве.
+            state["wake"] = False
+            try:
+                ui.info(wake=False)
+            except Exception:
+                pass
+            return False
+    return True
 
 
 def stop_voice_services(timeout=3.0):
