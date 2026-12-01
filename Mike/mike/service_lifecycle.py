@@ -23,6 +23,7 @@ def join_threads_until_timeout(threads, timeout=5.0, current_thread=None,
         worker.join(timeout=max(0.0, deadline - monotonic()))
     return [worker for worker in workers if worker is not current and worker.is_alive()]
 
+
 def run_stop_sequence(steps, restore):
     """Run named stop callbacks in order and restore after the first failure.
 
@@ -40,6 +41,7 @@ def run_stop_sequence(steps, restore):
             restore()
             return False, name
     return True, None
+
 
 def start_reusable_workers(targets, stop_event, existing_threads, *,
                            thread_factory=None, join_timeout=0.5):
