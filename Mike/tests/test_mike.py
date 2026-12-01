@@ -1360,7 +1360,7 @@ class TestLocalCodeSafety(unittest.TestCase):
                                     approve=lambda payload: approved.append(payload) or {"allow": True})
         self.assertTrue(result["ok"])
         execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
-        self.assertEqual(approved[0]["input"]["working_dir"], self.project)
+        self.assertEqual(approved[0]["input"]["working_dir"], os.path.realpath(self.project))
 
     def test_cancel_before_local_tool_prevents_file_write(self):
         def fake_chat(_messages, **kwargs):
@@ -3572,7 +3572,7 @@ class TestSnippetExpander(unittest.TestCase):
         desktop.keyboard.is_pressed = lambda k: False
 
         class Now:   # запускаем «поток» сразу — для проверки
-            def __init__(self, target, args=(), daemon=None):
+            def __init__(self, target, args=(), daemon=None, name=None):
                 self.t, self.a = target, args
 
             def start(self):
