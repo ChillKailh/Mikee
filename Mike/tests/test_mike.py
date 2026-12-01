@@ -1815,11 +1815,15 @@ class TestMCPConfig(unittest.TestCase):
             cursor = cursor["next"]
         args = mcp_connectors._safe_args({
             "Authorization": "Bearer secret",
+            "private": "confidential value",
+            "privateData": "sensitive field",
             "deep": nested,
             "long": "x" * 3000,
             "list": list(range(150)),
         })
         self.assertEqual(args["Authorization"], "[скрыто]")
+        self.assertEqual(args["private"], "[скрыто]")
+        self.assertEqual(args["privateData"], "[скрыто]")
         self.assertEqual(args["long"], "x" * 2000)
         self.assertEqual(len(args["list"]), 100)
         self.assertIn("[глубина скрыта]", str(args["deep"]))
