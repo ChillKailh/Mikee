@@ -153,3 +153,10 @@ Regression test now verifies load_skill metadata only when a skill catalog exist
 - Current branch compare: 274 ahead/0 behind; 42 changed files; main remains db0bac91034f3506c130e5150096a49a171a7ebe. Work is not merged.
 - Additional test coverage this session includes registry thread races, descriptor metadata controls, explicit origin-gating, conditional skill reads, personal-data name blocks, sensitive credential-label redaction, bilingual Screen Agent secret/risk terms, and expanded project credential-file paths.
 - Remaining architecture work and real-machine validation are still required; this prototype/audit does not assert universal registry enforcement or subprocess sandboxing.
+
+
+## Credential path hardening checkpoint (2026-12-01)
+
+- Path denylist now includes common OAuth/auth JSON files, vault-token files and secret YAML/TOML files; sensitive directories include `.secrets`, `secrets`, and `vault`.
+- Added regression coverage for case variants and credential-file/directory families. Intermediate malformed test-source commits failed CI and were diagnosed; `test_mike.py` was restored from the prior green commit and the intended tests reapplied. Final run 46694906843 succeeded: Windows 511 tests, zero failures; Linux syntax/Ruff passed; artifact diagnostics inspected. https://github.com/ChillKailh/Mikee/actions/runs/46694906843
+- Code checkpoint `e4cee3cab501590c69753aa30574af3f530b88ed`, branch 282 ahead/0 behind, 42 changed files, main unchanged. This is a path-based heuristic denylist, not a substitute for secret scanning or a sandbox.

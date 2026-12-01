@@ -448,3 +448,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added/expanded this session: registry concurrency tests, descriptor control-character validation, explicit origin allowlist at descriptor and decision layers, conditional load_skill read inventory test, common secret-field sanitizer coverage, Screen Agent sensitive-input and risky-action confirmation coverage in English/Russian, MCP personal-data auto-read negative cases, sensitive project-file path regression list.
 - Several intermediate CI failures were surfaced and corrected: malformed concurrency-test syntax, incorrect control-character test literals, Screen Agent test-source line escape, and an overly broad load_skill inventory assumption. They are documented at their checkpoints; none were suppressed or bypassed.
 - Still incomplete: full tool runtime unification, built-in/Plugins/Skills/Desktop registry dispatch, full Phase 1–5 architecture/data consolidation, and real Windows hardware validation (UI/audio/voice/Ollama/installer/shutdown). No claim that these are completed.
+
+
+## Phase 1 follow-up — credential path hardening (2026-12-01)
+
+- Expanded `SECRET_NAMES` to cover common OAuth/auth JSON files, vault token names, and secrets YAML/TOML files. Added sensitive directory exclusions for `.secrets`, `secrets`, and `vault`.
+- Regression coverage expanded for `.envrc`/`.env.local` variants, OAuth/auth files, client-secret JSON, secret directories, service-account/default-credential files, Terraform state, private-key containers, and case variants.
+- An intermediate test-file edit produced syntax failures; logs identified the exact malformed test source. Restored `test_mike.py` from the previously green checkpoint and reapplied only the intended regression additions. Final CI run **46694906843 SUCCESS**: Windows **511 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected (`checks.log`: 511 tests, 0 failures, all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46694906843
+- Validated code commit: `e4cee3cab501590c69753aa30574af3f530b88ed`. Current branch compare: **282 ahead, 0 behind**, 42 changed files; main remains `db0bac91034f3506c130e5150096a49a171a7ebe`. Work remains unmerged.
