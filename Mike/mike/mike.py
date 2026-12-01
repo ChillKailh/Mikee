@@ -2783,25 +2783,26 @@ def _stop_background_services(timeout=5.0):
     if research_cancel is not None:
         research_cancel.set()
     request_voice_shutdown()
-    if not background_tasks.wait_or_restore(
-        lambda: _LONG_TASKS.wait(timeout=timeout), _restore_background_services
-    ):
-        print("[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.")
-        return False
-    if not lecture_job.wait(timeout=timeout):
-        print("[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.")
-        _restore_background_services()
-        return False
-    if not home.stop_refreshes(timeout=timeout):
-        print("[виджеты] сетевые обновления ещё выполняются; закрытие отменено.")
-        _restore_background_services()
-        return False
-    if not _stop_core_services(timeout=timeout):
-        print(f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.")
-        _restore_background_services()
-        return False
-    if not _stop_app_services(timeout=timeout):
-        _restore_background_services()
+    stop_steps = (
+        ("tasks", lambda: _LONG_TASKS.wait(timeout=timeout)),
+        ("lecture", lambda: lecture_job.wait(timeout=timeout)),
+        ("home", lambda: home.stop_refreshes(timeout=timeout)),
+        ("core", lambda: _stop_core_services(timeout=timeout)),
+        ("app", lambda: _stop_app_services(timeout=timeout)),
+    )
+    stopped, failed_step = service_lifecycle.run_stop_sequence(
+        stop_steps, _restore_background_services
+    )
+    if not stopped:
+        messages = {
+            "tasks": "[фоновые задачи] экранный агент, исследование, эксперт или сборка возможности ещё выполняются; выход отменён.",
+            "lecture": "[запись] расшифровка ещё выполняется; закрытие отменено, аудио и задача сохранены.",
+            "home": "[виджеты] сетевые обновления ещё выполняются; закрытие отменено.",
+            "core": f"[службы] периодические циклы не остановились за {timeout:g} с; закрытие отменено.",
+        }
+        message = messages.get(failed_step)
+        if message:
+            print(message)
         return False
     if config.TG_ENABLED:
         if tg.is_worker_thread():
