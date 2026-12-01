@@ -112,6 +112,13 @@ class TestIntegrationAllowlistPersistence(unittest.TestCase):
             # Invalid persisted values make the whole allowlist fail closed.
             self.assertEqual(integration_policy.load_integration_allowlist(path), set())
 
+    def test_oversized_allowlist_file_fails_closed_before_json_parse(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "allow.json")
+            with open(path, "wb") as file:
+                file.write(b" " * (integration_policy._ALLOWLIST_MAX_FILE_BYTES + 1))
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+
     def test_write_deduplicates_sorts_and_roundtrips(self):
         with tempfile.TemporaryDirectory() as temp:
             path = os.path.join(temp, "allow.json")

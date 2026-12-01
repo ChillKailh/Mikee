@@ -10,6 +10,7 @@ from tool_registry import ToolDescriptor, ToolRegistry
 
 _ALLOWLIST_LOCK = threading.RLock()
 _ALLOWLIST_MAX_ENTRIES = 5000
+_ALLOWLIST_MAX_FILE_BYTES = 5 * 1024 * 1024
 _ALLOWLIST_MAX_NAME_LENGTH = 200
 
 
@@ -98,6 +99,8 @@ def load_integration_allowlist(path):
     with _ALLOWLIST_LOCK:
         try:
             with open(path, encoding="utf-8") as source:
+                if os.fstat(source.fileno()).st_size > _ALLOWLIST_MAX_FILE_BYTES:
+                    return set()
                 data = json.load(source)
         except (OSError, UnicodeError, json.JSONDecodeError):
             return set()
