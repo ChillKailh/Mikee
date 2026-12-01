@@ -624,7 +624,7 @@ def run_skill(spec: dict) -> str:
 
 def run_phrase(phrase: str):
     """Шаг навыка «команда»: фраза выполняется как обычная голосовая команда Mike."""
-    return try_local_command(phrase)
+    return try_local_command(phrase, voice=state.get("voice", True))
 
 
 TASK_WEB = r"новост|курс|цен|погод|тренд|свеж|сегодня|вчера|недел|вышл|релиз|событи|что нового|анонс|акци|матч"
@@ -965,14 +965,14 @@ def macro_command(t: str, text: str):
     return None
 
 
-def chain_command(text: str):
+def chain_command(text: str, voice: bool = False):
     """«Открой хром и потом новая вкладка» — несколько команд подряд. None — не цепочка."""
     parts = macros.split_chain(re.sub(r"^\s*(майк|mike)[\s,]+", "", text.strip(), flags=re.I))
     if len(parts) < 2:
         return None
     replies = []
     for i, p in enumerate(parts):
-        r = try_local_command(p)
+        r = try_local_command(p, voice=voice)
         if r is None:
             done = f" Выполнил {i} из {len(parts)}." if i else ""
             return f"Не понял команду «{p}».{done}"
@@ -1070,7 +1070,7 @@ def learning_command(t: str, original: str):
     return None
 
 
-def try_local_command(text: str):
+def try_local_command(text: str, voice: bool = False):
     """Возвращает ответ Mike, если команда выполнена локально, иначе None."""
     t = norm(text)
     t = re.sub(r"^(майк|mike)\s+", "", t)
@@ -1116,7 +1116,7 @@ def try_local_command(text: str):
             return confirm_pending(pend)
 
     # --- цепочка: «открой хром и потом новая вкладка» — каждая часть как отдельная команда ---
-    reply = chain_command(text)
+    reply = chain_command(text, voice=voice)
     if reply is not None:
         return reply
 
@@ -1460,7 +1460,7 @@ def run_compound(parts: list, voice: bool) -> str:
     replies = []
     for i, part in enumerate(parts):
         part = re.sub(r"^(в нём|в нем|там|в браузере)( же)?\s+", "", part, flags=re.I)
-        r = try_local_command(part)
+        r = try_local_command(part, voice=voice)
         if r is None:          # часть — не команда: спросить локальную модель только про неё
             r = ask_local_model(part, text_mode=not voice)
         if r:
@@ -2335,7 +2335,7 @@ def repeat_command(t: str):
     state["repeating"] = True
     try:
         parts = split_compound(last)
-        reply = run_compound(parts, state.get("voice", True)) if len(parts) > 1 else try_local_command(last)
+        reply = run_compound(parts, state.get("voice", True)) if len(parts) > 1 else try_local_command(last, voice=state.get("voice", True))
     finally:
         state["repeating"] = False
     return reply or "Повторил."
@@ -2358,7 +2358,7 @@ def process_text(text: str, voice: bool = True):
         if len(parts) > 1:      # «открой браузер и зайди на ютуб» — каждая часть по очереди
             reply = run_compound(parts, voice)
         else:
-            reply = try_local_command(text)
+            reply = try_local_command(text, voice=voice)
         model, reason = "без ИИ", "команда или навык — выполнено без ИИ"
         if reply is not None:   # для «повтори» / «ещё раз»
             tn = norm(text)
