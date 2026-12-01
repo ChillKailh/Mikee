@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 import threading
+from unittest import mock
 
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
 sys.path.insert(0, MIKE_DIR)
@@ -68,7 +69,7 @@ class TestToolDescriptor(unittest.TestCase):
         import local_code
         tools = local_code._tool_definitions(True, project=None, web_enabled=True)
         registry = local_code._registry_for_tools(tools)
-        for name in ("list_files", "read_file", "search_files", "load_skill", "mike_web_search", "mike_open_page"):
+        for name in ("list_files", "read_file", "search_files", "mike_web_search", "mike_open_page"):
             with self.subTest(name=name):
                 self.assertTrue(registry.evaluate(name).auto_allowed)
                 self.assertEqual(registry.get(name).effect, "read")
@@ -78,6 +79,17 @@ class TestToolDescriptor(unittest.TestCase):
                 self.assertFalse(decision.auto_allowed)
                 self.assertTrue(decision.requires_confirmation)
         self.assertTrue(registry.get("remember_project").sensitive)
+
+    def test_skill_read_tool_is_registered_only_when_skills_exist(self):
+        import local_code
+        with mock.patch.object(local_code.agent_extensions, "list_skills", return_value=[
+            {"id": "safe-skill", "description": "test skill"}
+        ]):
+            tools = local_code._tool_definitions(True, project="fake-project", web_enabled=False)
+        registry = local_code._registry_for_tools(tools)
+        decision = registry.evaluate("load_skill")
+        self.assertTrue(decision.auto_allowed)
+        self.assertEqual(registry.get("load_skill").effect, "read")
 
     def test_plan_mode_registry_contains_only_read_tools(self):
         import local_code
