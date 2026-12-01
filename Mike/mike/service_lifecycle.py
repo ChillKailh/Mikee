@@ -12,13 +12,14 @@ def join_threads_until_timeout(threads, timeout=5.0, current_thread=None,
     """Join workers against one deadline and return those still alive.
 
     The calling thread is never joined. A single deadline prevents a timeout
-    from being multiplied by the number of workers.
+    from being multiplied by the number of workers. Unstarted thread objects
+    are skipped because they cannot be joined and are not active workers.
     """
     current = current_thread if current_thread is not None else threading.current_thread()
     deadline = monotonic() + max(0.0, float(timeout))
     workers = tuple(threads)
     for worker in workers:
-        if worker is current:
+        if worker is current or worker.ident is None:
             continue
         worker.join(timeout=max(0.0, deadline - monotonic()))
     return [worker for worker in workers if worker is not current and worker.is_alive()]
@@ -124,9 +125,9 @@ def start_generation_workers(targets, stop_event, existing_threads, *,
 class RestartWhenIdle:
     """Run one restart callback after an old worker generation exits.
 
-    One reaper owns all pending joins. Cancelling clears its callback but does
-    not create another waiter; a later request can attach a new callback and
-    additional workers to that same reaper.
+    One reaper owns all pending joins. Cancelling clears its callback but
+    does not create another waiter; a later request can attach a new callback
+    and additional workers to that same reaper.
     """
 
     def __init__(self, *, thread_factory=None, thread_name="Mike-restart-when-idle"):
