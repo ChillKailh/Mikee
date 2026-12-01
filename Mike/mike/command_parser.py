@@ -3,6 +3,7 @@
 Модуль только делит распознанный текст на команды. Выполнение и разрешения остаются
 в Mike и не переносятся в этот парсер.
 """
+import difflib
 import re
 
 
@@ -28,3 +29,17 @@ def split_compound(text: str) -> list:
     if len(parts) < 2 or not re.match(rf"({COMPOUND_VERBS})\b", first):
         return [t]
     return parts
+
+
+VERBS = ("открой", "запусти", "включи", "выключи", "отключи", "покажи", "закрой", "скрой", "выведи", "удали")
+
+
+def canonical_verbs(t: str) -> str:
+    """Первое слово команды приводим к нужному глаголу: «открою окно» -> «открой окно»."""
+    parts = t.split(" ", 1)
+    if len(parts) < 2 or parts[0] in VERBS:
+        return t
+    best = max(VERBS, key=lambda v: difflib.SequenceMatcher(None, parts[0], v).ratio())
+    if difflib.SequenceMatcher(None, parts[0], best).ratio() >= 0.75:
+        return best + " " + parts[1]
+    return t
