@@ -2890,6 +2890,24 @@ class TestBuiltin(unittest.TestCase):
                 sch.cancel_all()
         self.assertEqual([item["text"] for item in sch.items], ["cancel me"])
 
+    def test_scheduler_survives_alert_callback_exception(self):
+        builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
+        delivered = []
+        second_delivered = threading.Event()
+
+        def alert(text):
+            delivered.append(text)
+            if text == "first":
+                raise RuntimeError("notification backend failure")
+            if text == "second":
+                second_delivered.set()
+
+        sch = builtin.Scheduler(alert)
+        sch.add(time.time(), "first", "timer")
+        sch.add(time.time(), "second", "timer")
+        self.assertTrue(second_delivered.wait(6), "scheduler stopped after alert exception")
+        self.assertEqual(delivered, ["first", "second"])
+
     def test_scheduler_persistence(self):
         builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
         fired = []
