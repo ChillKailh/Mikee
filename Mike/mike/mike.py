@@ -2774,21 +2774,10 @@ def _restore_background_services():
 
 def _stop_background_services(timeout=5.0):
     """Остановить внешние входы, затем задачи и зависимые службы в безопасном порядке."""
-    if config.TG_ENABLED:
-        # Из обработчика Telegram нельзя закрывать пул, который сейчас выполняет этот же handler.
+    if config.TG_ENABLED and tg.is_worker_thread():
         # Проверяем до любых сигналов остановки, чтобы не оставить приложение наполовину выключенным.
-        if tg.is_worker_thread():
-            print("[telegram] выход из обработчика Telegram отменён; повторите из окна Mike.")
-            return False
-        try:
-            if not tg.stop(timeout=timeout):
-                print("[telegram] обработчики ещё выполняются; закрытие отменено.")
-                _restore_background_services()
-                return False
-        except Exception as exc:
-            print(f"[telegram] не удалось дождаться остановки: {type(exc).__name__}: {exc}")
-            _restore_background_services()
-            return False
+        print("[telegram] выход из обработчика Telegram отменён; повторите из окна Mike.")
+        return False
 
     active_recorder = globals().get("recorder")
     if active_recorder is not None and active_recorder.busy:
@@ -2797,6 +2786,17 @@ def _stop_background_services(timeout=5.0):
             print(f"[запись] аудио сохранено перед закрытием: {saved}")
         except Exception as exc:
             print(f"[запись] не удалось безопасно завершить запись: {type(exc).__name__}: {exc}")
+            return False
+
+    if config.TG_ENABLED:
+        try:
+            if not tg.stop(timeout=timeout):
+                print("[telegram] обработчики ещё выполняются; закрытие отменено.")
+                _restore_background_services()
+                return False
+        except Exception as exc:
+            print(f"[telegram] не удалось дождаться остановки: {type(exc).__name__}: {exc}")
+            _restore_background_services()
             return False
     screen_agent.stop()
     research_cancel = _research.get("cancel")
