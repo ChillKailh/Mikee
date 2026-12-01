@@ -16,9 +16,15 @@ import winsound
 
 import background_tasks
 import recurrence
+import text_utils
 
 RECUR_DAYS = recurrence.RECUR_DAYS
 parse_recurring = recurrence.parse_recurring
+norm = text_utils.norm
+YES = text_utils.YES
+NO = text_utils.NO
+is_yes = text_utils.is_yes
+is_no = text_utils.is_no
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -281,18 +287,7 @@ def wake_loop(stop_event=None):
                     handle_wake_audio(audio)
                 mic.drain()
         except Exception as e:
-            print("wake:", e)
-            if stop_event.wait(1):
-                break
-
-
-# ---------- Локальные команды (без нейросети) ----------
-def norm(s: str) -> str:
-    return re.sub(r"[^\w\s]", "", s.lower()).strip()
-
-
-YES = {"да", "подтверждаю", "сохрани", "сохраняй", "давай", "ок", "окей", "конечно", "удаляй", "да сохрани", "да удали"}
-NO = {"нет", "отмена", "отмени", "не надо", "не нужно", "стоп"}
+            pr, "стоп"}
 
 
 def is_yes(t: str) -> bool:
