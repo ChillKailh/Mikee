@@ -2851,6 +2851,45 @@ class TestBuiltin(unittest.TestCase):
         self.assertIsNone(builtin.handle("расскажи анекдот", self.s))
         self.assertIsNone(builtin.handle("открой телеграм", self.s))  # это программа, не сайт
 
+    def test_scheduler_rejects_invalid_reminder_values(self):
+        builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
+        sch = builtin.Scheduler(lambda _text: None)
+        for when, text, kind in ((float("nan"), "text", "timer"),
+                                 (True, "text", "timer"),
+                                 (time.time(), "", "timer"),
+                                 (time.time(), "x" * 2001, "timer"),
+                                 (time.time(), "text", "")):
+            with self.subTest(when=when, text=text[:8], kind=kind):
+                with self.assertRaises(ValueError):
+                    sch.add(when, text, kind)
+        self.assertEqual(sch.items, [])
+
+    def test_scheduler_atomic_save_failure_preserves_file_and_memory(self):
+        builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
+        sch = builtin.Scheduler(lambda _text: None)
+        sch.add(time.time() + 3600, "existing", "timer")
+        with open(builtin.REMINDERS_FILE, encoding="utf-8") as source:
+            original = source.read()
+        with mock.patch.object(builtin.os, "replace", side_effect=OSError("disk unavailable")):
+            with self.assertRaises(OSError):
+                sch.add(time.time() + 3600, "new", "timer")
+        with open(builtin.REMINDERS_FILE, encoding="utf-8") as source:
+            self.assertEqual(source.read(), original)
+        self.assertEqual([item["text"] for item in sch.items], ["existing"])
+        self.assertEqual(os.listdir(os.path.dirname(builtin.REMINDERS_FILE)), ["r.json"])
+
+    def test_scheduler_cancel_rolls_back_on_persistence_failure(self):
+        builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
+        sch = builtin.Scheduler(lambda _text: None)
+        when = time.time() + 3600
+        sch.add(when, "cancel me", "timer")
+        with mock.patch.object(builtin.os, "replace", side_effect=OSError("disk unavailable")):
+            with self.assertRaises(OSError):
+                sch.cancel(when, "cancel me")
+            with self.assertRaises(OSError):
+                sch.cancel_all()
+        self.assertEqual([item["text"] for item in sch.items], ["cancel me"])
+
     def test_scheduler_persistence(self):
         builtin.REMINDERS_FILE = os.path.join(tempfile.mkdtemp(), "r.json")
         fired = []
