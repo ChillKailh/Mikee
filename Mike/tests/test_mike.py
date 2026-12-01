@@ -1258,6 +1258,24 @@ class TestTelegramWorkerQueues(unittest.TestCase):
                                         lambda _data: "", log=self.logs.append)
         self.bot.owner = 12345
 
+    def test_telegram_background_worker_redacts_bot_token_from_logs(self):
+        import threading
+
+        token = self.bot.token
+        stop = threading.Event()
+        inbox = telegram_bot.queue.Queue()
+
+        def fail_with_token_url():
+            stop.set()
+            raise RuntimeError(telegram_bot.FILE_API.format(
+                token=token, path="documents/private.ogg"))
+
+        inbox.put((fail_with_token_url, (), {}))
+        self.bot._consume_background(inbox, stop)
+        self.assertTrue(self.logs)
+        self.assertNotIn(token, "\n".join(self.logs))
+        self.assertIn("[REDACTED]", "\n".join(self.logs))
+
     def test_telegram_file_download_errors_redact_bot_token(self):
         token = self.bot.token
         url = telegram_bot.FILE_API.format(token=token, path="documents/private.ogg")
@@ -5587,6 +5605,22 @@ class TestSecretStoreNames(unittest.TestCase):
                 f.write("dpapi:ZmFrZQ==")
             with mock.patch.object(secret_store, "HERE", temp):
                 self.assertEqual(secret_store.read_encrypted(path), "")
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI only")
+    def test_dpapi_roundtrip_and_legacy_file_migration(self):
+        import secret_store
+
+        with tempfile.TemporaryDirectory() as temp:
+            plain = os.path.join(temp, "legacy.txt")
+            encrypted = os.path.join(temp, "legacy.secret")
+            with open(plain, "w", encoding="utf-8") as file:
+                file.write("legacy-secret-value")
+            with mock.patch.object(secret_store, "HERE", temp):
+                self.assertEqual(secret_store.read("legacy"), "legacy-secret-value")
+                self.assertEqual(secret_store.read_encrypted(encrypted), "legacy-secret-value")
+                self.assertFalse(os.path.exists(plain))
+                secret_store.write("roundtrip", "roundtrip-secret-value")
+                self.assertEqual(secret_store.read("roundtrip"), "roundtrip-secret-value")
 
     def test_legacy_secret_remains_readable_when_dpapi_migration_fails(self):
         import secret_store
