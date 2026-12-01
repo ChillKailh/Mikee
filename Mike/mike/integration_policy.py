@@ -33,7 +33,10 @@ def integration_auto_allowed(tool):
 
     action = tool.rsplit("__", 1)[-1].casefold()
     tokens = re.findall(r"[a-z0-9]+", action)
-    if not tokens or any(token in _NEVER_AUTO for token in tokens):
+    if not tokens or any(
+        token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
+        for token in tokens
+    ):
         return False
 
     # Some providers prefix an operation with their service name (for example
