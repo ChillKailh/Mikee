@@ -502,3 +502,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added regression coverage for control characters, oversized names and entry-count caps. Updated existing malformed-file expectation to match the stricter fail-closed contract.
 - Intermediate CI failures were investigated from the uploaded diagnostics, not hidden: two failures showed an obsolete filtering expectation and incorrect escaped control-character literals; another syntax check caught a literal escaped newline in the test source. Corrected the expectations/literals and re-ran CI.
 - Final validated commit `951ae333aa35cde4cd01616b1526f5ed06ec1759`, workflow run **46696620044 SUCCESS**: Windows **513 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected `checks.log` (513/0, all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46696620044
+
+
+## Phase 4 follow-up — mixed-language birth-data tool names (2026-12-01)
+
+- Code review found a narrow false-negative in the conservative MCP auto-approval heuristic: a mixed-language tool name combining English `birth` with Russian `рождения` was not covered by the existing English birth/date or Russian date/birth checks.
+- Added a mixed-language identity-sensitive name combination check and a regression case `get_birth_рождения`. Existing read-oriented birth-rate statistics names remain intentionally allowed by the more specific checks.
+- Commits: policy `2803c1f1426958647797f93df4e024aa5f1687af`; regression `7fd931277cfa080fe3d043c0168e40f52d7afb5d`.
+- CI run **46697973887** was observed `in_progress` for the regression commit at the time of this checkpoint. No local checkout is available for running tests here; validation is pending completion of that workflow. Source review confirms the new check and test are present.
+- Branch compare at this checkpoint: **312 commits ahead, 0 behind** `main`; main remains at `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge performed.
