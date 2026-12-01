@@ -87,6 +87,56 @@ def _valid_tool_calls(value) -> list:
     return value
 
 
+MAX_TAGS_RESPONSE_BYTES = 1_000_000
+
+
+def list_models(*, timeout=3.0) -> list:
+    """Return installed model tags from Ollama's bounded /api/tags response."""
+    try:
+        request_timeout = float(timeout)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise LocalModelError("Некорректный тайм-аут запроса к каталогу Ollama.") from exc
+    if not math.isfinite(request_timeout) or request_timeout <= 0:
+        raise LocalModelError("Тайм-аут каталога Ollama должен быть положительным числом.")
+    request_timeout = min(request_timeout, MAX_REQUEST_TIMEOUT)
+    request = urllib.request.Request(
+        config.OLLAMA_URL.rstrip("/") + "/api/tags",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=request_timeout) as response:
+            length = response.headers.get("Content-Length")
+            if length:
+                try:
+                    if int(length) > MAX_TAGS_RESPONSE_BYTES:
+                        raise LocalModelError("Каталог моделей Ollama превышает допустимый размер.")
+                except ValueError as exc:
+                    raise LocalModelError("Ollama вернула некорректный Content-Length каталога моделей.") from exc
+            raw = response.read(MAX_TAGS_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_TAGS_RESPONSE_BYTES:
+                raise LocalModelError("Каталог моделей Ollama превышает допустимый размер.")
+    except LocalModelError:
+        raise
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(800).decode("utf-8", "replace") if exc.fp else ""
+        raise LocalModelError(f"Ollama ответила HTTP {exc.code} при чтении каталога: {detail[:300]}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise LocalModelError(
+            f"Нет соединения с Ollama по адресу {config.OLLAMA_URL} ({reason}). Запустите Ollama и повторите."
+        ) from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise LocalModelError("Ollama вернула каталог моделей в неизвестном формате.") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        raise LocalModelError("Ollama вернула каталог без корректного списка models.")
+    return [
+        item["name"] for item in payload["models"]
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]
+    ]
+
+
 def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
     """Единственный активный локальный запрос: очередь и сеть используют общий тайм-аут."""
     raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
