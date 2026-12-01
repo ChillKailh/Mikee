@@ -30,6 +30,7 @@ import macros  # noqa: E402
 import plugins  # noqa: E402
 import telegram_bot  # noqa: E402
 import background_tasks  # noqa: E402
+import recurrence  # noqa: E402
 
 
 class TestBackgroundTaskRegistry(unittest.TestCase):
@@ -3017,19 +3018,6 @@ class TestScenariosAndEffort(unittest.TestCase):
         self.assertEqual(router.route_assist_effort("что угодно", "fast", manual="max")[0], "max")
 
 
-def _mike_functions(*names):
-    """Функции из mike.py без запуска Mike (он занимает микрофон): берём из исходника."""
-    import ast
-    import re as _re
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike", "mike.py"),
-               encoding="utf-8").read()
-    nodes = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in names) or
-             (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in names for t in n.targets))]
-    ns = {"json": json, "re": _re}
-    exec(compile(ast.Module(nodes, []), "mike.py", "exec"), ns)
-    return ns
-
-
 class TestTelegramAndTasks(unittest.TestCase):
     def test_telegram_state_load_normalizes_corrupt_json_shapes(self):
         import telegram_bot as tb
@@ -3059,8 +3047,7 @@ class TestTelegramAndTasks(unittest.TestCase):
             self.assertEqual(os.listdir(os.path.dirname(tb.STATE_FILE)), ["telegram.json"])
 
     def test_parse_recurring(self):
-        ns = _mike_functions("RECUR_DAYS", "parse_recurring")
-        p = ns["parse_recurring"]
+        p = recurrence.parse_recurring
         self.assertEqual(p("Каждое утро в 9 присылай новости про ИИ"), (list(range(7)), "09:00", "новости про ии", False))
         self.assertEqual(p("По будням в 18:30 напоминай выпить воду"), ([0, 1, 2, 3, 4], "18:30", "выпить воду", True))
         self.assertEqual(p("Каждый вечер присылай курс доллара")[1], "20:00")
