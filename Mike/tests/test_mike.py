@@ -48,15 +48,22 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn('ui_dictate, "ui-dictation"', code)
         self.assertIn('ui.on_quick = _quick_ask_tracked', code)
         self.assertIn('_LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")', code)
+        self.assertIn('_LONG_TASKS.wait(timeout=timeout, allow_current=True)', code)
 
     def test_javascript_api_calls_have_python_implementations(self):
         import ui
 
-        html_path = os.path.join(MIKE_DIR, "ui.html")
-        with open(html_path, encoding="utf-8") as source:
-            html = source.read()
+        html = []
+        for filename in ("ui.html", "quick.html", "overlay.html"):
+            html_path = os.path.join(MIKE_DIR, filename)
+            with open(html_path, encoding="utf-8") as source:
+                html.append(source.read())
+        javascript = "\\n".join(html)
         javascript_methods = set(re.findall(
-            r"\bapi\(\)\s*\.\s*([A-Za-z_]\w*)", html
+            r"\bapi\(\)\s*\.\s*([A-Za-z_]\w*)", javascript
+        ))
+        javascript_methods.update(re.findall(
+            r"window\\.pywebview\\.api\\.([A-Za-z_]\\w*)", javascript
         ))
         python_methods = {
             name for name in dir(ui.Api)
