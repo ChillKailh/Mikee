@@ -287,17 +287,12 @@ def wake_loop(stop_event=None):
                     handle_wake_audio(audio)
                 mic.drain()
         except Exception as e:
-            pr, "стоп"}
+            print("wake:", e)
+            if stop_event.wait(1):
+                break
 
 
-def is_yes(t: str) -> bool:
-    return t in YES or t.startswith("да ")
-
-
-def is_no(t: str) -> bool:
-    return t in NO
-
-
+# ---------- Локальные команды (без нейросети) ----------
 def confirm_pending(pend: dict) -> str:
     if pend["kind"] == "save_skill":
         skills.save(pend["spec"])
