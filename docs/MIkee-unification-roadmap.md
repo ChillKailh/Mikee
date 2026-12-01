@@ -91,12 +91,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Current status (updated 2026-12-01)
 
 - **Phase 0 — Baseline and safety: complete.** The repository/module inventory, storage and startup boundaries, and CI entry points have been reviewed. The workflow now checks the `Python/` resources on push and pull requests.
-- **Phase 1 — Architecture contracts: in progress.** A first lifecycle primitive was extracted as `service_lifecycle.py`; service-specific sequencing and rollback remain in `mike.py`. The top-level import graph has no confirmed direct cycles in the scanned modules; deferred runtime links remain. Shared-state and worker ownership have been mapped. `TaskRegistry` and Telegram workers are tested, but central service orchestration and voice shutdown/resume still lack direct contract tests. Add those tests before extracting a lifecycle coordinator.
+- **Phase 1 — Architecture contracts: in progress.** `service_lifecycle.py` now owns shared-deadline thread joins, app/core worker startup rollback, and ordered stop-sequence rollback. `mike.py` delegates app/core group start/join and its first five shutdown steps to these helpers. Tests cover partial startup failures, generation/idempotency behavior, ordered shutdown, timeout rollback, and exception rollback. Voice shutdown/resume is tested with mocked mic/speech workers; no live audio is used in CI. The top-level import scan found no confirmed direct cycles; deferred runtime links remain.
 - **Phase 2 — Core and AI runtime: started with incremental extractions.** Three helper groups have been moved out of `mike.py`:
   - `recurrence.py`: recurring schedule phrase parsing.
   - `text_utils.py`: text normalization and yes/no confirmation helpers.
   - `command_parser.py`: splitting compound commands and normalizing command verbs; it only parses and does not execute tools.
   The previous names remain available as aliases in `mike.py`, so current call sites keep their interface.
-- **CI: verified on the work branch.** At commit `684eeaa70d72188a09568be6c375682a93107b0e`, the Windows check completed with 360 tests and 0 failures; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46597753894
+- **CI: verified on the work branch.** At commit `bd9824cffa5bf27b0099c429985ce858c4e60737`, the Windows check completed with 376 tests and 0 failures; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46612470316
 - **Main branch: unchanged.** All current work remains on `mikee-unification-work`; no merge has been performed.
 - **Runtime limitation:** this CI result is not a live launch/test on the user's Windows machine. UI, microphone, Jarvis playback, Ollama availability, installer and shutdown behavior still require a later controlled Windows validation.
