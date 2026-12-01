@@ -135,3 +135,8 @@ Confirmation classification now includes Russian phrases for cancel/refund/close
 ## Project-path credential regression expansion (2026-12-01)
 
 New path-guard regression inputs include .envrc/.env.local, credentials.toml, id_ed25519, service_account.json, application_default_credentials.json and terraform.tfstate. Existing refusal logic remains unchanged; CI run 46691572283 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
+
+
+## Registry auto-approval defense-in-depth (2026-12-01)
+
+The origin allowlist is now a named constant and is checked both when constructing descriptors and when evaluating decisions. Added tests for builtin/MCP/Code Agent permitted origin behavior. CI run 46692143204 passed 510 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.

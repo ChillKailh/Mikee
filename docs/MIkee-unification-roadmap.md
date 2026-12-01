@@ -427,3 +427,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - Expanded the existing project-path refusal regression list to cover .envrc/.env.local, credentials.toml, id_ed25519, service-account/default-credentials JSON and terraform.tfstate alongside prior .npmrc/.pypirc, secret directories, private key and database files. No path-policy code was changed in this checkpoint.
 - CI run 46691572283 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46691572283
+
+
+## Phase 4 follow-up — registry auto-approval origin gate (2026-12-01)
+
+- Centralized the allowed auto-approval origins (builtin, MCP, Code Agent) and applied the origin allowlist in the decision path as defense in depth, in addition to descriptor validation.
+- Added regression coverage for each allowed origin. CI run 46692143204 SUCCESS: Windows **510 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46692143204
