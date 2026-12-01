@@ -10,6 +10,7 @@ import time
 import agent_extensions
 import config
 import web_tools
+from tool_registry import ToolDescriptor, ToolRegistry
 from sensitive_text import SENSITIVE_TEXT, redact_sensitive_lines
 
 # Compatibility alias: existing Code Agent callers use the original private name.
@@ -508,6 +509,41 @@ def _tool_definitions(writable, project=None, *, web_enabled=False):
     return tools
 
 
+
+_READ_TOOL_NAMES = frozenset({
+    "list_files", "read_file", "search_files", "load_skill", "mike_web_search", "mike_open_page",
+})
+_WEB_TOOL_NAMES = frozenset({"mike_web_search", "mike_open_page"})
+
+
+def _registry_for_tools(tools):
+    """Create permission metadata for this Code Agent request without changing dispatch."""
+    registry = ToolRegistry()
+    for item in tools:
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict):
+            continue
+        name = function.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        if name in _READ_TOOL_NAMES:
+            effect = "read"
+            origin = "builtin" if name in _WEB_TOOL_NAMES else "code_agent"
+            auto_approve = True
+        elif name == "run_command":
+            effect, origin, auto_approve = "system", "code_agent", False
+        elif name == "remember_project":
+            effect, origin, auto_approve = "write", "code_agent", False
+        else:
+            effect, origin, auto_approve = "write", "code_agent", False
+        registry.register(ToolDescriptor(
+            name, origin, effect, title=name,
+            description=str(function.get("description", ""))[:2000],
+            auto_approve=auto_approve, sensitive=(name == "remember_project"),
+        ))
+    return registry
+
+
 def _tool_title(name, args):
     if name == "list_files":
         return "Список файлов"
@@ -670,6 +706,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     messages = [{"role": "system", "content": system}, *history[-10:],
                 {"role": "user", "content": str(prompt)}]
     tools = _tool_definitions(writable, project, web_enabled=web_enabled)
+    permission_registry = _registry_for_tools(tools)
     model = model or config.OLLAMA_MODELS.get("deep", config.OLLAMA_MODEL)
     level = next((key for key, value in config.OLLAMA_MODELS.items() if value == model), "deep")
     edited, answer = set(), ""
@@ -685,6 +722,12 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
         emit({"t": "tool", "id": tid, "name": name, "title": title, "detail": detail})
         result, ok = "", True
         try:
+            descriptor = permission_registry.get(name)
+            if descriptor is None:
+                raise ProjectPathError("Инструмент не зарегистрирован для этого запроса.")
+            decision = permission_registry.evaluate(name)
+            if descriptor.effect == "read" and not decision.auto_allowed:
+                raise ProjectPathError("Read-инструмент не получил разрешение по реестру.")
             if approval_denied:
                 raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
             if cancel and cancel():

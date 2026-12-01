@@ -38,7 +38,7 @@ class ToolDescriptor:
             raise ValueError("tool description must be a string up to 2000 characters")
         if not isinstance(self.auto_approve, bool) or not isinstance(self.sensitive, bool):
             raise ValueError("permission flags must be booleans")
-        if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in {"builtin", "mcp"}):
+        if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in {"builtin", "mcp", "code_agent"}):
             raise ValueError("auto-approval is only allowed for explicitly configured non-sensitive reads")
 
 

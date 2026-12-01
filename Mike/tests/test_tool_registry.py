@@ -51,10 +51,39 @@ class TestToolDescriptor(unittest.TestCase):
         self.assertTrue(registry.evaluate(descriptor.name).requires_confirmation)
 
     def test_user_local_origins_cannot_opt_into_auto_approval(self):
-        for origin in ("plugin", "skill", "desktop", "code_agent", "screen_agent"):
+        for origin in ("plugin", "skill", "desktop", "screen_agent"):
             with self.subTest(origin=origin), self.assertRaises(ValueError):
                 tool_registry.ToolDescriptor(
                     f"{origin}.read", origin, "read", auto_approve=True)
+
+    def test_code_agent_read_tools_can_be_explicitly_auto_approved(self):
+        descriptor = tool_registry.ToolDescriptor("code_agent.read_file", "code_agent", "read", auto_approve=True)
+        registry = tool_registry.ToolRegistry()
+        registry.register(descriptor)
+        self.assertTrue(registry.evaluate(descriptor.name).auto_allowed)
+
+
+    def test_local_code_tools_use_registry_read_and_mutation_contract(self):
+        import local_code
+        tools = local_code._tool_definitions(True, project=None, web_enabled=True)
+        registry = local_code._registry_for_tools(tools)
+        for name in ("list_files", "read_file", "search_files", "mike_web_search", "mike_open_page"):
+            with self.subTest(name=name):
+                self.assertTrue(registry.evaluate(name).auto_allowed)
+                self.assertEqual(registry.get(name).effect, "read")
+        for name in ("write_file", "edit_file", "write_skill", "remember_project", "run_command"):
+            with self.subTest(name=name):
+                decision = registry.evaluate(name)
+                self.assertFalse(decision.auto_allowed)
+                self.assertTrue(decision.requires_confirmation)
+        self.assertTrue(registry.get("remember_project").sensitive)
+
+    def test_plan_mode_registry_contains_only_read_tools(self):
+        import local_code
+        tools = local_code._tool_definitions(False, project=None, web_enabled=False)
+        registry = local_code._registry_for_tools(tools)
+        self.assertEqual({item.name for item in registry.snapshot()},
+                         {"list_files", "read_file", "search_files"})
 
     def test_auto_approval_rejects_non_read_and_sensitive_descriptors(self):
         with self.assertRaises(ValueError):
