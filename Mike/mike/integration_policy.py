@@ -10,7 +10,7 @@ _ALLOWLIST_LOCK = threading.RLock()
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
-    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth",
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api",
 )
 
 
