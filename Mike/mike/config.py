@@ -103,7 +103,7 @@ INTEGRATION_PATTERN = (
 )
 INTEGRATION_READONLY = r"^(list|get|search|fetch|read|query|find|describe|view|show)"
 ASSISTANT_BACKEND = "ollama"
-MODELS = dict(OLLAMA_MODELS)
+MODELS = OLLAMA_MODELS  # compatibility alias; keep one authoritative profile registry
 WORKDIR = os.path.expanduser("~")
 
 # ----- Экономия токенов -----
