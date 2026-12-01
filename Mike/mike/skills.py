@@ -4,6 +4,7 @@
 если навык по смыслу требует ответа нейросети.
 """
 import copy
+import hashlib
 import difflib
 import json
 import os
@@ -91,7 +92,11 @@ def _folder_key():
                 if not entry.is_file(follow_symlinks=False):
                     continue
                 stat = entry.stat(follow_symlinks=False)
-                items.append((entry.name, stat.st_mtime_ns, stat.st_size))
+                digest = hashlib.sha256()
+                with open(entry.path, "rb") as source:
+                    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                items.append((entry.name, digest.hexdigest()))
             except OSError:
                 continue
     return directory, tuple(sorted(items))
@@ -106,7 +111,7 @@ def load_all() -> list:
     if key != _cache["key"]:
         directory, items = key
         skills = []
-        for fn, _mtime, _size in items:
+        for fn, _digest in items:
             path = os.path.join(directory, fn)
             try:
                 if _has_link_component(path) or os.path.getsize(path) > MAX_SKILL_FILE_BYTES:
