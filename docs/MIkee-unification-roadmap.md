@@ -333,4 +333,4 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 ## Follow-up — integration allowlist persistence tests (next audit item)
 
-- MCP validation and DNS-pinning regression coverage is now green at 478 tests. The next narrow test-only audit target is the explicit integration auto-approval allowlist persistence (malformed-file fail-closed behavior, filtering, atomic write failure and concurrent additions). This adds verification without changing the existing explicit-user-consent semantics.
+- MCP validation and DNS-pinning regression coverage is now green at 478 tests. Added 7 unittest methods for the explicit integration auto-approval allowlist: malformed/missing JSON fail-closed behavior, shape and entry filtering, sorted/deduplicated round-trip writes, atomic replace failure preserving prior contents and cleaning temp files, concurrent additions, and invalid input handling. Commit `027cab2877cb790a8318596e68db8753faaf8220`; CI validation pending. These are test-only changes and preserve existing explicit-user-consent semantics.
