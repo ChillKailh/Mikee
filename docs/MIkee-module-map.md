@@ -36,6 +36,31 @@ The following helpers have been separated from `mike.py` and are intentionally s
 
 `mike.py` currently re-exports these names as aliases to preserve its existing caller contract. Keep that compatibility layer until all references have been migrated and verified.
 
+## Import and lifecycle review (2026-12-01)
+
+### Import graph
+
+- A static scan of the root-level application modules found **no confirmed direct cycle among top-level imports**. This is a source-level scan, not proof against every dynamic import path.
+- There is still deferred, bidirectional runtime coupling between `local_code.py` and `agent_extensions.py`: `local_code` imports the extension layer at module load, while `agent_extensions` reaches back into `local_code` inside a function. It currently avoids an import-time cycle, but should be covered by an explicit contract before either side is rearranged.
+- Other function-local imports connect `brain` with `core`/MCP, `settings` with secrets/MCP/audio, and MCP/tool execution with the model and web layers. Keep these lazy imports in place until their startup and error-handling contracts are tested.
+
+### State and worker ownership
+
+- `core.py` owns the shared UI instance, conversation `state`, `busy` lock and cancellation event.
+- `local_llm.py` owns the shared model-request gate; keep the single serialization point.
+- `mike.py` owns the long-task registry and ordered orchestration of core/app service groups, restoration, shutdown and restart.
+- `voice.py` owns speech worker shutdown and thread tracking; `tts.py` separately owns voice warm-cache lifecycle.
+- Telegram has its own worker-generation and queue lifecycle, and already has focused tests.
+
+These are different ownership domains, not duplicate registries to merge automatically. In particular, preserve the current shutdown order and rollback behavior until tests prove it can be changed.
+
+### Test coverage and next gate
+
+- `background_tasks.TaskRegistry` and its wait/restore, exclusive-operation and replacement helpers have focused unit coverage.
+- Telegram worker start/stop/restart and stale-generation behavior have focused tests.
+- Direct contract tests for `mike.py` core/app service orchestration and `voice.py` shutdown/resume are currently missing. The central entry point has Windows startup side effects, so tests should use injected collaborators or a small side-effect-free lifecycle coordinator rather than importing/running the whole application in a test.
+- Next safe step: add tests for service start rollback, ordered stop, timeout cancellation and restore before extracting a lifecycle coordinator from `mike.py`.
+
 ## Do not do
 
 - Do not replace the UI with a new framework as part of this refactor.
