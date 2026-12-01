@@ -80,7 +80,7 @@ class TestUIBridgeContract(unittest.TestCase):
         code_stop = shutdown.index('("code", lambda: _stop_code_worker())')
         self.assertLess(telegram_stop, task_wait)
         self.assertLess(task_wait, code_stop)
-        self.assertIn('if tg.is_worker_thread():', shutdown[:telegram_stop])
+        self.assertIn('if config.TG_ENABLED and tg.is_worker_thread():', shutdown[:telegram_stop])
         self.assertIn('ui.on_code_action = _tracked_ui_code_action', code)
         self.assertIn('_LONG_TASKS.call(', code[code.index("def _tracked_ui_code_action"):])
 
