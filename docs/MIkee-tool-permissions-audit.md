@@ -120,3 +120,8 @@ The common sanitizer redacts more credential/security/payment field names when a
 ## Screen Agent risky-action confirmation additions (2026-12-01)
 
 Risk classification now recognizes English transfer/withdraw/cancel/refund/account closure/account deletion/revoke wording. Regression tests assert those labels require confirmation while ordinary article opening remains unconfirmed. CI run 46689521063 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected. Text matching remains heuristic.
+
+
+## MCP personal-data auto-read boundary (2026-12-01)
+
+Additional negative cases assert that read-like verbs cannot auto-approve tools referencing profiles, contacts, accounts, customer email, personal data, phone, address or PII. CI run 46690101211 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.

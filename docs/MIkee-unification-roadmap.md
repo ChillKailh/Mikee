@@ -409,3 +409,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Expanded Screen Agent's risky-action text classification to include English transfer, withdraw, cancel, refund, close-account, delete-account and revoke terms in addition to the prior destructive/send/payment/command patterns.
 - Added regression coverage through Agent.needs_confirm: these action labels require confirmation; an ordinary article-opening click does not.
 - The first commit in this sequence did not replace the regex due to an escaped-text mismatch; it was corrected in the follow-up commit before the final CI pass. Final run 46689521063 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46689521063
+
+
+## Phase 4 follow-up — MCP personal-data auto-read regressions (2026-12-01)
+
+- Added further negative tests to ensure read-oriented tool names do not auto-approve when they reference user profiles, contacts, accounts, customer emails, personal data, phone numbers, addresses or PII.
+- Final CI run 46690101211 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46690101211
