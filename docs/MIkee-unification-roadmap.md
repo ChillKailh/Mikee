@@ -402,3 +402,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Expanded the shared sensitive-text sanitizer to redact credential/payment/security field labels such as passcode, PIN, CVV/CVC, credit-card number, bank account, security/access/authentication/backup code, recovery phrase and seed phrase when followed by a value.
 - Added a dedicated regression test module covering seven named sensitive fields and ordinary non-sensitive text. The new cases were checked locally against the regex and then validated in CI.
 - CI run 46688782566 SUCCESS: Windows **508 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46688782566
+
+
+## Phase 3/4 follow-up — risky action confirmation coverage (2026-12-01)
+
+- Expanded Screen Agent's risky-action text classification to include English transfer, withdraw, cancel, refund, close-account, delete-account and revoke terms in addition to the prior destructive/send/payment/command patterns.
+- Added regression coverage through Agent.needs_confirm: these action labels require confirmation; an ordinary article-opening click does not.
+- The first commit in this sequence did not replace the regex due to an escaped-text mismatch; it was corrected in the follow-up commit before the final CI pass. Final run 46689521063 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46689521063

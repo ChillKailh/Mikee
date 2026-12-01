@@ -115,3 +115,8 @@ The typing refusal now recognizes additional credential/payment/security labels:
 ## Shared sensitive-text sanitizer extension (2026-12-01)
 
 The common sanitizer redacts more credential/security/payment field names when a value follows. Added unit coverage for PIN, Credit Card Number, Bank Account, Security Code, Recovery Phrase, Private Key and Backup Code, plus a normal-text preservation case. CI run 46688782566 passed 508 Windows tests with zero failures and Linux syntax/Ruff; diagnostic artifact inspected. It is still pattern-based and should not be treated as perfect secret detection.
+
+
+## Screen Agent risky-action confirmation additions (2026-12-01)
+
+Risk classification now recognizes English transfer/withdraw/cancel/refund/account closure/account deletion/revoke wording. Regression tests assert those labels require confirmation while ordinary article opening remains unconfirmed. CI run 46689521063 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected. Text matching remains heuristic.
