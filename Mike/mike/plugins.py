@@ -7,7 +7,7 @@
       def run(text):          # text — исходная фраза
           return "Орёл."      # что сказать (пустая строка — молча)
   • «re:» поддерживает ограниченное подмножество regex: без +, *, {…}, |, вложенных групп,
-    lookaround и backreferences; допустимы простые литералы и необязательные ?-элементы/группы.
+    lookaround и backreferences; допустимы простые литералы и один необязательный ?-элемент/группа.
 • PowerShell (`*.ps1`): имя файла — фраза-команда («почисти_temp.ps1» → «почисти temp»).
   Первая строка вывода скрипта — ответ Mike.
 
@@ -61,7 +61,7 @@ def _has_link_component(path):
 
 def _regex_trigger_is_safe(pattern: str) -> bool:
     """Allow a deliberately small regex subset to avoid backtracking blowups."""
-    if re.search(r"\\[1-9]|\(\?[=!<]|\||[+*{}]", pattern):
+    if re.search(r"\\[1-9]|\(\?[=!<]|\||[+*{}]", pattern) or pattern.count("?") > 1:
         return False
     depth = 0
     escaped = False
