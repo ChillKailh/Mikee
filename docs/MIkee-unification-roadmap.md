@@ -464,3 +464,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added regression names for passport number, SSN, national ID, birthdate, tax records, location, GPS coordinates and IP address.
 - Changes committed to the work branch: policy commit d089732ab8534177c44a91ad982d55f259a7eb33; test commit e4363483a526fa7d1fadaaeb5dd89ffd03ec4504; token coverage follow-up c5f5dcc6f7215069ae2111dcca028e4bd55582fd.
 - **Validation pending:** GitHub combined-status query currently returns no checks for the new commit, and this session has no repository checkout to execute the Windows suite locally. Latest verified CI checkpoint remains run 46694906843 SUCCESS (511 Windows tests; syntax and Ruff passed). Do not treat this new regression set as CI-validated until checks run.
+
+
+### Additional regression checkpoint — Russian identity/location tool names
+
+- Added test names for Russian passport, geolocation and birth-date tool descriptions/names to the sensitive MCP auto-approval regression suite.
+- Commits: 158da5865b854e2140d0407ba0da284bd8cae406 (tests); previous policy hardening commits d089732ab8534177c44a91ad982d55f259a7eb33 and c5f5dcc6f7215069ae2111dcca028e4bd55582fd.
+- Validation remains pending: GitHub combined status returned no checks for commit 158da5865b854e2140d0407ba0da284bd8cae406; cannot run Windows tests locally in this session. Latest verified CI before this sequence remains 511 tests, 0 failures (run 46694906843).
