@@ -2,6 +2,7 @@
 Запуск:  python -m unittest discover -s tests -v   (из папки Mike)"""
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -34,6 +35,86 @@ import recurrence  # noqa: E402
 import text_utils  # noqa: E402
 import command_parser  # noqa: E402
 import service_lifecycle  # noqa: E402
+
+
+class TestUIBridgeContract(unittest.TestCase):
+    def test_javascript_api_calls_have_python_implementations(self):
+        import ui
+
+        html_path = os.path.join(MIKE_DIR, "ui.html")
+        with open(html_path, encoding="utf-8") as source:
+            html = source.read()
+        javascript_methods = set(re.findall(
+            r"\\bapi\\(\\)\\s*\\.\\s*([A-Za-z_]\\w*)", html
+        ))
+        python_methods = {
+            name for name in dir(ui.Api)
+            if not name.startswith("_") and callable(getattr(ui.Api, name))
+        }
+        self.assertTrue(javascript_methods)
+        self.assertEqual(javascript_methods - python_methods, set())
+
+    def test_async_bridge_actions_keep_their_callback_contract(self):
+        import ui
+        from types import SimpleNamespace
+
+        calls = []
+
+        class ImmediateThread:
+            def __init__(self, target, args=(), daemon=None):
+                self.target, self.args = target, args
+                self.daemon = daemon
+
+            def start(self):
+                self.target(*self.args)
+
+        stub = SimpleNamespace(
+            on_text=lambda value: calls.append(("text", value)),
+            on_dictate=lambda: calls.append(("dictate",)),
+            on_restart=lambda: calls.append(("restart",)),
+            on_code_action=lambda kind, arg: calls.append((kind, arg)),
+            on_code_info=lambda: {"busy": False},
+        )
+        api = ui.Api(stub)
+        with mock.patch.object(ui.threading, "Thread", ImmediateThread):
+            self.assertTrue(api.send_text(123))
+            self.assertTrue(api.dictate())
+            self.assertTrue(api.restart())
+            self.assertEqual(api.code_action("send", "task"), {"busy": False})
+            self.assertTrue(api.code_action("approve", {"id": "42"}))
+        self.assertEqual(calls, [
+            ("text", "123"), ("dictate",), ("restart",),
+            ("send", "task"), ("approve", {"id": "42"}),
+        ])
+
+    def test_settings_errors_are_returned_without_breaking_bridge(self):
+        import ui
+        from types import SimpleNamespace
+
+        stub = SimpleNamespace(on_save_settings=lambda _changes: True)
+        api = ui.Api(stub)
+        self.assertEqual(api.save_settings({"theme": "dark"}), {"restart": True})
+
+        def invalid(_changes):
+            raise ValueError("invalid setting")
+
+        stub.on_save_settings = invalid
+        self.assertEqual(api.save_settings({"theme": object()}), {
+            "restart": False, "error": "invalid setting"
+        })
+        stub.on_save_settings = None
+        self.assertEqual(api.save_settings({"theme": "dark"}), {"restart": False})
+
+    def test_open_url_bridge_only_opens_http_and_https(self):
+        import ui
+        from types import SimpleNamespace
+
+        api = ui.Api(SimpleNamespace())
+        with mock.patch.object(ui.webbrowser, "open") as open_browser:
+            self.assertTrue(api.open_url("javascript:alert(1)"))
+            self.assertTrue(api.open_url("file:///C:/Windows/win.ini"))
+            self.assertTrue(api.open_url("https://example.test/path"))
+        open_browser.assert_called_once_with("https://example.test/path")
 
 
 class TestBackgroundTaskRegistry(unittest.TestCase):

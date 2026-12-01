@@ -5,7 +5,7 @@ This map describes the existing application; it is not a migration directive. Na
 ## Runtime boundaries
 
 - **Application entry/lifecycle:** `mike.py`, `core.py`, `background_tasks.py`, `service_lifecycle.py`, `supervisor.py`
-- **Desktop UI:** `ui.py`, `ui.html`, `tray.py`, `home.py`
+- **Desktop UI:** `ui.py`, `ui.html`, `tray.py`, `home.py`. `ui.Api` is the Python side of the `window.pywebview.api` contract; `TestUIBridgeContract` compares JavaScript API calls against the Python surface and exercises key dispatch/validation paths.
 - **AI and local models:** `brain.py`, `local_llm.py`, `router.py`, `config.py`, `settings.py`
 - **Voice:** `stt.py`, `vad_gate.py`, `tts.py`, `voice.py` (where present; verify exact active entry points before extraction)
 - **Agents and code mode:** `agent.py`, `agent_extensions.py`, `code_agent.py`, `local_code.py`, `local_research.py`
