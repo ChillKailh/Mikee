@@ -28,9 +28,9 @@ class ToolDescriptor:
     def __post_init__(self):
         if not isinstance(self.name, str) or not _TOOL_ID.fullmatch(self.name):
             raise ValueError("tool name must be a stable lowercase id")
-        if self.origin not in _ORIGINS:
+        if not isinstance(self.origin, str) or self.origin not in _ORIGINS:
             raise ValueError("unknown tool origin")
-        if self.effect not in _EFFECTS:
+        if not isinstance(self.effect, str) or self.effect not in _EFFECTS:
             raise ValueError("unknown tool effect")
         if not isinstance(self.title, str) or len(self.title) > 160:
             raise ValueError("tool title must be a string up to 160 characters")
@@ -66,10 +66,14 @@ class ToolRegistry:
         return descriptor
 
     def get(self, name):
+        if not isinstance(name, str):
+            return None
         with self._lock:
             return self._tools.get(name)
 
     def unregister(self, name):
+        if not isinstance(name, str):
+            return False
         with self._lock:
             return self._tools.pop(name, None) is not None
 
