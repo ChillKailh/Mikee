@@ -157,3 +157,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression coverage:** direct in-project file passes; sibling-prefix file, project-root directory and symlinked path outside the project fail. Symlink case skips only when creation is unsupported.
 - **CI:** run 46664875933 succeeded on test commit `48fc4ffa0f1f5f763931aaf0a7f190c014417860`: Windows suite **424 tests, 0 failures**; Linux syntax and Ruff checks passed. Link: https://github.com/ChillKailh/Mikee/actions/runs/46664875933
 - This is a focused permission-boundary improvement. Full tool registry unification and live application validation remain outstanding.
+
+
+## Follow-up checkpoint — reminder delivery resilience (2026-12-01)
+
+- **Confirmed failure mode:** an exception from the notification callback could escape the scheduler loop and terminate its daemon thread, preventing later reminders from being delivered.
+- **Fix:** each notification callback is isolated; failures are logged and the scheduler continues processing remaining due reminders.
+- **Regression:** a callback that fails on the first due reminder must not prevent the second reminder from being delivered.
+- **Validation:** CI is running for this follow-up; update this checkpoint with exact Windows test and Linux static-check results after completion.
+- Main remains untouched; work is confined to the unification work branch.
