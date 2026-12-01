@@ -50,10 +50,11 @@ class TaskRegistry:
         deadline = time.monotonic() + max(0.0, float(timeout))
         current = threading.current_thread()
         with self._lock:
-            self._accepting = False
             workers = list(self._threads)
-        if current in workers:
-            return False
+            # Отказ от self-join не должен переводить работающий реестр в shutdown.
+            if current in workers:
+                return False
+            self._accepting = False
         for worker in workers:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
         with self._lock:

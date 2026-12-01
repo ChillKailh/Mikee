@@ -61,11 +61,18 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         registry = background_tasks.TaskRegistry()
         result = []
         started = threading.Event()
+        finished = threading.Event()
+
         def work():
             started.set()
             result.append(registry.wait(timeout=0.1))
+            finished.set()
+
         self.assertTrue(registry.start(work, name="self-wait"))
         self.assertTrue(started.wait(1))
+        self.assertTrue(finished.wait(1))
+        # Попытка worker дождаться самого себя не должна навсегда закрыть intake.
+        self.assertTrue(registry.start(lambda: None, name="after-self-wait"))
         self.assertTrue(registry.wait(timeout=1))
         self.assertEqual(result, [False])
 
