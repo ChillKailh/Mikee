@@ -121,3 +121,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression test added:** same-length text content is changed while its original mtime is restored; `file_docs()` must produce a different fingerprint and load the updated text.
 - **Legacy comparison finding:** the old `ChillKailh/mike` branch `master` contains a deferred PWA handwriting-notebook plan (offline IndexedDB, stylus input, cloud sync via Supabase ForMe, and Mike-side page import). The current Mikee contains the handnotes integration module but not the complete PWA app. This feature is documented as deferred rather than implemented here: it requires explicit decisions about cloud credentials, publishing/hosting, data handling and device testing; no secrets or cloud code were copied.
 - CI for the new index-fingerprint fix and regression test is pending at this checkpoint; update this section with the exact result after the latest run completes.
+
+
+### Legacy feature comparison result
+
+- Compared the legacy `master` README feature sections with the current `Mike/README.md` and module inventory. Voice/hotkeys, quick chat, scenarios/automation, diary/weekly review, Telegram, knowledge, project code agent, screen agent/Vision, settings, tray/autostart, notifications, PC control, and handnotes are represented in current Mikee documentation/modules. The implementation/provider architecture has changed (legacy Claude Code subscription path → local Ollama plus current agents/tools), so provider-specific old assumptions were not copied.
+- The only distinct legacy *planned* capability found in its `ПЛАНЫ.md` is the full stylus notebook PWA with offline storage and cloud synchronization. Mikee currently has handnotes import/recognition integration, not the tablet PWA itself. This remains deferred pending explicit product/privacy/cloud/hosting/device decisions.
+- This comparison is based on repository docs and source inventory, not live feature-by-feature runtime testing. Phase 6 is therefore marked as documentation/source comparison complete with live validation deferred.
