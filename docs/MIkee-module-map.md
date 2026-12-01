@@ -26,6 +26,15 @@ Some names may have changed or may not be present in every revision; validate ag
 6. Keep user data paths and migration logic stable; any migration must be backed up and additive.
 7. Update imports, packaging, docs and tests in the same small change.
 
+## Extracted pure helpers
+
+The following helpers have been separated from `mike.py` and are intentionally side-effect free:
+
+- `recurrence.py` — `RECUR_DAYS` and `parse_recurring` for recurring schedule phrases.
+- `text_utils.py` — `norm`, `YES`, `NO`, `is_yes` and `is_no` for text normalization and confirmation phrases.
+
+`mike.py` currently re-exports these names as aliases to preserve its existing caller contract. Keep that compatibility layer until all references have been migrated and verified.
+
 ## Do not do
 
 - Do not replace the UI with a new framework as part of this refactor.
