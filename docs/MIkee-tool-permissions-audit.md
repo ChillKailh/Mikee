@@ -172,3 +172,8 @@ Regression test now verifies load_skill metadata only when a skill catalog exist
 ## Shared sanitizer: identity/location field coverage (2026-12-01)
 
 The shared sensitive-text sanitizer now masks named passport, national ID, SSN, tax ID, birth date, driver's license, address, location and GPS/coordinates fields in addition to prior credentials, phone/email and key material. Regression tests added. CI run 46698700192: 514 Windows tests, zero failures; Linux syntax/Ruff passed; artifact inspected. Code commit `98b0e20edd0b46bea80e2314f98fa21331409946`; branch 317 ahead/0 behind, 42 files, main unchanged.
+
+
+## Project memory and Skill PII refusal regressions (2026-12-01)
+
+- Regression tests confirm passport/SSN/date-of-birth/home-address/GPS/tax-ID facts are refused by project memory approval and project Skill creation. CI run 46699559041 succeeded: 514 Windows tests, 0 failures; Linux syntax/Ruff passed; diagnostics inspected. Validated code commit `be52175a0ca2bc5f2a5ffec05ad8852c49b215ab`; branch 322 ahead/0 behind, 42 files; main unchanged.

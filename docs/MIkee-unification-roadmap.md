@@ -545,3 +545,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Reviewed `sensitive_text.py` and its multiline private-key redaction logic; no additional change was made because the small scope inspected did not justify speculative edits.
 - Validation status: the workflow file confirms Linux syntax/Ruff and Windows unittest checks. The commit-associated workflow query returned no runs (it is PR-filtered), so **CI status for the latest commit is unconfirmed**, not a pass. No local checkout/runtime is available for tests here.
 - Next: query branch CI more directly when available; continue narrow review of permission/tool-registry boundaries and add regression-backed adapter integrations only where the validation path is reliable.
+
+
+## Final validation follow-up — memory and Skill PII refusal (2026-12-01)
+
+- Extended `remember_project` sensitive-fact regression cases to passport, SSN, birth date, home address, GPS coordinates and tax ID; each is rejected before approval/execution.
+- Expanded project Skill creation refusal regression to cover the same identity/location field classes in addition to API tokens.
+- CI run **46699559041 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact downloaded and inspected (`checks.log` confirms 514/0 and all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46699559041
+- Validated code commit `be52175a0ca2bc5f2a5ffec05ad8852c49b215ab`. Current branch head is docs-only `b79784a22e6872d29b6c23a0152fb873e32a0414`; compare: **322 ahead, 0 behind**, 42 changed files. Main remains `db0bac91034f3506c130e5150096a49a171a7ebe` and unchanged.
