@@ -4598,6 +4598,7 @@ class TestTelegramAndTasks(unittest.TestCase):
             self.assertIn(bot.owner, (111, 222))
             self.assertEqual(bot.pair_code, "")
             self.assertEqual(bot._pair_attempts, 0)
+
     def test_telegram_log_redacts_bot_token(self):
         import telegram_bot as tb
 
