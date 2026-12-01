@@ -141,9 +141,8 @@ class TestToolDescriptor(unittest.TestCase):
 
     def test_concurrent_unique_registration_is_thread_safe(self):
         registry = tool_registry.ToolRegistry()
-        errors = []
         workers = [threading.Thread(target=lambda n=n: registry.register(
-            tool_registry.ToolDescriptor(f\"mcp.tool_{n}\", \"mcp\", \"read\")))
+            tool_registry.ToolDescriptor(f"mcp.tool_{n}", \"mcp\", \"read\")))
             for n in range(40)]
         for worker in workers:
             worker.start()
@@ -160,7 +159,7 @@ class TestToolDescriptor(unittest.TestCase):
         def register_same():
             barrier.wait(timeout=2)
             try:
-                registry.register(tool_registry.ToolDescriptor(\"mcp.shared\", \"mcp\", \"read\"))
+                registry.register(tool_registry.ToolDescriptor("mcp.shared", "mcp", "read"))
                 successes.append(True)
             except ValueError:
                 failures.append(True)
