@@ -563,3 +563,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Commits: `1989689b6f1312f085959cbe40431c72aec481a8` (targeted search PII regression); `a970fbf1f62affd5a2c74475496c2333e123bd17` (correct private-key test query).
 - CI: run **46700573797** for the first test commit has Linux syntax/Ruff **success**; Windows suite remained in progress at the latest poll. Follow-up run **46700599531** for the corrected final test commit is queued/in progress (Windows runner setup). Final Windows test count/result is **pending**. No local checkout is available for running tests independently.
 - Next: confirm CI for the final test commit, then continue review of permission and data-boundary tests; avoid broad refactors until validation is green.
+
+
+## Phase 1 follow-up — private-key block sanitizer regression tests (2026-12-01)
+
+- Added regression coverage for RSA, OpenSSH and PGP private-key blocks: complete block redaction and confirming that normal text after the terminator remains visible. Added a truncated-block case confirming the remainder is redacted fail-closed.
+- Test-only commits: `21abbbc50903a3a54145c88ff745667c7779cf34` initially introduced literal escaped newlines in the test strings; source review caught the mistake immediately. Corrected in `ab17910188f90832dcb61dd9eda99abe82d5ab8f`. The corrected file was fetched from GitHub and inspected; it now contains proper newline escapes in Python source.
+- CI is currently running for both commits (runs 46721867070 and 46721901798). Validation remains pending until the corrected commit's Windows test and static jobs complete. No local checkout is available for running tests independently.
+- Current branch compare snapshot: 330 commits ahead, 0 behind `main`; main remains at `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge performed.
