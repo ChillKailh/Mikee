@@ -272,6 +272,57 @@ class TestServiceLifecycleJoin(unittest.TestCase):
         self.assertFalse(thread.is_alive())
 
 
+
+    def test_stop_sequence_runs_all_steps_in_declared_order(self):
+        calls = []
+        steps = [
+            ("tasks", lambda: calls.append("tasks") or True),
+            ("core", lambda: calls.append("core") or True),
+            ("voice", lambda: calls.append("voice") or True),
+        ]
+        ok, failed = service_lifecycle.run_stop_sequence(
+            steps, lambda: calls.append("restore")
+        )
+        self.assertTrue(ok)
+        self.assertIsNone(failed)
+        self.assertEqual(calls, ["tasks", "core", "voice"])
+
+    def test_stop_sequence_restores_after_first_timeout_and_skips_later_steps(self):
+        calls = []
+        steps = [
+            ("tasks", lambda: calls.append("tasks") or True),
+            ("core", lambda: calls.append("core") or False),
+            ("voice", lambda: calls.append("voice") or True),
+        ]
+        ok, failed = service_lifecycle.run_stop_sequence(
+            steps, lambda: calls.append("restore")
+        )
+        self.assertFalse(ok)
+        self.assertEqual(failed, "core")
+        self.assertEqual(calls, ["tasks", "core", "restore"])
+
+    def test_stop_sequence_restores_and_reraises_callback_error(self):
+        calls = []
+
+        def fail():
+            calls.append("core")
+            raise RuntimeError("stop failed")
+
+        with self.assertRaisesRegex(RuntimeError, "stop failed"):
+            service_lifecycle.run_stop_sequence(
+                [("core", fail)], lambda: calls.append("restore")
+            )
+        self.assertEqual(calls, ["core", "restore"])
+
+    def test_empty_stop_sequence_succeeds_without_restoring(self):
+        calls = []
+        result = service_lifecycle.run_stop_sequence(
+            [], lambda: calls.append("restore")
+        )
+        self.assertEqual(result, (True, None))
+        self.assertEqual(calls, [])
+
+
 class TestTelegramWorkerQueues(unittest.TestCase):
     def setUp(self):
         with mock.patch.object(telegram_bot.Bot, "_read_token", return_value="test-token"), \
