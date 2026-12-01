@@ -166,3 +166,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression:** a callback that fails on the first due reminder must not prevent the second reminder from being delivered.
 - **Validation:** reminder validation and atomic-save rollback succeeded (run 46666042500): Windows 427 tests, 0 failures; Linux syntax and Ruff passed. The scheduler callback-exception regression passed Linux syntax/Ruff (run 46666068979). A newer commit validates absolute reminder time boundaries (hours/minutes) and correct midnight/noon handling, with 2 regressions. Linux syntax/Ruff passed (run 46666748468); Windows tests are still installing dependencies/running.
 - Main remains untouched; work is confined to the unification work branch.
+
+
+## Follow-up checkpoint — reminder time-of-day parsing (2026-12-01)
+
+- **Confirmed parsing bug:** the 12-hour suffix logic mishandled `12 вечера` and could silently accept impossible values such as `13 утра`.
+- **Fix:** when a day-part suffix is provided, require a 1–12 hour value and convert consistently: day/evening → PM (12 remains 12), morning/night → AM (12 becomes 0). Without suffix, retain 24-hour validation.
+- **Regressions:** coverage now includes 12 AM/PM variants, 1 day/evening/night conversions, and invalid suffix-hour values.
+- **CI status:** run 46667392322 is testing the code commit; a subsequent test-only commit was pushed, so validation of the latest branch head must be confirmed separately.
+- Main remains untouched; no merge performed.
