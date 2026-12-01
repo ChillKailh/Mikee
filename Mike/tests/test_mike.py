@@ -6234,13 +6234,23 @@ class TestPlugins(unittest.TestCase):
         with open(bad_regex, "w", encoding="utf-8") as f:
             f.write("TRIGGERS = ['re:[']\ndef run(text):\n    return 'x'\n")
         with open(dangerous_regex, "w", encoding="utf-8") as f:
-            f.write("TRIGGERS = ['re:(a+)+        loaded, errors = plugins.reload()
+            f.write("TRIGGERS = ['re:(a+)+$']\ndef run(text):\n    return 'x'\n")
+        for index, pattern in enumerate(("re:(a|aa)+$", "re:((a+))+$", "re:a*b*")):
+            path = os.path.join(self.dir, f"unsafe-{index}.py")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("TRIGGERS = [" + repr(pattern) + "]\ndef run(text):\n    return 'x'\n")
+        loaded, errors = plugins.reload()
         self.assertNotIn("bad-types", loaded)
         self.assertNotIn("bad-regex", loaded)
         self.assertNotIn("dangerous-regex", loaded)
+        self.assertNotIn("unsafe-0", loaded)
+        self.assertNotIn("unsafe-1", loaded)
+        self.assertNotIn("unsafe-2", loaded)
         self.assertIn("bad-types", errors)
         self.assertIn("bad-regex", errors)
         self.assertIn("dangerous-regex", errors)
+        for index in range(3):
+            self.assertIn(f"unsafe-{index}", errors)
 
     def test_plugin_directory_junction_is_rejected(self):
         with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == self.dir, create=True):
