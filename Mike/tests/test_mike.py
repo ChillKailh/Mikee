@@ -123,6 +123,7 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             "mcp__notion__read_credentials",
             "mcp__provider__read_контакты", "mcp__provider__search_адрес",
             "mcp__provider__read_личные_данные", "mcp__provider__read_профиль",
+            "mcp__provider__read_номер_карты", "mcp__provider__get_счёт", "mcp__provider__read_банковские_данные",
             "mcp__notion__search_secrets",
             "mcp__notion__get_passwords",
             "mcp__notion__update_page",
