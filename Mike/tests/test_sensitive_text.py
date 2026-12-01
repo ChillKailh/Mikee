@@ -40,21 +40,21 @@ class TestSensitiveText(unittest.TestCase):
         )
         for begin, end in blocks:
             with self.subTest(begin=begin):
-                text = f"{begin}\\nprivate key material\\n{end}\\nafter block"
+                text = f"{begin}\nprivate key material\n{end}\nafter block"
                 self.assertEqual(
                     sensitive_text.redact_sensitive_lines(text),
-                    "[строка скрыта: приватный ключ]\\n"
-                    "[строка скрыта: приватный ключ]\\n"
-                    "[строка скрыта: приватный ключ]\\n"
+                    "[строка скрыта: приватный ключ]\n"
+                    "[строка скрыта: приватный ключ]\n"
+                    "[строка скрыта: приватный ключ]\n"
                     "after block",
                 )
 
     def test_unterminated_private_key_block_redacts_remainder(self):
-        text = "before\\n-----BEGIN PRIVATE KEY-----\\nprivate material\\nmore material"
+        text = "before\n-----BEGIN PRIVATE KEY-----\nprivate material\nmore material"
         self.assertEqual(
             sensitive_text.redact_sensitive_lines(text),
-            "before\\n[строка скрыта: приватный ключ]\\n"
-            "[строка скрыта: приватный ключ]\\n[строка скрыта: приватный ключ]",
+            "before\n[строка скрыта: приватный ключ]\n"
+            "[строка скрыта: приватный ключ]\n[строка скрыта: приватный ключ]",
         )
 
     def test_non_sensitive_lines_remain_visible(self):
