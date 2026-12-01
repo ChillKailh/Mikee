@@ -70,20 +70,29 @@ class TaskRegistry:
             raise outcome["error"]
         return True, outcome.get("result")
 
-    def wait(self, timeout=5.0):
-        """Закрыть приём новых задач и дождаться всех worker."""
+    def wait(self, timeout=5.0, *, allow_current=False):
+        """Закрыть приём новых задач и дождаться worker, не выполняя self-join.
+
+        По умолчанию вызов из зарегистрированного worker отклоняется без
+        изменения состояния. Для контролируемого выхода allow_current=True
+        исключает только вызывающий поток, но ждёт все остальные задачи.
+        """
         deadline = time.monotonic() + max(0.0, float(timeout))
         current = threading.current_thread()
         with self._lock:
             workers = list(self._threads)
-            # Отказ от self-join не должен переводить работающий реестр в shutdown.
-            if current in workers:
+            if current in workers and not allow_current:
                 return False
             self._accepting = False
         for worker in workers:
+            if worker is current:
+                continue
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
         with self._lock:
-            alive = [worker for worker in self._threads if worker.is_alive()]
+            alive = [
+                worker for worker in self._threads
+                if worker is not current and worker.is_alive()
+            ]
         return not alive
 
 

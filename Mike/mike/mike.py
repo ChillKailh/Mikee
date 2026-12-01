@@ -2788,7 +2788,7 @@ def _stop_background_services(timeout=5.0):
         research_cancel.set()
     request_voice_shutdown()
     stop_steps = (
-        ("tasks", lambda: _LONG_TASKS.wait(timeout=timeout)),
+        ("tasks", lambda: _LONG_TASKS.wait(timeout=timeout, allow_current=True)),
         ("lecture", lambda: lecture_job.wait(timeout=timeout)),
         ("home", lambda: home.stop_refreshes(timeout=timeout)),
         ("core", lambda: _stop_core_services(timeout=timeout)),

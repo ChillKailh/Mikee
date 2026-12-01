@@ -194,6 +194,54 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         self.assertTrue(registry.wait(timeout=1))
 
 
+    def test_shutdown_worker_can_wait_for_other_tasks_without_joining_itself(self):
+        registry = background_tasks.TaskRegistry()
+        entered, release = threading.Event(), threading.Event()
+        shutdown_started, shutdown_finished = threading.Event(), threading.Event()
+        result = []
+
+        def other_task():
+            entered.set()
+            release.wait(2)
+
+        def shutdown_task():
+            shutdown_started.set()
+            result.append(registry.wait(timeout=1, allow_current=True))
+            shutdown_finished.set()
+
+        self.assertTrue(registry.start(other_task, name="other-task"))
+        self.assertTrue(entered.wait(1))
+        self.assertTrue(registry.start(shutdown_task, name="shutdown-task"))
+        self.assertTrue(shutdown_started.wait(1))
+        self.assertFalse(shutdown_finished.wait(0.05))
+        release.set()
+        self.assertTrue(shutdown_finished.wait(1))
+        self.assertEqual(result, [True])
+        self.assertTrue(registry.wait(timeout=1))
+
+    def test_allow_current_still_reports_other_workers_that_timeout(self):
+        registry = background_tasks.TaskRegistry()
+        entered, release = threading.Event(), threading.Event()
+        shutdown_finished = threading.Event()
+        result = []
+
+        def other_task():
+            entered.set()
+            release.wait(2)
+
+        def shutdown_task():
+            result.append(registry.wait(timeout=0.01, allow_current=True))
+            shutdown_finished.set()
+
+        self.assertTrue(registry.start(other_task, name="slow-other-task"))
+        self.assertTrue(entered.wait(1))
+        self.assertTrue(registry.start(shutdown_task, name="shutdown-task"))
+        self.assertTrue(shutdown_finished.wait(1))
+        self.assertEqual(result, [False])
+        release.set()
+        self.assertTrue(registry.wait(timeout=1))
+        registry.resume()
+
     def test_worker_cannot_claim_its_own_shutdown_complete(self):
         import threading
         registry = background_tasks.TaskRegistry()
