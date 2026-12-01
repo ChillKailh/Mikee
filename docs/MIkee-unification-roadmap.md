@@ -421,3 +421,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - Screen Agent risky-action confirmation patterns now also include Russian cancellation/refund/account closure/access revocation phrases. Tests cover English and Russian labels, plus a harmless click target.
 - An intermediate CI run (46690739281) failed syntax validation because the test edit inserted a literal newline escape into Python source. This was diagnosed and fixed; the subsequent final run 46690925327 SUCCESS validates the correction. Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46690925327
+
+
+## Phase 1/4 follow-up — sensitive project-path regression coverage (2026-12-01)
+
+- Expanded the existing project-path refusal regression list to cover .envrc/.env.local, credentials.toml, id_ed25519, service-account/default-credentials JSON and terraform.tfstate alongside prior .npmrc/.pypirc, secret directories, private key and database files. No path-policy code was changed in this checkpoint.
+- CI run 46691572283 SUCCESS: Windows **509 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46691572283

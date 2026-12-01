@@ -130,3 +130,8 @@ Additional negative cases assert that read-like verbs cannot auto-approve tools 
 ## Bilingual risky-action confirmation update (2026-12-01)
 
 Confirmation classification now includes Russian phrases for cancel/refund/close-account/revoke-access as well as English labels. The test-source syntax issue in an intermediate commit was fixed; final CI run 46690925327 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
+
+
+## Project-path credential regression expansion (2026-12-01)
+
+New path-guard regression inputs include .envrc/.env.local, credentials.toml, id_ed25519, service_account.json, application_default_credentials.json and terraform.tfstate. Existing refusal logic remains unchanged; CI run 46691572283 passed 509 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
