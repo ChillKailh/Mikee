@@ -139,3 +139,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Phase 6 source/document comparison is complete for this pass; full tablet notebook PWA remains deferred as described above.
 - Phase 7 CI regression/static review passed for the latest code. Remaining Phase 1–4 items are not claimed complete: the full unified tool registry is architectural work, and live desktop UI, audio/microphone, Jarvis playback, Ollama, installer, and real-machine shutdown validation require the user's Windows device.
 - Branch head after documentation: `7b186ff46ec409efb7a6535105628a00b9e96926`. `main` remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — skill cache integrity (2026-12-01)
+
+- **Confirmed data-integrity issue:** the automation-skills cache previously relied on file modification time and size. An edit preserving both could leave an outdated skill loaded.
+- **Fix:** `skills.py` now fingerprints regular skill JSON files using SHA-256 streamed in 1 MiB chunks; the cache refreshes on content changes regardless of timestamp/size.
+- **Regression:** rewrites a skill with same-length content and restores the original mtime; `load_all()` must return the updated content.
+- **Validation:** CI run 46664078698 succeeded — Windows checks: **423 tests, 0 failures**; Linux syntax and Ruff F-checks passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46664078698
+- A first intermediate Linux static check caught an unused local left after changing the fingerprint. It was removed, and the final run for the latest code passed. Main branch is unchanged; no merge performed.
