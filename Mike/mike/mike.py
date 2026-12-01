@@ -2583,6 +2583,8 @@ def hotkey_dictation():
             ui.status("idle")
 
 
+import service_lifecycle  # noqa: E402
+
 from core import busy  # noqa: E402
 
 
@@ -2659,12 +2661,9 @@ def _stop_app_services(timeout=5.0):
             return False
         stop_event.set()
     request_voice_shutdown()
-    deadline = time.monotonic() + max(0.0, float(timeout))
-    for thread in threads:
-        if thread is current:
-            continue
-        thread.join(timeout=max(0.0, deadline - time.monotonic()))
-    alive = [thread for thread in threads if thread is not current and thread.is_alive()]
+    alive = service_lifecycle.join_threads_until_timeout(
+        threads, timeout=timeout, current_thread=current
+    )
     if alive:
         with _APP_SERVICES_LOCK:
             stop_event.clear()
@@ -2726,14 +2725,10 @@ def _stop_core_services(timeout=5.0):
         stop_event = _CORE_SERVICES_STOP
         threads = list(_CORE_SERVICES_THREADS)
         stop_event.set()
-    deadline = time.monotonic() + max(0.0, float(timeout))
     current = threading.current_thread()
-    for thread in threads:
-        if thread is current:
-            continue
-        remaining = max(0.0, deadline - time.monotonic())
-        thread.join(timeout=remaining)
-    alive = [thread for thread in threads if thread is not current and thread.is_alive()]
+    alive = service_lifecycle.join_threads_until_timeout(
+        threads, timeout=timeout, current_thread=current
+    )
     with _CORE_SERVICES_LOCK:
         _CORE_SERVICES_THREADS[:] = alive
     if alive:
