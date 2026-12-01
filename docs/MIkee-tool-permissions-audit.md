@@ -1,0 +1,81 @@
+# Mikee — аудит границ разрешений инструментов
+
+Дата аудита: 2026-12-01  
+Рабочая ветка: `mikee-unification-work`  
+Основание: статический обзор исходников и существующих unit/regression tests. Это не live-тест UI, аудио или действия Windows.
+
+## Резюме
+
+Mikee уже имеет несколько отдельных защитных контуров, но **единого реестра инструментов и общей модели разрешений ещё нет**. У разных подсистем свои правила: локальный Code Agent показывает карточки разрешений, screen-agent использует риск-эвристику и подтверждения, MCP имеет отдельную read-only политику, а локальные Plugins и Skills считаются доверенными расширениями, выбранными/созданными пользователем.
+
+Не следует объединять их одной большой заменой. Миграция должна сохранять пользовательские сценарии и переводить каждый инструмент через адаптер, с тестами на старые и новые контракты.
+
+## Инвентаризация текущих контуров
+
+| Подсистема | Текущая граница доверия | Проверки/защиты | Ограничение |
+|---|---|---|---|
+| Built-in команды | Команды пользователя, распознавание и диспетчеризация в Mike | Отдельные подтверждения/ограничения для опасных операций | Правила и подтверждения распределены по маршрутизатору |
+| Code Agent | Работа в выбранном проекте; выполнение команды/редактирование | Проверка пути, запрет symlink/junction и чувствительных файлов; shell без shell-chain, лимиты/таймаут/cancel; карточка подтверждения | Запущенная с разрешения команда всё равно имеет OS-права пользователя; подтверждения и инструменты не представлены общей capability-моделью |
+| Screen Agent | Визуальный агент действует по пользовательской задаче | Ограничение шагов, отмена, подтверждение рискованных шагов, запрет ввода секретов/паролей | Риск определяется эвристикой по задаче, шагу и target; эвристика не заменяет общей policy |
+| MCP | Пользователь выбирает серверы/инструменты; имя инструмента и его схема — недоверенные данные | HTTPS для удалённых серверов; DNS/IP проверка и закрепление проверенного IP; секреты DPAPI references; явный `readonly_tools`; auto-approval только по консервативной эвристике; подтверждение иных вызовов; ограничение/обёртка output | `readonly_tools` — явная настройка доверия пользователя; эвристика по имени не гарантирует семантику реального инструмента |
+| Plugins | Файлы в локальной папке пользователя | Ограничение размера, проверка triggers/regex, защита от ссылок, Python-плагин в worker subprocess с timeout | Local plugin scripts считаются доверенными; PowerShell-плагины выполняются напрямую с полномочиями пользователя; единой карточки подтверждения на каждый запуск нет |
+| Skills | Сценарии, сохранённые/импортированные пользователем | Schema validation, безопасный slug/path, ограничение размера, atomic save, self-recursion limit; generated skill preview перед сохранением | Сохранённый сценарий может запускать команды, PowerShell, plugins и keyboard actions по триггеру/расписанию; сохранение — это доверенная настройка |
+| UI / Desktop API | Локальный pywebview bridge и кнопки интерфейса | Backend dispatch проверяет поддерживаемые action kinds; URL opening ограничен HTTP(S); файл не запускается из `open_path`; settings валидируются | Это локальная доверенная UI-граница, не общий permission registry; пользовательские действия могут напрямую менять окна/настройки/сценарии |
+
+## Уже проверено тестами
+
+- MCP auto-approval: чувствительные credential/API/account/finance/personal-data имена требуют подтверждения; смешанные/изменяющие операции блокируются от автоматического разрешения.
+- MCP allowlist: malformed/missing file fail-closed; filtering; sorted/deduplicated atomic writes; failure preserves old file and removes temp; concurrent additions tested.
+- MCP configuration/network: local vs remote HTTP policy; secret-reference validation; URL credentials/query/fragment/private/local hosts; DNS private/mixed/empty/failure; origin pinning and IP failover tests.
+- Code Agent: project-path boundaries, sensitive file guard, command parsing and cancellation, approvals and import compatibility are covered in the existing regression suite.
+- Screen Agent: secret-input refusal and risky action confirmation logic have regression tests.
+- Skills/Plugins: schema/path/regex/size/timeout behavior is covered in existing tests.
+- UI bridge: JS method contract, dispatch callback behavior, settings error normalization, HTTP(S) URL opening and shutdown-task registration have tests.
+- Data migration: no-overwrite copying, one-time markers, symlink/junction rejection, bundled data seeding, and expert registry merge are already covered.
+
+Latest CI evidence at audit time: run **46682991674 SUCCESS**, Windows **485 tests, 0 failures**, Linux syntax and Ruff passed; diagnostic artifact inspected.  
+Link: https://github.com/ChillKailh/Mikee/actions/runs/46682991674
+
+## Risks / what is not claimed
+
+1. **No unified registry yet.** The current permission surfaces are distributed and can drift.
+2. **User-approved subprocesses are not sandboxed.** They can access resources permitted by the Windows user account; confirmation is not isolation.
+3. **Local scripts are trusted code.** Plugins and saved skills can be powerful. The UI warns on generated script/keyboard skills, but the trust model remains user-managed.
+4. **Risk heuristics are imperfect.** Screen-agent and name-based MCP checks are defensive layers, not formal proofs of safety.
+5. **Explicit read-only configuration is a trust decision.** A server may label a tool read-only even if its real behavior is not.
+6. **Live machine validation is pending.** Windows UI, mic/audio, Jarvis, Ollama, installer, shutdown and real integrations were not exercised in this CI pass.
+
+## Recommended incremental implementation
+
+### A. Contract only (first)
+Define a small internal descriptor without changing behavior:
+- stable tool id and display title;
+- owning subsystem and trust origin;
+- read/write classification and risk tags;
+- argument/result schema and output size limit;
+- whether confirmation is required and which UI owns it;
+- cancellation/timeout/lifecycle contract;
+- executable callback, isolated from the descriptor.
+
+Write tests for descriptor validation and policy decision matrix.
+
+### B. Registry and policy
+Build a registry that only *routes* tools and centralizes decision logic. It must not auto-grant existing local Plugins/Skills merely because they are registered. Trust levels should be explicit and separate: built-in, project agent, screen, MCP, user-local extension. A denial must fail closed.
+
+### C. Migrate one surface at a time
+1. MCP adapter first (already has structured tool metadata and strong tests).
+2. Code Agent adapter (keep existing approval-card payload and project-path protections).
+3. Built-ins/UI actions with explicit safe/risky classification.
+4. Plugins and Skills as explicitly user-trusted extension capability; never silently upgrade their trust.
+5. Screen Agent only after per-step confirmation semantics are represented and tested.
+
+### D. Compatibility and release gates
+- Contract tests prove existing tool names and callbacks remain compatible.
+- Decision matrix tests cover safe-read, mutating, sensitive, unknown and malformed calls.
+- Shutdown/cancel tests ensure no tool keeps running after Mike exits.
+- No destructive migration; no credential export; no main-branch merge without review.
+- Keep CI green on Windows and static checks; live Windows validation remains separate.
+
+## Status
+
+This audit is a documentation/review checkpoint only. It does **not** implement the registry or change runtime permissions. The next code changes should be small, test-driven contracts/adapters; defer any behavior-changing permission unification until the matrix and compatibility tests are agreed and green.
