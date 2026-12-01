@@ -1,8 +1,10 @@
 """Metadata-only tool registry contract for incremental permission unification.
 
-This module does not execute tools and is not wired into runtime dispatch yet.
-Its default is fail-closed: tools require confirmation unless their descriptor
-explicitly opts into narrowly scoped read-only auto-approval.
+This module does not execute tools. Its descriptor policy is used by the MCP
+read-candidate check and Code Agent request-local dispatch adapter. Unmigrated
+subsystems continue to use their existing permission paths. Default is fail-closed:
+tools require confirmation unless their descriptor explicitly opts into narrowly
+scoped read-only auto-approval.
 """
 from dataclasses import dataclass
 import re

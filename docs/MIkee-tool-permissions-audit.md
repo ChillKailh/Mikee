@@ -86,3 +86,8 @@ The metadata contract is implemented in `Mike/mike/tool_registry.py` and tested 
 - **CI run 46684942439 SUCCESS** on commit `2e189c20bcca1cbd0a6f5128d37cef4a6d03b9e5`: Windows **502 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46684942439.
 - The Code Agent's per-request tool inventory is now represented by descriptors and checked at dispatch: unregistered names fail closed; read tools must pass the descriptor read policy; write and system tools continue to follow existing confirmation and selected-mode rules.
 - This adapter intentionally leaves user-selected `acceptEdits` behavior separate from registry auto-approval. A shell/program command remains individually confirmed.
+
+
+## Registry concurrency tests
+
+Two additional regression tests cover concurrent unique registrations and concurrent attempts to register the same identifier. The contract is that unique registrations are all preserved, and a duplicate race admits exactly one registration; these are exercised in CI.

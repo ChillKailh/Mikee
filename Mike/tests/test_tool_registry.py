@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+import threading
 
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
 sys.path.insert(0, MIKE_DIR)
@@ -137,6 +138,41 @@ class TestToolDescriptor(unittest.TestCase):
         snapshot = registry.snapshot()
         self.assertIsInstance(snapshot, tuple)
         self.assertEqual([x.name for x in snapshot], ["mcp.a", "mcp.z"])
+
+    def test_concurrent_unique_registration_is_thread_safe(self):
+        registry = tool_registry.ToolRegistry()
+        errors = []
+        workers = [threading.Thread(target=lambda n=n: registry.register(
+            tool_registry.ToolDescriptor(f\"mcp.tool_{n}\", \"mcp\", \"read\")))
+            for n in range(40)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=2)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual(len(registry.snapshot()), 40)
+        self.assertEqual(len({d.name for d in registry.snapshot()}), 40)
+
+    def test_concurrent_duplicate_registration_only_succeeds_once(self):
+        registry = tool_registry.ToolRegistry()
+        barrier = threading.Barrier(8)
+        successes, failures = [], []
+        def register_same():
+            barrier.wait(timeout=2)
+            try:
+                registry.register(tool_registry.ToolDescriptor(\"mcp.shared\", \"mcp\", \"read\"))
+                successes.append(True)
+            except ValueError:
+                failures.append(True)
+        workers = [threading.Thread(target=register_same) for _ in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=2)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(failures), 7)
+        self.assertEqual(len(registry.snapshot()), 1)
 
     def test_unregister_is_idempotent(self):
         registry = tool_registry.ToolRegistry()
