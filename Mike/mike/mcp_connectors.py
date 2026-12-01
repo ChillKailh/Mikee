@@ -16,7 +16,7 @@ DNS_TIMEOUT = 10
 _NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _SECRET_REF = re.compile(r"^\$\{secret:(mcp_[a-z0-9_]{1,48})\}$")
-_SENSITIVE = re.compile(r"(?:secret|token|password|credential|private[-_]?key|access[-_]?key|"
+_SENSITIVE = re.compile(r"(?:secret|token|password|credential|private|access[-_]?key|"
                          r"api[-_]?key|authorization|cookie|auth)", re.I)
 
 
