@@ -58,15 +58,17 @@ These are different ownership domains, not duplicate registries to merge automat
 
 - `background_tasks.TaskRegistry` and its wait/restore, exclusive-operation and replacement helpers have focused unit coverage.
 - Telegram worker start/stop/restart and stale-generation behavior have focused tests.
-- The helper contracts and voice shutdown/resume behavior are now covered without importing/running `mike.py` or activating a microphone. The remaining limitation is that full Windows application start/stop orchestration still has not been exercised on the user's machine.
-- Next safe step: audit the Ollama integration for duplicate transports/profile ownership and ensure all model requests remain behind `local_llm.py` before extracting more AI-runtime code.
+- The helper contracts, UI bridge surface, and voice shutdown/resume behavior are covered without importing/running `mike.py` or activating a microphone. Shutdown ordering and voice-triggered handoff are guarded by source-level contract tests; full live application start/stop still requires a controlled run on the user's machine.
+- The Ollama transport/profile audit is complete at source level. Remaining AI-runtime work should preserve the separate assistant/code fallback budgets and the task-specific research budgets; avoid unifying them without a measured compatibility test.
+- Next safe step: add an explicit contract for the deferred `local_code.py` ↔ `agent_extensions.py` runtime link before rearranging either module, then continue with the agent/tool ownership audit.
 
 ## Service lifecycle extraction (2026-12-01)
 
 - Added `service_lifecycle.py`, a side-effect-free helper for joining, starting and stopping existing service worker groups.
 - Core/app service startup delegates to separate helpers that preserve the two original policies: reuse live app workers by name, or refuse to duplicate a live core generation. Partial startup failures signal stop and retain only workers still alive after cleanup.
 - Core/app service stop paths delegate thread joining against one shared deadline; the caller thread is never joined.
-- The first five application shutdown steps now run through an ordered stop sequence. The first failure stops later steps, restores the background services once, and returns the failing step; exceptions restore and then propagate.
+- The ordered application shutdown sequence closes registered task dispatch, stops CodeSession, and then waits for lecture, home, core and app services. The first failure stops later steps, restores background services once, and returns the failing step; exceptions restore and then propagate.
+- `RestartWhenIdle` uses one shared reaper, accepts worker groups added during an active wait, cancels stale callbacks and rechecks the pending worker set before declaring the group idle.
 - Tests cover shared timeout budgeting, never joining the current worker, reusable/generation startup, partial startup rollback, ordered shutdown, timeout rollback and exception rollback.
 - Voice shutdown/resume contracts are covered by mocked tests for both shutdown events, wake-dependent microphone restart, waiting for speech workers before mic close, and mic close errors. Tests do not start a live audio device.
 
@@ -77,7 +79,7 @@ These are different ownership domains, not duplicate registries to merge automat
 - `brain.py`, MCP/code/research paths continue to route generation through `local_llm.chat()`; the model gate remains the single serialization point for generation. The small `/api/tags` metadata request intentionally does not hold that generation lock.
 - `config.OLLAMA_MODELS` is the authoritative fast/default/deep registry. `config.MODELS` is now an alias to the same dictionary object, preserving old call sites without a copy that could drift. A unit test asserts object identity and usage-profile mapping.
 - `features.py` has an independent network request for Open-Meteo weather/geocoding; it is not an Ollama transport.
-- Context compatibility values (`OLLAMA_CONTEXT`, `CODE_OLLAMA_CONTEXT`, and fixed Vision options) remain unchanged for now; audit their consumers separately before consolidating them.
+- Context budgets are intentionally layered: `OLLAMA_CONTEXT_BY_LEVEL` covers fast/default/deep profiles; `OLLAMA_CONTEXT` is the shared general and Vision fallback; `CODE_OLLAMA_CONTEXT` is the separate code-mode fallback. Both Vision call paths now read the shared setting. `local_research.py` keeps stage-specific budgets (larger for planning/retrieval, smaller for synthesis) to control the context footprint.
 
 ## Do not do
 
