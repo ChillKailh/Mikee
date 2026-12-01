@@ -95,7 +95,12 @@ CODE_OLLAMA_CONTEXT = 8192
 OLLAMA_KEEP_ALIVE = "2m"
 MCP_SERVERS = {"servers": []}
 CODE_USER_MCP = True
-INTEGRATION_PATTERN = r"\b(календар|почт(?:а|у|е|ой|ы|ам|ами|ах)|gmail|notion|vercel|slack|jira|todoist|trello|задач|drive|диск)\w*"
+INTEGRATION_PATTERN = (
+    r"\b(календар|почт(?:а|у|е|ой|ы|ам|ами|ах)|gmail|notion|vercel|slack|jira|todoist|trello|drive)\w*"
+    r"|\bгугл\s+диск\w*|\bgoogle\s+drive\w*"
+    r"|\b(добавь|добавить|создай|создать|поставь|поставить|запиши|записать|запланируй|запланировать)"
+    r"\s+(?:мне\s+)?задач\w*"
+)
 INTEGRATION_READONLY = r"^(list|get|search|fetch|read|query|find|describe|view|show)"
 ASSISTANT_BACKEND = "ollama"
 MODELS = dict(OLLAMA_MODELS)
