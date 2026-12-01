@@ -121,6 +121,8 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             "mcp__notion__get_access_token",
             "mcp__notion__describe_permissions",
             "mcp__notion__read_credentials",
+            "mcp__provider__read_контакты", "mcp__provider__search_адрес",
+            "mcp__provider__read_личные_данные", "mcp__provider__read_профиль",
             "mcp__notion__search_secrets",
             "mcp__notion__get_passwords",
             "mcp__notion__update_page",

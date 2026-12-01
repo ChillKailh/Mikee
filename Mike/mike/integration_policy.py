@@ -16,7 +16,7 @@ _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
-    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii",
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент",
 )
 
 
