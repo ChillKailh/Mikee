@@ -3,6 +3,10 @@ import json
 import os
 import re
 import tempfile
+import threading
+
+
+_ALLOWLIST_LOCK = threading.RLock()
 
 
 _READ_VERBS = frozenset({
@@ -52,6 +56,22 @@ def integration_auto_allowed(tool):
     return bool(tokens and tokens[0] in _READ_VERBS)
 
 
+def load_integration_allowlist(path):
+    """Read the explicit permanent allowlist; malformed or unavailable files fail closed."""
+    with _ALLOWLIST_LOCK:
+        try:
+            with open(path, encoding="utf-8") as source:
+                data = json.load(source)
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return set()
+        if not isinstance(data, list):
+            return set()
+        return {
+            item for item in data
+            if isinstance(item, str) and 0 < len(item) <= 200
+        }
+
+
 def write_integration_allowlist(path, tools):
     """Atomically persist confirmed tool names; return False without damaging the old file."""
     fd = None
@@ -65,19 +85,20 @@ def write_integration_allowlist(path, tools):
             tool for tool in tools
             if isinstance(tool, str) and 0 < len(tool) <= 200
         })
-        fd, temporary = tempfile.mkstemp(
-            prefix=".integrations_allow_", suffix=".tmp",
-            dir=os.path.dirname(target),
-        )
-        stream = os.fdopen(fd, "w", encoding="utf-8")
-        fd = None
-        with stream:
-            json.dump(allowed, stream, ensure_ascii=False, indent=1)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, target)
-        temporary = None
-        return True
+        with _ALLOWLIST_LOCK:
+            fd, temporary = tempfile.mkstemp(
+                prefix=".integrations_allow_", suffix=".tmp",
+                dir=os.path.dirname(target),
+            )
+            stream = os.fdopen(fd, "w", encoding="utf-8")
+            fd = None
+            with stream:
+                json.dump(allowed, stream, ensure_ascii=False, indent=1)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+            temporary = None
+            return True
     except (OSError, TypeError, ValueError):
         return False
     finally:
@@ -91,3 +112,13 @@ def write_integration_allowlist(path, tools):
                 os.unlink(temporary)
             except OSError:
                 pass
+
+
+def add_integration_allowlist(path, tool):
+    """Merge one explicit user-approved tool without losing concurrent additions."""
+    if not isinstance(tool, str) or not 0 < len(tool) <= 200:
+        return False
+    with _ALLOWLIST_LOCK:
+        allowed = load_integration_allowlist(path)
+        allowed.add(tool)
+        return write_integration_allowlist(path, allowed)

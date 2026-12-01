@@ -110,6 +110,58 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
                 self.assertEqual(json.load(source), ["old-entry"])
             self.assertEqual(os.listdir(temp), ["integrations_allow.json"])
 
+    def test_concurrent_permanent_approvals_do_not_overwrite_each_other(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "integrations_allow.json")
+            first_replace = threading.Event()
+            release_first = threading.Event()
+            replace_lock = threading.Lock()
+            calls = []
+
+            original_replace = integration_policy.os.replace
+
+            def delayed_replace(source, destination):
+                with replace_lock:
+                    calls.append((source, destination))
+                    first = len(calls) == 1
+                if first:
+                    first_replace.set()
+                    release_first.wait(2)
+                return original_replace(source, destination)
+
+            results = []
+            first_done, second_done = threading.Event(), threading.Event()
+
+            with mock.patch.object(integration_policy.os, "replace",
+                                   side_effect=delayed_replace):
+                first = threading.Thread(target=lambda: (
+                    results.append(integration_policy.add_integration_allowlist(
+                        path, "mcp__demo__first"
+                    )), first_done.set()
+                ))
+                second = threading.Thread(target=lambda: (
+                    results.append(integration_policy.add_integration_allowlist(
+                        path, "mcp__demo__second"
+                    )), second_done.set()
+                ))
+                first.start()
+                self.assertTrue(first_replace.wait(1))
+                second.start()
+                self.assertFalse(second_done.wait(0.05))
+                release_first.set()
+                first.join(1)
+                second.join(1)
+
+            self.assertTrue(first_done.is_set())
+            self.assertTrue(second_done.is_set())
+            self.assertEqual(results, [True, True])
+            with open(path, encoding="utf-8") as source:
+                self.assertEqual(
+                    json.load(source),
+                    ["mcp__demo__first", "mcp__demo__second"],
+                )
+
+
     def test_mike_resolves_always_even_when_persistent_write_fails(self):
         mike_path = os.path.join(MIKE_DIR, "mike.py")
         with open(mike_path, encoding="utf-8") as source:
@@ -118,7 +170,9 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
         end = code.index("\n\ndef _cancel_code_approvals", start)
         resolver = code[start:end]
         self.assertIn("session_allow.add(item[\"key\"])", resolver)
-        self.assertIn("integration_policy.write_integration_allowlist(", resolver)
+        self.assertIn("integration_policy.add_integration_allowlist(", resolver)
+        self.assertIn("integration_policy.add_integration_allowlist(", resolver)
+        self.assertIn("_integration_allow_LOCK", resolver)
         self.assertIn("item[\"ev\"].set()", resolver)
         self.assertIn("оно действует только до закрытия Mike", resolver)
 

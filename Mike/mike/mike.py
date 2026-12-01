@@ -2988,14 +2988,8 @@ INTEGRATION_ALLOW_FILE = os.path.join(HERE, "integrations_allow.json")
 
 
 def _integration_allow() -> set:
-    try:
-        with open(INTEGRATION_ALLOW_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, list):
-            return set()
-        return {item for item in data if isinstance(item, str) and 0 < len(item) <= 200}
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return set()
+    """Совместимый интерфейс чтения постоянного списка разрешений интеграций."""
+    return integration_policy.load_integration_allowlist(INTEGRATION_ALLOW_FILE)
 
 
 SHELL_CHAIN = re.compile(r"[;&|`<>\n]|\$\(")
@@ -3089,8 +3083,8 @@ def resolve_approval(aid: str, decision: str) -> bool:
     if decision == "always":
         session_allow.add(item["key"])
         if item.get("origin") == "assistant" and item.get("tool", "").startswith("mcp__"):
-            allowed = _integration_allow() | {item["tool"]}   # постоянное разрешение
-            if not integration_policy.write_integration_allowlist(INTEGRATION_ALLOW_FILE, allowed):
+            if not integration_policy.add_integration_allowlist(
+                    INTEGRATION_ALLOW_FILE, item["tool"]):
                 print("[интеграция] не удалось сохранить постоянное разрешение; оно действует только до закрытия Mike.")
     item["res"] = {"allow": decision in ("allow", "always"),
                    "message": "Пользователь отклонил это действие." if decision == "deny" else ""}
