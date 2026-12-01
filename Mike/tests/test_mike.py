@@ -31,6 +31,7 @@ import plugins  # noqa: E402
 import telegram_bot  # noqa: E402
 import background_tasks  # noqa: E402
 import recurrence  # noqa: E402
+import text_utils  # noqa: E402
 
 
 class TestBackgroundTaskRegistry(unittest.TestCase):
@@ -3016,6 +3017,23 @@ class TestScenariosAndEffort(unittest.TestCase):
         self.assertEqual(router.route_assist_effort("объясни теорию относительности", "deep")[0], "high")
         self.assertEqual(router.route_assist_effort("подумай как следует, что выбрать", "fast")[0], "xhigh")
         self.assertEqual(router.route_assist_effort("что угодно", "fast", manual="max")[0], "max")
+
+
+class TestTextUtils(unittest.TestCase):
+    def test_normalization_removes_punctuation_and_preserves_words(self):
+        self.assertEqual(text_utils.norm("  Да, сэр! Подтверждаю ✓  "), "да сэр подтверждаю")
+
+    def test_yes_confirmation_phrases(self):
+        for phrase in ("да", "подтверждаю", "сохрани", "да сохрани", "да, конечно"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(text_utils.is_yes(text_utils.norm(phrase)))
+
+    def test_no_confirmation_phrases(self):
+        for phrase in ("нет", "отмена", "отмени", "не надо", "не нужно", "стоп"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(text_utils.is_no(text_utils.norm(phrase)))
+        self.assertFalse(text_utils.is_yes("нет"))
+        self.assertFalse(text_utils.is_no("да"))
 
 
 class TestTelegramAndTasks(unittest.TestCase):
