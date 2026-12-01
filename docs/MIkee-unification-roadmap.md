@@ -486,3 +486,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added `рожд` as a conservative sensitive fragment and a read-prefixed regression `mcp__provider__get_date_рождения`.
 - Commits: policy `de9c7865d5209eda9b4f1e37fec49a0e0e34a8ea`; regression `b095a0e900cfcce1b6dbe0de76a8f121a13fcaaa`.
 - Validation pending: status/run queries have returned no CI checks; this environment has no checkout to run the suite. Source-level review only; latest confirmed green CI remains run 46694906843 (511 tests).
+
+
+### Development continuation checkpoint (2026-12-01)
+
+- Recompared work branch with `main`: **303 commits ahead, 0 behind; 42 changed files** at review time. Main was not modified and no merge was performed.
+- Reviewed the MCP name heuristic, regression tests, registry descriptor/evaluation contract, and Code Agent adapter entry points. Sensitive identity/birth-data checks are conservative and mixed-language handling is covered by the current test source; registry remains metadata-only and unmigrated subsystems continue on their existing permission paths.
+- Current CI lookup for the latest roadmap commit yielded no workflow runs/status checks. No checkout is available for local execution; therefore latest additions remain unvalidated by CI. The latest known confirmed green checkpoint remains run 46694906843 (511 tests, syntax/Ruff green). Source-level review only this session.
+- Next work should prioritize small adapter integrations with explicit tests and a validation path, not broad registry rewrites. Remaining roadmap work is unchanged: unify dispatch for built-ins/plugins/skills/desktop actions, consolidate phases 1–5, and perform real Windows hardware validation.
