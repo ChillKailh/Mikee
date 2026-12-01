@@ -280,7 +280,7 @@ class Agent:
             if (raw_x < 0 or raw_y < 0 or raw_x > 10000 or raw_y > 10000
                     or (image_width is not None and raw_x >= image_width)
                     or (image_height is not None and raw_y >= image_height)
-                    or not math.isfinite(float(raw_x)) or not math.isfinite(float(raw_y)):
+                    or not math.isfinite(float(raw_x)) or not math.isfinite(float(raw_y))):
                 raise ValueError("координаты за пределами снимка экрана")
             x, y = int(raw_x * scale), int(raw_y * scale)
         if act in ("click", "double_click", "right_click"):
