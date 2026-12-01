@@ -6672,10 +6672,10 @@ class TestLocalCommandValidation(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 ]\ndef run(text):\n    return 'x'\n")
-        for pattern in ("re:(a|aa)+$", "re:((a+))+$", "re:a*b*"):
-            path = os.path.join(self.dir, "unsafe-" + str(len(pattern)) + ".py")
+        for index, pattern in enumerate(("re:(a|aa)+$", "re:((a+))+$", "re:a*b*")):
+            path = os.path.join(self.dir, f"unsafe-{index}.py")
             with open(path, "w", encoding="utf-8") as f:
-                f.write("TRIGGERS = [" + repr(pattern) + "]\\ndef run(text):\\n    return 'x'\\n")
+                f.write("TRIGGERS = [" + repr(pattern) + "]\ndef run(text):\n    return 'x'\n")
         loaded, errors = plugins.reload()
         self.assertNotIn("bad-types", loaded)
         self.assertNotIn("bad-regex", loaded)
