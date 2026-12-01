@@ -357,3 +357,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added `Mike/tests/test_tool_registry.py` with 14 contract tests for default-deny, explicitly configured read-only, mutating/sensitive operations, trusted-origin restrictions, metadata and type validation, duplicate registration, unknown-tool fail-closed, snapshots and unregister. The follow-up validation also makes invalid type inputs fail closed.
 - **No runtime dispatcher was changed.** The new registry is currently a tested architectural contract/prototype. The MCP name heuristic now feeds its read-candidate result through this descriptor policy as a first narrow adapter; the runtime confirmation defaults and heuristic semantics remain unchanged. This is not yet a full shared permission system. CI validation of the adapter is pending.
 - CI for initial registry commits `8d6cdee9a43563cb5a38cb6373d2c164d96ff1c6` and `d0a70e3aa4745921405229cc9dc1996f773f552e`, plus hardening commits `35a26b4dc4b5616f2a4b57dd2dd76806fc8d2fbd` and `8d944083aedf2ab179fe4df89079ccb2add6bed4`, is pending validation.
+
+
+## Phase 4 — Code Agent registry adapter (2026-12-01)
+
+- Code Agent request-local tool definitions now receive metadata descriptors via `_registry_for_tools()`; the runtime verifies that every dispatched local tool is registered and that read-tool auto-approval passes the registry decision.
+- Read tools are explicitly classified; file writes, project-memory updates and command execution remain non-auto-approved in the descriptor and continue through the existing permission/mode checks. The `acceptEdits` user-selected mode remains a separate explicit authorization; shell/program commands still require individual confirmation.
+- Added tests for read vs write/system classification and plan-mode inventory. This is a narrow adapter, not a full runtime registry: handlers, MCP, plugins, skills, built-ins and desktop actions are not all unified yet.
+- Commit `2e189c20bcca1cbd0a6f5128d37cef4a6d03b9e5`; CI run **46684942439** pending.
