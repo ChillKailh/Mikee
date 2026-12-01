@@ -4300,6 +4300,24 @@ class TestKnowledgeFilePrivacy(unittest.TestCase):
             self.assertEqual(knowledge.read_file(path), "")
 
 
+    def test_file_index_detects_same_size_content_change_with_preserved_mtime(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "note.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("alpha note")
+            original_stat = os.stat(path)
+            first = knowledge.file_docs([path])
+            self.assertEqual(len(first), 1)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("bravo note")  # same size, different content
+            os.utime(path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+            second = knowledge.file_docs([path])
+            self.assertEqual(len(second), 1)
+            self.assertNotEqual(first[0][1], second[0][1])
+            self.assertEqual(second[0][4](), ["bravo note"])
+
+
 class TestPendingConfirmation(unittest.TestCase):
     def test_pending_confirmation_expires_and_requires_timestamp(self):
         import core
