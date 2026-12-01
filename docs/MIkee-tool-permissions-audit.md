@@ -167,3 +167,8 @@ Regression test now verifies load_skill metadata only when a skill catalog exist
 - Sensitive tool-name filter covers identity and location data and mixed English/Russian forms. Composite checks catch social-security, national-ID, and mixed-language birth-date terms while avoiding false positives for public security advisories, social feeds, national parks, birth-rate statistics and public API documentation.
 - Allowlist file load fails closed on malformed persisted entries and enforces count/name/file-size caps (5 MiB) before JSON parsing. Atomic persistence remains.
 - CI run 46697973887 passed **514 Windows tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact inspected. Code commit `7fd931277cfa080fe3d043c0168e40f52d7afb5d`; branch 314 ahead/0 behind, 42 files; main unchanged.
+
+
+## Shared sanitizer: identity/location field coverage (2026-12-01)
+
+The shared sensitive-text sanitizer now masks named passport, national ID, SSN, tax ID, birth date, driver's license, address, location and GPS/coordinates fields in addition to prior credentials, phone/email and key material. Regression tests added. CI run 46698700192: 514 Windows tests, zero failures; Linux syntax/Ruff passed; artifact inspected. Code commit `98b0e20edd0b46bea80e2314f98fa21331409946`; branch 317 ahead/0 behind, 42 files, main unchanged.

@@ -528,3 +528,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Persisted allowlist validation now rejects malformed values fail-closed, caps entry count/name length, and rejects files larger than 5 MiB before JSON parsing. Added tests for malformed/control characters, oversized entries/count/file and persistence.
 - CI run **46697973887 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and checked `checks.log` (514/0; all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46697973887
 - Validated code commit: `7fd931277cfa080fe3d043c0168e40f52d7afb5d`. Current branch compare: **314 ahead, 0 behind**, 42 changed files; `main` remains `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge performed.
+
+
+## Phase 1 follow-up — shared sanitizer PII coverage (2026-12-01)
+
+- Extended `sensitive_text.py` shared sanitizer to redact named identity/location fields in addition to secrets and credentials: passport, national ID, social security, SSN, tax ID, date of birth, driver license, address, location, geolocation, GPS and coordinates.
+- Added regression cases for Passport Number, SSN, Date of Birth, Home Address and GPS Coordinates; ordinary text preservation remains covered.
+- CI run **46698700192 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected (`checks.log` confirms 514/0 and all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46698700192
+- Validated code commit `98b0e20edd0b46bea80e2314f98fa21331409946`; branch 317 ahead/0 behind, 42 files; main unchanged.
