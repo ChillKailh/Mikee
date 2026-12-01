@@ -18,7 +18,7 @@ class TestSensitiveText(unittest.TestCase):
             "Security Code: placeholder",
             "Recovery Phrase: placeholder",
             "Private Key: placeholder",
-            "Backup Code: placeholder",
+            "Backup Code: placeholder",\n            "Passport Number: placeholder",\n            "SSN: placeholder",\n            "Date of Birth: placeholder",\n            "Home Address: placeholder",\n            "GPS Coordinates: placeholder",
         )
         for sample in samples:
             with self.subTest(sample=sample):
