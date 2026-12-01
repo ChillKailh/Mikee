@@ -15,6 +15,7 @@ import time
 import winsound
 
 import background_tasks
+from recurrence import RECUR_DAYS, parse_recurring
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -677,49 +678,7 @@ def run_skill_background(spec: dict, why: str):
     _LONG_TASKS.start(go, name="skill-run")
 
 
-# ---------- регулярные задачи: «каждое утро в 9 присылай новости про ИИ» ----------
-RECUR_DAYS = [(r"по будням|в будни|каждый будний день|по рабочим дням", [0, 1, 2, 3, 4]),
-              (r"по выходным|в выходные|каждые выходные", [5, 6]),
-              (r"каждый понедельник|по понедельникам", [0]), (r"каждый вторник|по вторникам", [1]),
-              (r"каждую среду|по средам", [2]), (r"каждый четверг|по четвергам", [3]),
-              (r"каждую пятницу|по пятницам", [4]), (r"каждую субботу|по субботам", [5]),
-              (r"каждое воскресенье|по воскресеньям", [6]),
-              (r"каждый день|ежедневно|каждое утро|каждый вечер|каждую ночь|каждый день утром|каждый вечер", list(range(7)))]
-
-
-def parse_recurring(text: str):
-    """(дни, «ЧЧ:ММ», что делать, это напоминание?) или None, если фраза не про регулярную задачу."""
-    low = text.lower().replace("ё", "е")
-    days, marker = None, None
-    for pattern, d in RECUR_DAYS:
-        m = re.search(pattern, low)
-        if m:
-            days, marker = d, m.group(0)
-            break
-    if days is None:
-        return None
-    hh, mm = None, 0
-    m = re.search(r"\bв (\d{1,2})(?:[:.](\d{2}))?(?:\s*(утра|вечера|дня|ночи|часов|час|ч))?\b", low)
-    if m:
-        hh, mm = int(m.group(1)), int(m.group(2) or 0)
-        if m.group(3) in ("вечера", "дня") and hh < 12:
-            hh += 12
-        low = low.replace(m.group(0), " ")
-    elif "полдень" in low:
-        hh = 12
-    else:
-        hh = 20 if re.search(r"вечер", marker + low) else 13 if "днем" in low else 9
-    if not (0 <= hh <= 23 and 0 <= mm <= 59):
-        return None
-    body = low.replace(marker, " ")
-    body = re.sub(r"\b(утром|вечером|днем|в полдень|мне|пожалуйста|майк)\b", " ", body)
-    reminder = bool(re.match(r"\s*(напоминай|напомни|напоминать)", body))
-    body = re.sub(r"^\s*(напоминай|напомни|напоминать|присылай|присылать|пришли|отправляй|отправлять|делай|"
-                  r"готовь|составляй|рассказывай|расскажи|сообщай|пиши|собирай|давай|проверяй|ищи|найди)\b", " ", body)
-    body = re.sub(r"\s+", " ", body).strip(" ,.:—-")
-    if len(body) < 3:
-        return None
-    return days, f"{hh:02d}:{mm:02d}", body, reminder
+# ---------- регулярные задачи: «кeturn days, f"{hh:02d}:{mm:02d}", body, reminder
 
 
 def recurring_command(t: str, text: str):
