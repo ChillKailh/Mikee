@@ -2705,6 +2705,20 @@ class TestUsage(unittest.TestCase):
         self.assertFalse(monitor.available)
         self.assertIn("Ollama недоступна", monitor.summary())
 
+    def test_fetch_maps_installed_tags_to_the_single_profile_registry(self):
+        installed = [config.OLLAMA_MODELS["fast"], config.OLLAMA_MODELS["deep"]]
+        with mock.patch.object(usage.local_llm, "list_models", return_value=installed):
+            models = usage.fetch()
+        self.assertIs(config.MODELS, config.OLLAMA_MODELS)
+        self.assertEqual([item["key"] for item in models], ["fast", "default", "deep"])
+        self.assertEqual([item["installed"] for item in models], [True, False, True])
+
+    def test_fetch_reports_unavailable_when_central_catalog_request_fails(self):
+        with mock.patch.object(
+                usage.local_llm, "list_models",
+                side_effect=usage.local_llm.LocalModelError("offline")):
+            self.assertEqual(usage.fetch(), [])
+
     def test_monitor_loop_stops_promptly_when_event_is_set(self):
         import threading
 
