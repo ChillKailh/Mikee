@@ -68,7 +68,7 @@ class TestToolDescriptor(unittest.TestCase):
         import local_code
         tools = local_code._tool_definitions(True, project=None, web_enabled=True)
         registry = local_code._registry_for_tools(tools)
-        for name in ("list_files", "read_file", "search_files", "mike_web_search", "mike_open_page"):
+        for name in ("list_files", "read_file", "search_files", "load_skill", "mike_web_search", "mike_open_page"):
             with self.subTest(name=name):
                 self.assertTrue(registry.evaluate(name).auto_allowed)
                 self.assertEqual(registry.get(name).effect, "read")
