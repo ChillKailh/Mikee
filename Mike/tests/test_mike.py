@@ -2854,11 +2854,24 @@ class TestBuiltin(unittest.TestCase):
 
     def test_reminder_absolute_12_am_and_pm(self):
         for phrase, expected_hour in (("напомни в 12 ночи проверить", 0),
-                                     ("напомни в 12 дня проверить", 12)):
+                                     ("напомни в 12 утра проверить", 0),
+                                     ("напомни в 12 дня проверить", 12),
+                                     ("напомни в 12 вечера проверить", 12),
+                                     ("напомни в 1 дня проверить", 13),
+                                     ("напомни в 1 вечера проверить", 13),
+                                     ("напомни в 1 ночи проверить", 1)):
             with self.subTest(phrase=phrase):
                 self.s.items.clear()
                 builtin.handle(phrase, self.s)
                 self.assertEqual(time.localtime(self.s.items[0][0]).tm_hour, expected_hour)
+
+    def test_reminder_suffix_rejects_24_hour_values(self):
+        for phrase in ("напомни в 13 утра проверить", "напомни в 0 вечера проверить"):
+            with self.subTest(phrase=phrase):
+                self.s.items.clear()
+                response = builtin.handle(phrase, self.s)
+                self.assertIn("от 1 до 12", response)
+                self.assertEqual(self.s.items, [])
 
     def test_reminder_without_time_asks(self):
         self.assertIn("Когда", builtin.handle("напомни позвонить маме", self.s))
