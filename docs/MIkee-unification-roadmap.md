@@ -310,3 +310,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Run 46679514835 SUCCESS** on commit `a1fd74ff56bac105fe3ee7fbc6f5454dc0f0941f`: Windows **456 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostic artifact was inspected and confirmed `Тестов: 456, упало: 0; ИТОГ: всё в порядке`. This run validates the corrected PIN word-boundary regex and the four guard tests. Link: https://github.com/ChillKailh/Mikee/actions/runs/46679514835.
 - **Run 46679584898** (fifth PIN-specific regression test) is in progress; final latest-test verification remains pending.
 - Main remains unchanged; no merge performed.
+
+
+### Regression caught by the PIN-specific test — correction (2026-12-01)
+
+- CI run **46679584898 FAILED** on commit `4df2bdb8e4de2d62703e3a5921d45d1df7ef98fe`: Windows **457 tests, 1 failure**. The new PIN-label test exposed that the word-boundary expression still contained two backslashes in the Python raw regex string, so literal “PIN” was not matched. Diagnostic artifact was downloaded and inspected; failure was exactly `test_pin_label_is_sensitive`, not an unrelated test.
+- **Correction:** changed the regex source to a single backslash before `b`, verified the actual file bytes/code points, and confirmed the source now contains `pin\\b` (one literal backslash in the Python source). Code commit: `1bf6f053b5b99fd280ca02b8e589f5d2ba190da1`.
+- CI for the correction is pending. The regression is not marked resolved until the corrected run passes.
