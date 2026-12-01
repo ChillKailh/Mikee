@@ -39,6 +39,31 @@ import integration_policy  # noqa: E402
 
 
 class TestIntegrationApprovalPolicy(unittest.TestCase):
+    def test_session_edit_allow_is_limited_to_real_project_paths(self):
+        import mike
+        with tempfile.TemporaryDirectory() as temp:
+            project = os.path.join(temp, "project")
+            sibling = os.path.join(temp, "project-other")
+            os.makedirs(project)
+            os.makedirs(sibling)
+            inside = os.path.join(project, "file.txt")
+            outside = os.path.join(sibling, "file.txt")
+            with open(inside, "w", encoding="utf-8") as file:
+                file.write("inside")
+            with open(outside, "w", encoding="utf-8") as file:
+                file.write("outside")
+            with mock.patch.object(mike.code, "project", project):
+                self.assertTrue(mike.session_allow_applies("Edit", {"file_path": inside}))
+                self.assertFalse(mike.session_allow_applies("Edit", {"file_path": outside}))
+                self.assertFalse(mike.session_allow_applies("Edit", {"file_path": project}))
+                link_dir = os.path.join(project, "linked")
+                try:
+                    os.symlink(sibling, link_dir, target_is_directory=True)
+                except (OSError, NotImplementedError):
+                    self.skipTest("Создание символьных ссылок недоступно.")
+                linked_file = os.path.join(link_dir, "file.txt")
+                self.assertFalse(mike.session_allow_applies("Edit", {"file_path": linked_file}))
+
     def test_clear_read_operations_can_be_auto_approved(self):
         for tool in (
             "mcp__notion__list_pages",
