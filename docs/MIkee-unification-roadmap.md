@@ -283,3 +283,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Validation of policy code commit `35ec76f13d407c412e50325d75dc338539a7d72e`: CI run **46677929036 SUCCESS**, Windows tests **447, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact was downloaded and inspected: `Тестов: 447, упало: 0; ИТОГ: всё в порядке`. This run predates the new dedicated unittest module, so it does not validate that test file yet.
 - CI run **46677936981 SUCCESS** for integration-script regression edits; the separate unittest module commit `4a40c0b762ffa07088e9f730a8507dabf1ac38aa` is currently pending its own CI run.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up — dedicated MCP policy tests verified (2026-12-01)
+
+- Dedicated CI-discovered tests were added in `Mike/tests/test_integration_policy.py` (5 unittest methods). This corrects the earlier manual-script-only regression assertions: the policy tests now run automatically in `tests/run_checks.py` discovery.
+- **CI run 46678255461 SUCCESS** on commit `4a40c0b762ffa07088e9f730a8507dabf1ac38aa`: Windows **452 tests, 0 failures**; Linux syntax and Ruff checks passed. Downloaded and inspected diagnostic artifact: `Тестов: 452, упало: 0; ИТОГ: всё в порядке`. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678255461.
+- This confirms the new test module and policy logic pass on the CI Windows runner. The live user's Windows desktop remains untested.
+- Main remains unchanged; no merge performed.
