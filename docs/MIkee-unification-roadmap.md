@@ -299,3 +299,13 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Run 46678735525 SUCCESS** on workflow commit `5a0dbb5d0ebc5544b24bd9479a3c92a812f9a112`: Windows **452 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678735525.
 - **Run 46678823095 SUCCESS** on README commit `3d881f3d0cc918d9eadea26f98312497dab9990b`: Windows **452 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678823095.
 - Cache was verified by CI configuration on a fresh workflow run; future repeat runs should benefit from the dependency cache.
+
+
+## Follow-up — screen-agent sensitive-input guard (2026-12-01)
+
+- The screen agent's secret-input refusal now considers the user's task as well as the model's target, thought and proposed text; detection covers password, PIN, OTP/verification, card, 2FA and related secret terms. This prevents a generic-looking text-entry step from bypassing the guard when the original task itself explicitly requests secret entry.
+- Added dedicated unit tests for secret terms in task context, target labels, proposed text, and ordinary text; added a PIN-specific regression after correcting the word-boundary expression.
+- **Run 46679014022 SUCCESS** on code commit `ed972deddee0ca78bd0a806bc631675f577d916e`: Windows **452 tests, 0 failures**; Linux syntax/Ruff passed. Link: https://github.com/ChillKailh/Mikee/actions/runs/46679014022.
+- **Run 46679037766 SUCCESS** on test commit `975f1c8dcd351a1568f6610134f779ec9830737e`: Windows **456 tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact was inspected. This run preceded the final PIN-regex correction and PIN-specific test.
+- Runs **46679514835** (corrected regex + four guard tests) and **46679584898** (PIN regression) are in progress. Final verification of this guard is pending; do not mark complete until the newest run finishes.
+- Main remains unchanged; no merge performed.
