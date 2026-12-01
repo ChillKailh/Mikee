@@ -171,7 +171,6 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
         resolver = code[start:end]
         self.assertIn("session_allow.add(item[\"key\"])", resolver)
         self.assertIn("integration_policy.add_integration_allowlist(", resolver)
-        self.assertIn("integration_policy.add_integration_allowlist(", resolver)
         self.assertIn("item[\"ev\"].set()", resolver)
         self.assertIn("оно действует только до закрытия Mike", resolver)
 

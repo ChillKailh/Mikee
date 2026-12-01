@@ -41,7 +41,7 @@ The following helpers have been separated from `mike.py` and are intentionally s
 ### Import graph
 
 - A static scan of the root-level application modules found **no confirmed direct cycle among top-level imports**. This is a source-level scan, not proof against every dynamic import path.
-- The former deferred `local_code.py` ↔ `agent_extensions.py` link is now one-way: both use the independent `sensitive_text.py` sanitizer, and `local_code.py` keeps its old `_redact_sensitive_lines` and `SENSITIVE_TEXT` names as compatibility aliases. A subprocess contract verifies that both modules import cleanly in either order.
+- The former deferred `local_code.py` ↔ `agent_extensions.py` link is now one-way: both use the independent `sensitive_text.py` sanitizer, and `local_code.py` keeps its old `_redact_sensitive_lines` and `SENSITIVE_TEXT` names as compatibility aliases. `agent_extensions.py` no longer calls back into `local_code.py`; a subprocess contract verifies that both modules import cleanly in either order.
 - Other function-local imports connect `brain` with `core`/MCP, `settings` with secrets/MCP/audio, and MCP/tool execution with the model and web layers. Keep these lazy imports in place until their startup and error-handling contracts are tested.
 
 ### State and worker ownership
@@ -60,7 +60,7 @@ These are different ownership domains, not duplicate registries to merge automat
 - Telegram worker start/stop/restart and stale-generation behavior have focused tests.
 - The helper contracts, UI bridge surface, and voice shutdown/resume behavior are covered without importing/running `mike.py` or activating a microphone. Shutdown ordering and voice-triggered handoff are guarded by source-level contract tests; full live application start/stop still requires a controlled run on the user's machine.
 - The Ollama transport/profile audit is complete at source level. Remaining AI-runtime work should preserve the separate assistant/code fallback budgets and the task-specific research budgets; avoid unifying them without a measured compatibility test.
-- Next safe step: add an explicit contract for the deferred `local_code.py` ↔ `agent_extensions.py` runtime link before rearranging either module, then continue with the agent/tool ownership audit.
+- Next safe step: continue the agent/tool ownership audit across `plugins.py`, `plugin_runner.py`, `agent_extensions.py`, built-in tools and desktop actions. Define the shared permission contract only after mapping the distinct execution and confirmation paths; keep MCP, explicit server read-only declarations and permanent user allowlists as separately testable inputs.
 
 ## Service lifecycle extraction (2026-12-01)
 
