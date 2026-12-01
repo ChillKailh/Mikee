@@ -184,9 +184,15 @@ def run(name: str, text: str = "") -> str:
         plugin_path = _safe_plugin_path(p["path"])
         payload = json.dumps({"path": plugin_path, "root": os.path.realpath(PLUGINS_DIR), "text": text}, ensure_ascii=False)
         try:
+            # The worker protocol is UTF-8: Russian command text must survive
+            # both stdin encoding in the parent and stdout decoding in the worker.
+            worker_env = os.environ.copy()
+            worker_env["PYTHONIOENCODING"] = "utf-8"
+            worker_env["PYTHONUTF8"] = "1"
             proc = subprocess.run(
                 [sys.executable, os.path.join(HERE, "plugin_runner.py")],
                 input=payload, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", env=worker_env,
                 timeout=getattr(config, "PLUGIN_TIMEOUT", 30),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 cwd=HERE,
