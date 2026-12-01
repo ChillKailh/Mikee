@@ -398,6 +398,27 @@ class Mic:
             ui.info(mic=audio_devices.name_of(self.device))
             self.start()
 
+    def start_temporary(self):
+        """Открыть микрофон для разовой записи, даже если режим wake выключен.
+
+        Возвращает True только если этот вызов создал временный поток, который
+        вызывающий код обязан закрыть. Уже работающий постоянный поток не трогаем.
+        """
+        with self._stream_lock:
+            if _voice_shutdown.is_set() or self.stream is not None:
+                return False
+            stream = self._open()
+            try:
+                stream.start()
+            except Exception:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+                raise
+            self.stream = stream
+            return True
+
     def start(self):
         """Открыть микрофон один раз; после завершения приложения повторно не запускать."""
         with self._stream_lock:
