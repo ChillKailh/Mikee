@@ -190,15 +190,15 @@ class TestCodeModuleImportContract(unittest.TestCase):
         for order in (("local_code", "agent_extensions"),
                       ("agent_extensions", "local_code")):
             with self.subTest(order=order):
-                source = (
-                    "import sys\\n"
-                    f"sys.path.insert(0, {MIKE_DIR!r})\\n"
-                    f"import {order[0]}\\n"
-                    f"import {order[1]}\\n"
-                    "import sensitive_text\\n"
-                    "assert local_code._redact_sensitive_lines is sensitive_text.redact_sensitive_lines\\n"
-                    "assert local_code.SENSITIVE_TEXT is sensitive_text.SENSITIVE_TEXT\\n"
-                )
+                source = ";".join((
+                    "import sys",
+                    f"sys.path.insert(0, {MIKE_DIR!r})",
+                    f"import {order[0]}",
+                    f"import {order[1]}",
+                    "import sensitive_text",
+                    "assert local_code._redact_sensitive_lines is sensitive_text.redact_sensitive_lines",
+                    "assert local_code.SENSITIVE_TEXT is sensitive_text.SENSITIVE_TEXT",
+                ))
                 result = subprocess.run(
                     [sys.executable, "-c", source],
                     cwd=MIKE_DIR, capture_output=True, text=True, timeout=20,
