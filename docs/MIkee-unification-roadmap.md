@@ -328,4 +328,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Follow-up — MCP security regression suite (2026-12-01)
 
 - Added `Mike/tests/test_mcp_security.py` with unit tests for config normalization, local vs remote HTTP policy, duplicate names, unknown fields, sensitive env/header DPAPI references, URL credential/query/fragment rejection, private/local hosts, server-count limit, DNS private-address rejection, safe DNS error text, and the pinned-network backend's origin guard and checked-IP failover. All network-dependent behavior is mocked; no external request is made by these tests.
-- **Run 46682011698 SUCCESS** on commit `9d9ee43ae27f619128c221d031b18237ba26175f`: Windows **475 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46682011698. Additional mixed-DNS, empty-DNS and IPv4-mapped IPv6 regression tests were added in commit `6d073dac1ca4a69d2cdad5c222cf8572b1810d73`; CI validation of those 3 tests is pending.
+- **Run 46682011698 SUCCESS** on commit `9d9ee43ae27f619128c221d031b18237ba26175f`: Windows **475 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46682011698. Additional mixed-DNS, empty-DNS and IPv4-mapped IPv6 regression tests were added in commit `6d073dac1ca4a69d2cdad5c222cf8572b1810d73`. **Run 46682485381 SUCCESS**: Windows **478 tests, 0 failures**; Linux syntax and Ruff passed; diagnostics inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46682485381.
+
+
+## Follow-up — integration allowlist persistence tests (next audit item)
+
+- MCP validation and DNS-pinning regression coverage is now green at 478 tests. The next narrow test-only audit target is the explicit integration auto-approval allowlist persistence (malformed-file fail-closed behavior, filtering, atomic write failure and concurrent additions). This adds verification without changing the existing explicit-user-consent semantics.
