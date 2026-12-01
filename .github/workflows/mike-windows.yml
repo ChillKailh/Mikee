@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "Mike/**"
+      - "Python/**"
       - ".github/workflows/mike-windows.yml"
   pull_request:
     paths:
