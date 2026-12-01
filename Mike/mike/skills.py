@@ -11,6 +11,7 @@ import os
 import re
 import tempfile
 import subprocess
+import threading
 import time
 import webbrowser
 
@@ -349,20 +350,21 @@ def set_volume(level: int):
         keyboard.send("volume up")
 
 
-_depth = [0]
+_depth = threading.local()
 
 
 def run(spec: dict, speak, show=None, command=None, ask=None, task=None) -> str:
     """Выполнить навык. speak(text), show(text) — колбэки Mike; command(phrase) — выполнить фразу как
     голосовую команду Mike (шаг «command»); ask(prompt)->str и task(prompt)->str — ИИ (шаги «ask», «task»).
     Возвращает фразу для озвучки (для задач ИИ — их результат)."""
-    if _depth[0] >= MAX_DEPTH:
+    depth = getattr(_depth, "value", 0)
+    if depth >= MAX_DEPTH:
         return f"Навык «{spec['name']}» зовёт сам себя — остановил."
-    _depth[0] += 1
+    _depth.value = depth + 1
     try:
         return _run(spec, speak, show, command, ask, task)
     finally:
-        _depth[0] -= 1
+        _depth.value = depth
 
 
 def _run(spec: dict, speak, show, command, ask, task) -> str:
