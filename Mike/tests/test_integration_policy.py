@@ -97,13 +97,13 @@ class TestIntegrationAllowlistPersistence(unittest.TestCase):
                 json.dump({"tool": "mcp__service__read"}, file)
             self.assertEqual(integration_policy.load_integration_allowlist(path), set())
 
-    def test_load_filters_invalid_entries(self):
+    def test_load_rejects_invalid_entries(self):
         with tempfile.TemporaryDirectory() as temp:
             path = os.path.join(temp, "allow.json")
             with open(path, "w", encoding="utf-8") as file:
                 json.dump(["read", "", 4, None, "x" * 201, "mcp__service__read"], file)
-            self.assertEqual(integration_policy.load_integration_allowlist(path),
-                             {"read", "mcp__service__read"})
+            # Invalid persisted values make the whole allowlist fail closed.
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
 
     def test_write_deduplicates_sorts_and_roundtrips(self):
         with tempfile.TemporaryDirectory() as temp:
