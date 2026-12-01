@@ -536,3 +536,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added regression cases for Passport Number, SSN, Date of Birth, Home Address and GPS Coordinates; ordinary text preservation remains covered.
 - CI run **46698700192 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected (`checks.log` confirms 514/0 and all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46698700192
 - Validated code commit `98b0e20edd0b46bea80e2314f98fa21331409946`; branch 317 ahead/0 behind, 42 files; main unchanged.
+
+
+## Daily continuation checkpoint — 2026-12-01 (evening)
+
+- Recompared work branch with `main`: **321 commits ahead, 0 behind**, 42 changed files. Base/main SHA remains `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge and no main writes.
+- Reviewed latest commit `be52175a0ca2bc5f2a5ffec05ad8852c49b215ab` (`Исправить escapes в sensitive memory regression`). Its diff restores valid Python tuple line breaks in the sensitive-fact rejection regression; fetched source confirms the corrected lines are present.
+- Reviewed `sensitive_text.py` and its multiline private-key redaction logic; no additional change was made because the small scope inspected did not justify speculative edits.
+- Validation status: the workflow file confirms Linux syntax/Ruff and Windows unittest checks. The commit-associated workflow query returned no runs (it is PR-filtered), so **CI status for the latest commit is unconfirmed**, not a pass. No local checkout/runtime is available for tests here.
+- Next: query branch CI more directly when available; continue narrow review of permission/tool-registry boundaries and add regression-backed adapter integrations only where the validation path is reliable.
