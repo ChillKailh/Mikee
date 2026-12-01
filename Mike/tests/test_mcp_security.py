@@ -1,0 +1,174 @@
+"""Regression tests for MCP configuration validation and DNS pinning."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
+sys.path.insert(0, MIKE_DIR)
+
+import mcp_connectors  # noqa: E402
+
+
+class TestMCPConfigValidation(unittest.TestCase):
+    def _stdio(self, **overrides):
+        item = {
+            "name": "local",
+            "transport": "stdio",
+            "command": "python",
+            "args": ["-m", "server"],
+        }
+        item.update(overrides)
+        return {"servers": [item]}
+
+    def _http(self, url, **overrides):
+        item = {"name": "remote", "transport": "http", "url": url}
+        item.update(overrides)
+        return {"servers": [item]}
+
+    def test_empty_configuration_is_valid(self):
+        self.assertEqual(mcp_connectors.validate_config({}), {"servers": []})
+
+    def test_stdio_configuration_normalizes_names_and_keywords(self):
+        result = mcp_connectors.validate_config({
+            "servers": [{
+                "name": " LOCAL ",
+                "transport": " STDIO ",
+                "command": "python",
+                "keywords": ["  notes  "],
+            }]
+        })
+        self.assertEqual(result["servers"][0]["name"], "local")
+        self.assertEqual(result["servers"][0]["keywords"], ["notes"])
+        self.assertEqual(result["servers"][0]["args"], [])
+        self.assertEqual(result["servers"][0]["env"], {})
+
+    def test_http_localhost_is_allowed(self):
+        self.assertEqual(mcp_connectors.validate_config(
+            self._http("http://localhost:8000/mcp"))["servers"][0]["url"],
+            "http://localhost:8000/mcp",
+        )
+
+    def test_remote_http_is_rejected(self):
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config(self._http("http://example.com/mcp"))
+
+    def test_remote_https_is_allowed_without_network_during_validation(self):
+        self.assertEqual(mcp_connectors.validate_config(
+            self._http("https://example.com/mcp"))["servers"][0]["transport"], "http")
+
+    def test_duplicate_server_names_rejected_case_insensitively(self):
+        value = {"servers": [
+            {"name": "same", "transport": "stdio", "command": "python"},
+            {"name": "SAME", "transport": "stdio", "command": "python"},
+        ]}
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config(value)
+
+    def test_unknown_fields_rejected(self):
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config(self._stdio(extra="unexpected"))
+
+    def test_secret_values_must_use_dpapi_reference_in_sensitive_env(self):
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config(self._stdio(env={"API_TOKEN": "raw-token"}))
+        accepted = mcp_connectors.validate_config(
+            self._stdio(env={"API_TOKEN": "${secret:mcp_example}"}))
+        self.assertEqual(accepted["servers"][0]["env"]["API_TOKEN"], "${secret:mcp_example}")
+
+    def test_secret_values_must_use_dpapi_reference_in_sensitive_headers(self):
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config(
+                self._http("https://example.com/mcp", headers={"Authorization": "Bearer raw"}))
+        accepted = mcp_connectors.validate_config(
+            self._http("https://example.com/mcp", headers={"Authorization": "${secret:mcp_example}"}))
+        self.assertEqual(accepted["servers"][0]["headers"]["Authorization"], "${secret:mcp_example}")
+
+    def test_url_credentials_query_and_fragment_rejected(self):
+        for url in (
+            "https://user:pass@example.com/mcp",
+            "https://example.com/mcp?token=abc",
+            "https://example.com/mcp#fragment",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                mcp_connectors.validate_config(self._http(url))
+
+    def test_private_and_local_remote_hosts_rejected(self):
+        for url in ("https://127.0.0.1/mcp", "https://192.168.1.1/mcp",
+                    "https://service.local/mcp", "https://host.internal/mcp"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                mcp_connectors.validate_config(self._http(url))
+
+    def test_server_count_limit(self):
+        servers = [{"name": f"s{i}", "transport": "stdio", "command": "python"}
+                   for i in range(mcp_connectors.MAX_SERVERS + 1)]
+        with self.assertRaises(ValueError):
+            mcp_connectors.validate_config({"servers": servers})
+
+
+class TestMCPPinnedNetworkBackend(unittest.IsolatedAsyncioTestCase):
+    class Backend:
+        def __init__(self):
+            self.calls = []
+
+        async def connect_tcp(self, **kwargs):
+            self.calls.append(kwargs)
+            return "connected"
+
+        async def connect_unix_socket(self, **kwargs):
+            return "unix"
+
+        async def sleep(self, seconds):
+            return None
+
+    async def test_connect_uses_checked_ip_not_hostname(self):
+        backend = self.Backend()
+        pinned = mcp_connectors._PinnedNetworkBackend(
+            backend, "example.com", 443, ["203.0.113.1"])
+        # Documentation IP is deliberately used as a mocked target; no network call.
+        result = await pinned.connect_tcp("EXAMPLE.COM.", 443, timeout=1)
+        self.assertEqual(result, "connected")
+        self.assertEqual(backend.calls[0]["host"], "203.0.113.1")
+
+    async def test_origin_mismatch_rejected_before_backend_call(self):
+        backend = self.Backend()
+        pinned = mcp_connectors._PinnedNetworkBackend(
+            backend, "example.com", 443, ["203.0.113.1"])
+        with self.assertRaises(OSError):
+            await pinned.connect_tcp("other.example", 443)
+        with self.assertRaises(OSError):
+            await pinned.connect_tcp("example.com", 444)
+        self.assertEqual(backend.calls, [])
+
+    async def test_checked_addresses_are_tried_in_order(self):
+        class FailingBackend(self.Backend):
+            async def connect_tcp(self, **kwargs):
+                self.calls.append(kwargs)
+                if kwargs["host"] == "203.0.113.1":
+                    raise OSError("first IP unavailable")
+                return "second"
+
+        backend = FailingBackend()
+        pinned = mcp_connectors._PinnedNetworkBackend(
+            backend, "example.com", 443, ["203.0.113.1", "203.0.113.2"])
+        self.assertEqual(await pinned.connect_tcp("example.com", 443), "second")
+        self.assertEqual([x["host"] for x in backend.calls],
+                         ["203.0.113.1", "203.0.113.2"])
+
+
+class TestMCPHostValidation(unittest.TestCase):
+    def test_dns_with_private_address_is_rejected(self):
+        records = [(None, None, None, None, ("10.0.0.1", 443))]
+        with mock.patch.object(mcp_connectors.socket, "getaddrinfo", return_value=records):
+            with self.assertRaises(mcp_connectors.MCPError):
+                mcp_connectors._validate_public_host("example.com", 443)
+
+    def test_dns_failure_has_safe_error(self):
+        with mock.patch.object(mcp_connectors.socket, "getaddrinfo",
+                              side_effect=OSError("internal resolver details")):
+            with self.assertRaisesRegex(mcp_connectors.MCPError, "Не удалось проверить DNS"):
+                mcp_connectors._validate_public_host("example.com", 443)
+
+
+if __name__ == "__main__":
+    unittest.main()
