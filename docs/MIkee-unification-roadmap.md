@@ -334,3 +334,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Follow-up — integration allowlist persistence tests (next audit item)
 
 - MCP validation and DNS-pinning regression coverage is now green at 478 tests. Added 7 unittest methods for the explicit integration auto-approval allowlist: malformed/missing JSON fail-closed behavior, shape and entry filtering, sorted/deduplicated round-trip writes, atomic replace failure preserving prior contents and cleaning temp files, concurrent additions, and invalid input handling. Commit `027cab2877cb790a8318596e68db8753faaf8220`. **Run 46682991674 SUCCESS**: Windows **485 tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46682991674. These are test-only changes and preserve existing explicit-user-consent semantics.
+
+## Audit checkpoint — MCP policy and data migration review (2026-12-01)
+
+- **Run 46682991674 SUCCESS:** Windows **485 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected. The test count includes 7 new allowlist-persistence tests. Link: https://github.com/ChillKailh/Mikee/actions/runs/46682991674.
+- Added regression coverage for explicit integration allowlist: malformed or wrong-shaped files fail closed, invalid entries are filtered, writes sort/deduplicate, failed atomic replace preserves previous contents and removes temporary files, and concurrent additions are not lost.
+- Reviewed existing `paths.py` migration/seed tests: they already cover old-document copying without overwrite, one-time markers, symlink/junction skipping and rejection, bundled data seeding without clobbering user data, and experts-registry merge. No duplicate test-only work was added to these already-covered paths.
+- Next focused review: UI bridge action dispatch and external entry points. Live interaction remains a Windows-only manual validation item.
+- Main remains unchanged; no merge performed.
