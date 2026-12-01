@@ -2625,28 +2625,17 @@ def _start_app_services():
         (show_window_listener, "Mike-window-listener"),
     )
     with _APP_SERVICES_LOCK:
-        stop_event = _APP_SERVICES_STOP
-        if stop_event.is_set():
-            stop_event = threading.Event()
-            _APP_SERVICES_STOP = stop_event
-        existing = {thread.name: thread for thread in _APP_SERVICES_THREADS if thread.is_alive()}
-        threads = list(existing.values())
-        try:
-            for target, name in targets:
-                if name in existing:
-                    continue
-                thread = threading.Thread(target=target, args=(stop_event,), name=name, daemon=True)
-                thread.start()
-                threads.append(thread)
-            _APP_SERVICES_THREADS = threads
-        except Exception as exc:
-            stop_event.set()
-            for thread in threads:
-                thread.join(timeout=0.5)
-            _APP_SERVICES_THREADS = [thread for thread in threads if thread.is_alive()]
-            print(f"[голосовые службы] не удалось запустить: {type(exc).__name__}: {exc}")
-            return False
-        return True
+        started, stop_event, threads, error = service_lifecycle.start_reusable_workers(
+            targets,
+            _APP_SERVICES_STOP,
+            _APP_SERVICES_THREADS,
+        )
+        _APP_SERVICES_STOP = stop_event
+        _APP_SERVICES_THREADS = threads
+    if error is not None:
+        print(f"[голосовые службы] не удалось запустить: {type(error).__name__}: {error}")
+        return False
+    return started
 
 
 def _stop_app_services(timeout=5.0):
@@ -2689,34 +2678,23 @@ def _stop_app_services(timeout=5.0):
 def _start_core_services():
     """Запустить монитор Ollama и периодические циклы Mike одним управляемым набором."""
     global _CORE_SERVICES_STOP, _CORE_SERVICES_THREADS
+    targets = (
+        (usage_monitor.loop, "Mike-Ollama-monitor"),
+        (skill_schedule_loop, "Mike-skill-scheduler"),
+        (housekeeping_loop, "Mike-housekeeping"),
+    )
     with _CORE_SERVICES_LOCK:
-        alive = [thread for thread in _CORE_SERVICES_THREADS if thread.is_alive()]
-        if alive:
-            return not _CORE_SERVICES_STOP.is_set()
-
-        stop_event = threading.Event()
-        targets = (
-            (usage_monitor.loop, "Mike-Ollama-monitor"),
-            (skill_schedule_loop, "Mike-skill-scheduler"),
-            (housekeeping_loop, "Mike-housekeeping"),
+        started, stop_event, threads, error = service_lifecycle.start_generation_workers(
+            targets,
+            _CORE_SERVICES_STOP,
+            _CORE_SERVICES_THREADS,
         )
-        threads = [threading.Thread(target=target, args=(stop_event,), name=name, daemon=True)
-                   for target, name in targets]
         _CORE_SERVICES_STOP = stop_event
         _CORE_SERVICES_THREADS = threads
-        started = []
-        try:
-            for thread in threads:
-                thread.start()
-                started.append(thread)
-        except Exception as exc:
-            stop_event.set()
-            for thread in started:
-                thread.join(timeout=0.5)
-            _CORE_SERVICES_THREADS = [thread for thread in started if thread.is_alive()]
-            print(f"[службы] не удалось запустить периодические циклы: {type(exc).__name__}: {exc}")
-            return False
-        return True
+    if error is not None:
+        print(f"[службы] не удалось запустить периодические циклы: {type(error).__name__}: {error}")
+        return False
+    return started
 
 
 def _stop_core_services(timeout=5.0):
