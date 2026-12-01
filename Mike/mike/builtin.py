@@ -6,6 +6,7 @@
 import ctypes
 import datetime as dt
 import json
+import logging
 import math
 import os
 import re
@@ -230,7 +231,12 @@ class Scheduler:
                         due = []
             for i in due:
                 late = now - i["when"] > 120  # Mike был выключен, когда подошло время
-                self.alert(i["text"] + (" (пропущено, пока я был выключен)" if late else ""))
+                try:
+                    self.alert(i["text"] + (" (пропущено, пока я был выключен)" if late else ""))
+                except Exception:
+                    # Ошибка доставки одного уведомления не должна завершать цикл
+                    # напоминаний и блокировать остальные события.
+                    logging.exception("Не удалось доставить напоминание")
             time.sleep(2)
 
 
