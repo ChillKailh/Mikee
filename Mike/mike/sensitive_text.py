@@ -3,7 +3,7 @@ import re
 
 
 SENSITIVE_TEXT = re.compile(
-    r"\b[A-Z0-9_.-]*(?:password|passwd|passcode|pin|cvv|cvc|credit[ _-]?card|card[ _-]?number|bank[ _-]?account|security[ _-]?code|access[ _-]?code|authentication[ _-]?code|backup[ _-]?code|recovery[ _-]?phrase|seed[ _-]?phrase|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
+    r"\b[A-Z0-9_.-]*(?:password|passwd|passcode|pin|cvv|cvc|credit[ _-]?card(?:[ _-]?number)?|card[ _-]?number|bank[ _-]?account|security[ _-]?code|access[ _-]?code|authentication[ _-]?code|backup[ _-]?code|recovery[ _-]?phrase|seed[ _-]?phrase|парол\w*|token|access[_ -]?token|refresh[_ -]?token|"
     r"api[_ -]?key|secret|authorization|credential|private[_ -]?key)[A-Z0-9_.-]*"
     r"[\x22\x27]?\s*(?:=|:|is|равен|это)\s*[\x22\x27]?\S+|"
     r"://[^/\s:@]+:[^/\s@]+@|"
