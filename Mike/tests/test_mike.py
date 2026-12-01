@@ -2114,10 +2114,16 @@ class TestWebTools(unittest.TestCase):
                     "http://192.168.1.2/", "https://example.com/?access_token=abc"):
             with self.subTest(url=url), self.assertRaises(web_tools.WebError):
                 web_tools.validate_public_url(url)
-        with self.assertRaises(web_tools.WebError):
-            web_tools.search("my password: abc123")
-        with self.assertRaises(web_tools.WebError):
-            web_tools.search("mail me at kid@example.com")
+        for query in (
+            "my password: abc123",
+            "mail me at kid@example.com",
+            "session_id=private-session-value",
+            "refresh_token: long-token-value",
+            "OAuth authorization: Bearer abcdef123",
+            "private key is example-key-material",
+        ):
+            with self.subTest(query=query), self.assertRaises(web_tools.WebError):
+                web_tools.search(query)
 
 
 class FakeScheduler:
