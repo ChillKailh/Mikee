@@ -170,6 +170,16 @@ class Bot:
             raise RuntimeError(f"{method}: {data.get('error_code')} {description}")
         return data["result"]
 
+    def _download_file(self, path: str) -> bytes:
+        """Download a Telegram file without leaking the token-bearing URL in errors."""
+        try:
+            response = requests.get(FILE_API.format(token=self.token, path=path), timeout=60)
+            response.raise_for_status()
+            return response.content
+        except Exception as exc:
+            detail = self._redact(exc)
+            raise RuntimeError(f"downloadFile: {type(exc).__name__}: {detail}") from None
+
     def send(self, text: str, buttons=None, chat_id=None) -> list:
         """Сообщение владельцу (или в chat_id). buttons: [[(подпись, data), …], …]. Возвращает id сообщений."""
         if not self._worker_is_current():
@@ -416,7 +426,7 @@ class Bot:
             try:
                 function(*args, **kwargs)
             except Exception as exc:
-                self.log(f"telegram: фоновая задача завершилась ошибкой: {type(exc).__name__}: {exc}")
+                self.log(f"telegram: фоновая задача завершилась ошибкой: {type(exc).__name__}: {self._redact(exc)}")
             finally:
                 inbox.task_done()
 
@@ -446,7 +456,7 @@ class Bot:
             try:
                 self.send(text, buttons, chat_id=chat_id)
             except Exception as exc:
-                self.log(f"telegram: фоновая отправка завершилась ошибкой: {type(exc).__name__}: {exc}")
+                self.log(f"telegram: фоновая отправка завершилась ошибкой: {type(exc).__name__}: {self._redact(exc)}")
             finally:
                 inbox.task_done()
 
@@ -465,7 +475,7 @@ class Bot:
                 {"command": "help", "description": "Что умеет Mike"}])
         except Exception as e:
             self.error = str(e)
-            self.log(f"telegram: {e}")
+            self.log(f"telegram: {self._redact(e)}")
         with self._lifecycle_lock:
             if generation == self._generation and self._started:
                 self.running = not stop_event.is_set()
@@ -482,7 +492,7 @@ class Bot:
                         break
                     self._dispatch_update(u, message_queue=message_queue, callback_queue=callback_queue)
             except Exception as e:
-                msg = str(e)
+                msg = self._redact(e)
                 if "409" in msg:      # у бота есть webhook (другое приложение) — Mike его не трогает
                     self.error = "бот занят: у него настроен webhook другого приложения"
                     if delay == 5:
@@ -571,7 +581,7 @@ class Bot:
             return self.send("Слишком длинное голосовое — до 20 МБ.")
         self.typing(chat_id)
         info = self.call("getFile", file_id=voice["file_id"])
-        data = requests.get(FILE_API.format(token=self.token, path=info["file_path"]), timeout=60).content
+        data = self._download_file(info["file_path"])
         from faster_whisper import decode_audio
         audio = decode_audio(io.BytesIO(data), sampling_rate=16000)
         heard, reply = self.on_voice(audio)
@@ -590,7 +600,7 @@ class Bot:
                 return self.send("Картинка больше 10 МБ — пришлите обычным фото.")
         self.typing(chat_id)
         info = self.call("getFile", file_id=pick["file_id"])
-        data = requests.get(FILE_API.format(token=self.token, path=info["file_path"]), timeout=60).content
+        data = self._download_file(info["file_path"])
         reply, buttons = self.on_photo(data, (m.get("caption") or "").strip())
         self.send(reply or "Готово.", buttons)
 
