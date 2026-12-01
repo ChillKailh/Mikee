@@ -92,10 +92,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - **Phase 0 — Baseline and safety: complete.** The repository/module inventory, storage and startup boundaries, and CI entry points have been reviewed. The workflow now checks the `Python/` resources on push and pull requests.
 - **Phase 1 — Architecture contracts: in progress.** The module map and safety rules are documented. Stable service contracts and lifecycle ownership still need focused tests and review.
-- **Phase 2 — Core and AI runtime: started with low-risk extractions.** Two pure helper groups were moved out of `mike.py`:
+- **Phase 2 — Core and AI runtime: started with incremental extractions.** Three pure helper groups have been moved out of `mike.py`:
   - `recurrence.py`: recurring schedule phrase parsing.
   - `text_utils.py`: text normalization and yes/no confirmation helpers.
+  - `command_parser.py`: splitting compound commands into safe-to-dispatch parts; execution and permissions remain in `mike.py`.
   The previous names remain available as aliases in `mike.py`, so current call sites keep their interface.
-- **CI baseline: verified on the work branch.** At commit `20aa96c0dea7c8015492b2f3001d16b367e4db01`, the Windows check completed with 357 tests and 0 failures; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46596930244
+- **CI: verified on the work branch.** At commit `180e41947e9f10f87ba50581525fd667f5c61f8a`, the Windows check completed with 359 tests and 0 failures; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46597375878
 - **Main branch: unchanged.** All current work remains on `mikee-unification-work`; no merge has been performed.
 - **Runtime limitation:** this CI result is not a live launch/test on the user's Windows machine. UI, microphone, Jarvis playback, Ollama availability, installer and shutdown behavior still require a later controlled Windows validation.
