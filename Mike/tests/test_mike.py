@@ -3074,6 +3074,40 @@ class TestSkills(unittest.TestCase):
         self.assertEqual(skills.run(spec, speak=lambda t: None, ask=lambda p: "", show=lambda t: None), "Готово")
         self.assertTrue(skills.delete("Рабочий режим"))
 
+    def test_recursion_depth_is_thread_local_for_independent_skills(self):
+        entered_deep = threading.Event()
+        release_deep = threading.Event()
+        call_count = [0]
+        recursive_spec = {"name": "Recursive", "triggers": ["recursive"], "reply": "",
+                          "steps": [{"type": "command", "text": "recursive"}]}
+        independent_spec = {"name": "Independent", "triggers": ["independent"], "reply": "independent",
+                            "steps": [{"type": "say", "text": "independent"}]}
+
+        def recursive_command(_phrase):
+            call_count[0] += 1
+            if call_count[0] == skills.MAX_DEPTH:
+                entered_deep.set()
+                release_deep.wait(timeout=3)
+                return "deep"
+            return skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command)
+
+        recursive_result = []
+        worker = threading.Thread(
+            target=lambda: recursive_result.append(
+                skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command)),
+            daemon=True,
+        )
+        worker.start()
+        try:
+            self.assertTrue(entered_deep.wait(timeout=2), "recursive worker did not reach depth limit")
+            independent_result = skills.run(independent_spec, speak=lambda _t: None)
+            self.assertEqual(independent_result, "independent")
+        finally:
+            release_deep.set()
+            worker.join(timeout=3)
+        self.assertFalse(worker.is_alive(), "recursive worker did not exit")
+        self.assertEqual(len(recursive_result), 1)
+
     def test_save_rejects_skill_file_larger_than_load_limit(self):
         spec = {"name": "Large", "triggers": ["large"],
                 "steps": [{"type": "powershell", "script": "x" * 10000} for _ in range(11)]}
