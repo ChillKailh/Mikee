@@ -322,4 +322,4 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Follow-up — broader personal-data auto-approval block (2026-12-01)
 
 - Expanded the MCP name-based sensitivity scan beyond credentials, API, accounts and finance to personal/user/profile/email/contact/phone/address/PII terms. Clearly read-only search/list/get tools that refer to private identity or contact data should now ask first; service-name prefixes remain subject to the same scan.
-- Added a dedicated unittest for user-profile, contacts, email-address and personal-data names. CI runs **46680518777** (policy source) and **46680532149** (unit-test commit) are in progress/queued; this additional block is pending validation.
+- Added a dedicated unittest for user-profile, contacts, email-address and personal-data names. CI run **46680518777 SUCCESS** on policy commit `1d9931cf046d57667b5a498d1516636cc292431e`; run **46680532149 SUCCESS** on test commit `5f3789595584581f5c50ec5e15646ec881b2f58f`. Windows tests and Linux syntax/Ruff passed. Diagnostic artifact is available for run 46680532149 and will be inspected; the test-count/log verification is still pending.
