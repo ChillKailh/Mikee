@@ -4,7 +4,7 @@ This map describes the existing application; it is not a migration directive. Na
 
 ## Runtime boundaries
 
-- **Application entry/lifecycle:** `mike.py`, `core.py`, `background_tasks.py`, `supervisor.py`
+- **Application entry/lifecycle:** `mike.py`, `core.py`, `background_tasks.py`, `service_lifecycle.py`, `supervisor.py`
 - **Desktop UI:** `ui.py`, `ui.html`, `tray.py`, `home.py`
 - **AI and local models:** `brain.py`, `local_llm.py`, `router.py`, `config.py`, `settings.py`
 - **Voice:** `stt.py`, `vad_gate.py`, `tts.py`, `voice.py` (where present; verify exact active entry points before extraction)
@@ -58,15 +58,17 @@ These are different ownership domains, not duplicate registries to merge automat
 
 - `background_tasks.TaskRegistry` and its wait/restore, exclusive-operation and replacement helpers have focused unit coverage.
 - Telegram worker start/stop/restart and stale-generation behavior have focused tests.
-- Direct contract tests for `mike.py` core/app service orchestration and `voice.py` shutdown/resume are currently missing. The central entry point has Windows startup side effects, so tests should use injected collaborators or a small side-effect-free lifecycle coordinator rather than importing/running the whole application in a test.
-- Next safe step: add tests for service start rollback, ordered stop, timeout cancellation and restore before extracting a lifecycle coordinator from `mike.py`.
+- The helper contracts and voice shutdown/resume behavior are now covered without importing/running `mike.py` or activating a microphone. The remaining limitation is that full Windows application start/stop orchestration still has not been exercised on the user's machine.
+- Next safe step: audit the Ollama integration for duplicate transports/profile ownership and ensure all model requests remain behind `local_llm.py` before extracting more AI-runtime code.
 
 ## Service lifecycle extraction (2026-12-01)
 
-- Added `service_lifecycle.py`, a side-effect-free helper for joining worker groups against one shared deadline.
-- The core service stop path and app-service stop path now delegate thread joining to this helper. Service-specific events, shutdown ordering, voice/TTS shutdown, and rollback remain in `mike.py`.
-- Tests cover shared timeout budgeting, never joining the current worker, and reporting workers that remain alive at a zero timeout.
-- This is intentionally a small extraction; do not move start/restore/rollback orchestration until these ownership paths are tested more comprehensively.
+- Added `service_lifecycle.py`, a side-effect-free helper for joining, starting and stopping existing service worker groups.
+- Core/app service startup delegates to separate helpers that preserve the two original policies: reuse live app workers by name, or refuse to duplicate a live core generation. Partial startup failures signal stop and retain only workers still alive after cleanup.
+- Core/app service stop paths delegate thread joining against one shared deadline; the caller thread is never joined.
+- The first five application shutdown steps now run through an ordered stop sequence. The first failure stops later steps, restores the background services once, and returns the failing step; exceptions restore and then propagate.
+- Tests cover shared timeout budgeting, never joining the current worker, reusable/generation startup, partial startup rollback, ordered shutdown, timeout rollback and exception rollback.
+- Voice shutdown/resume contracts are covered by mocked tests for both shutdown events, wake-dependent microphone restart, waiting for speech workers before mic close, and mic close errors. Tests do not start a live audio device.
 
 ## Do not do
 
