@@ -67,6 +67,15 @@ def run_tests():
 
 
 def main() -> int:
+    # CI and some Windows terminals may use a legacy code page (for example cp1252).
+    # Keep Russian diagnostics from crashing the checker while preserving readable UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass
     os.chdir(ROOT)
     ok = True
     syntax = check_syntax()
