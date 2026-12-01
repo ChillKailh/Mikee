@@ -35,7 +35,8 @@ import recurrence  # noqa: E402
 import text_utils  # noqa: E402
 import command_parser  # noqa: E402
 import service_lifecycle  # noqa: E402
-import integration_policy  # noqa: E402\nimport run_checks  # noqa: E402
+import integration_policy  # noqa: E402
+import run_checks  # noqa: E402
 
 
 class TestWindowsOnlyFailureClassifier(unittest.TestCase):
@@ -43,7 +44,7 @@ class TestWindowsOnlyFailureClassifier(unittest.TestCase):
         for module in ("webview", "sounddevice", "comtypes", "sqlite_vec", "win32api", "pythoncom"):
             with self.subTest(module=module):
                 self.assertTrue(run_checks._is_windows_only_failure(
-                    f"Traceback (most recent call last):\\nModuleNotFoundError: No module named '{module}'"
+                    f"Traceback (most recent call last):\nModuleNotFoundError: No module named '{module}'"
                 ))
 
     def test_ctypes_windows_api_absence_is_classified(self):
@@ -55,7 +56,7 @@ class TestWindowsOnlyFailureClassifier(unittest.TestCase):
         ))
 
     def test_unrelated_failure_is_not_hidden_by_source_mentions(self):
-        trace = "File test.py, line 1: import webview\\nAssertionError: expected true"
+        trace = "File test.py, line 1: import webview\nAssertionError: expected true"
         self.assertFalse(run_checks._is_windows_only_failure(trace))
         self.assertFalse(run_checks._is_windows_only_failure(
             "ModuleNotFoundError: No module named 'webview_extra'"
