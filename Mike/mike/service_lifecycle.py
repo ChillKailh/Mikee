@@ -19,7 +19,7 @@ def join_threads_until_timeout(threads, timeout=5.0, current_thread=None,
     deadline = monotonic() + max(0.0, float(timeout))
     workers = tuple(threads)
     for worker in workers:
-        if worker is current or worker.ident is None:
+        if worker is current or getattr(worker, "ident", True) is None:
             continue
         worker.join(timeout=max(0.0, deadline - monotonic()))
     return [worker for worker in workers if worker is not current and worker.is_alive()]
