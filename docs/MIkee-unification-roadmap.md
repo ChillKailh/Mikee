@@ -175,3 +175,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regressions:** coverage now includes 12 AM/PM variants, 1 day/evening/night conversions, and invalid suffix-hour values.
 - **CI status:** run 46667392322 is testing the code commit; a subsequent test-only commit was pushed, so validation of the latest branch head must be confirmed separately.
 - Main remains untouched; no merge performed.
+
+
+## Follow-up checkpoint — plugin trigger regex hardening (2026-12-01)
+
+- **Risk identified:** Python plugin regex triggers are matched against free-form user text in the main application process; the standard backtracking regex engine has no match timeout.
+- **Focused mitigation:** plugin loader rejects common nested-repeat and quantified-alternation patterns, plus backreferences/lookarounds; matching ignores inputs longer than 512 characters. Ordinary safe regex triggers remain supported.
+- **Regression coverage:** unsafe regex rejected at plugin reload; oversized command text skipped.
+- **CI:** pending for this checkpoint. The mitigation is intentionally conservative and does not sandbox trusted plugin code; plugin scripts still run with Mike's user privileges in their worker process.
