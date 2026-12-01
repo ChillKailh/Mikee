@@ -91,7 +91,6 @@ def _folder_key():
             try:
                 if not entry.is_file(follow_symlinks=False):
                     continue
-                stat = entry.stat(follow_symlinks=False)
                 digest = hashlib.sha256()
                 with open(entry.path, "rb") as source:
                     for chunk in iter(lambda: source.read(1024 * 1024), b""):
