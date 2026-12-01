@@ -365,3 +365,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Read tools are explicitly classified; file writes, project-memory updates and command execution remain non-auto-approved in the descriptor and continue through the existing permission/mode checks. The `acceptEdits` user-selected mode remains a separate explicit authorization; shell/program commands still require individual confirmation.
 - Added tests for read vs write/system classification and plan-mode inventory. This is a narrow adapter, not a full runtime registry: handlers, MCP, plugins, skills, built-ins and desktop actions are not all unified yet.
 - **Run 46684942439 SUCCESS** on commit `2e189c20bcca1cbd0a6f5128d37cef4a6d03b9e5`: Windows **502 tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46684942439.
+
+
+## Session checkpoint — current work branch state (2026-12-01)
+
+- **Latest code validation:** CI run **46684942439 SUCCESS**, Windows **502 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected. The latest validated code SHA is `2e189c20bcca1cbd0a6f5128d37cef4a6d03b9e5`; subsequent commits in this session are documentation only.
+- **Branch compare:** `mikee-unification-work` is **242 commits ahead, 0 behind** `main`, with 41 changed files in the compare result. `main` remains at `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge has occurred.
+- **Added this session:** MCP personal-data auto-approval hardening and 478-test security coverage; atomic/concurrent allowlist regression tests; metadata-only tool registry contract and MCP adapter; Code Agent request-local descriptor adapter and 502-test validation; permission-surface audit document.
+- **Not finished:** the unified registry is still incremental; built-ins, Plugins, Skills, Desktop/UI and Screen Agent remain on their existing dispatch/permission paths. Full live Windows validation and remaining phases 1–5 are still open.
