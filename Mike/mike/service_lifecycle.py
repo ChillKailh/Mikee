@@ -47,14 +47,28 @@ def start_reusable_workers(targets, stop_event, existing_threads, *,
                            thread_factory=None, join_timeout=0.5):
     """Start missing named workers and keep already-live workers.
 
-    This mirrors the app-service group: if a previous stop event is set, a new
-    generation event is created; live workers are reused by name. On partial
-    startup failure, signal and join every worker known to the group, then
-    return only those still alive along with the exception.
+    This mirrors the app-service group: workers from the current generation
+    are reused by name. If the previous stop event is set, its live workers are
+    joined before a fresh event and generation are created; a timed-out old
+    generation blocks replacement instead of being mistaken for reusable work.
+    On partial startup failure, signal and join known workers against one
+    deadline, then return only those still alive along with the exception.
     """
     factory = thread_factory or threading.Thread
+    existing_threads = tuple(existing_threads)
     if stop_event.is_set():
+        # Workers bound to a set event belong to the previous generation. Never
+        # report them as reused under a fresh event: they will still exit on the old one.
+        previous = [worker for worker in existing_threads if worker.is_alive()]
+        if threading.current_thread() in previous:
+            error = RuntimeError("Нельзя запустить новое поколение из worker предыдущего поколения")
+            return False, stop_event, previous, error
+        previous = join_threads_until_timeout(previous, timeout=join_timeout)
+        if previous:
+            error = RuntimeError("Предыдущее поколение worker ещё не завершилось")
+            return False, stop_event, previous, error
         stop_event = threading.Event()
+        existing_threads = ()
     existing = {
         worker.name: worker
         for worker in existing_threads
@@ -70,9 +84,7 @@ def start_reusable_workers(targets, stop_event, existing_threads, *,
             workers.append(worker)
     except Exception as exc:
         stop_event.set()
-        for worker in workers:
-            worker.join(timeout=max(0.0, float(join_timeout)))
-        alive = [worker for worker in workers if worker.is_alive()]
+        alive = join_threads_until_timeout(workers, timeout=join_timeout)
         return False, stop_event, alive, exc
     return True, stop_event, workers, None
 

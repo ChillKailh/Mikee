@@ -331,7 +331,76 @@ class TestServiceLifecycleJoin(unittest.TestCase):
 
 
 class TestServiceLifecycleStart(unittest.TestCase):
-    def test_reusable_start_replaces_stopped_event_and_reuses_live_names(self):
+    def test_reusable_start_joins_stopped_generation_before_replacing_it(self):
+        created = []
+
+        class FakeThread:
+            def __init__(self, target, args, name, daemon):
+                self.target, self.args, self.name = target, args, name
+                self.daemon, self.alive = daemon, False
+                self.join_called = False
+
+            def start(self):
+                self.alive = True
+                created.append(self)
+
+            def join(self, timeout=None):
+                self.join_called = True
+                self.alive = False
+
+            def is_alive(self):
+                return self.alive
+
+        old = FakeThread(lambda _stop: None, (None,), "wake", True)
+        old.alive = True
+        old_event = threading.Event()
+        old_event.set()
+        targets = (
+            (lambda _stop: None, "wake"),
+            (lambda _stop: None, "watchdog"),
+        )
+        started, event, workers, error = service_lifecycle.start_reusable_workers(
+            targets, old_event, [old], thread_factory=FakeThread
+        )
+        self.assertTrue(started)
+        self.assertIsNone(error)
+        self.assertTrue(old.join_called)
+        self.assertFalse(old.is_alive())
+        self.assertIsNot(event, old_event)
+        self.assertEqual(workers, created)
+        self.assertEqual([worker.name for worker in created], ["wake", "watchdog"])
+        self.assertTrue(all(worker.args[0] is event for worker in created))
+
+    def test_reusable_start_defers_new_generation_while_old_worker_is_alive(self):
+        created = []
+
+        class StuckThread:
+            name = "wake"
+
+            def join(self, timeout=None):
+                pass
+
+            def is_alive(self):
+                return True
+
+        old = StuckThread()
+        old_event = threading.Event()
+        old_event.set()
+        started, event, workers, error = service_lifecycle.start_reusable_workers(
+            ((lambda _stop: None, "wake"),),
+            old_event,
+            [old],
+            thread_factory=lambda **_kwargs: created.append(_kwargs),
+            join_timeout=0.0,
+        )
+        self.assertFalse(started)
+        self.assertIs(event, old_event)
+        self.assertEqual(workers, [old])
+        self.assertIsInstance(error, RuntimeError)
+        self.assertIn("не завершилось", str(error))
+        self.assertEqual(created, [])
+
+    def test_reusable_start_reuses_live_workers_in_current_generation(self):
         created = []
 
         class FakeThread:
@@ -351,21 +420,16 @@ class TestServiceLifecycleStart(unittest.TestCase):
 
         old = FakeThread(lambda _stop: None, (None,), "wake", True)
         old.alive = True
-        old_event = threading.Event()
-        old_event.set()
-        targets = (
-            (lambda _stop: None, "wake"),
-            (lambda _stop: None, "watchdog"),
-        )
-        started, event, workers, error = service_lifecycle.start_reusable_workers(
-            targets, old_event, [old], thread_factory=FakeThread
+        event = threading.Event()
+        started, returned_event, workers, error = service_lifecycle.start_reusable_workers(
+            ((lambda _stop: None, "wake"), (lambda _stop: None, "watchdog")),
+            event, [old], thread_factory=FakeThread,
         )
         self.assertTrue(started)
         self.assertIsNone(error)
-        self.assertIsNot(event, old_event)
+        self.assertIs(returned_event, event)
         self.assertEqual(workers, [old, created[0]])
         self.assertEqual(created[0].name, "watchdog")
-        self.assertIs(created[0].args[0], event)
 
     def test_reusable_start_failure_signals_and_joins_existing_and_started_workers(self):
         created = []
