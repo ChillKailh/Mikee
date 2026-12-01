@@ -25,10 +25,10 @@ MAX_W = 1280
 
 RISKY = re.compile(
     r"удал|стер|очист|отправ|опубликов|публикац|оплат|плат[её]ж|купи|покуп|заказ|подтверд|"
-    r"перев[её]д\\w* (денег|средств)|выйти из аккаунта|выход из аккаунта|формат|"
-    r"terminal|console|shell|powershell|pwsh|cmd(?:\\.exe)?|command|команд\\w*|терминал|консоль|"
-    r"\\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\\b|"
-    r"delete|remove|erase|send|submit|publish|post\\b|pay|buy|purchase|order|confirm|sign out|log ?out|"
+    r"перев[её]д\w* (денег|средств)|выйти из аккаунта|выход из аккаунта|формат|"
+    r"terminal|console|shell|powershell|pwsh|cmd(?:\.exe)?|command|команд\w*|терминал|консоль|"
+    r"\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\b|"
+    r"delete|remove|erase|send|submit|publish|post\b|pay|buy|purchase|order|confirm|sign out|log ?out|"
     r"transfer|withdraw|cancel|refund|close account|delete account|revoke",
     re.I,
 )
