@@ -102,3 +102,13 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **CI: verified on the work branch.** At commit `575d13658e7c7d0d492bec8c9b06fe177923b5d1`, Windows checks completed with 418 tests and 0 failures; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46648782602
 - **Main branch: unchanged.** All current work remains on `mikee-unification-work`; no merge has been performed.
 - **Runtime limitation:** this CI result is not a live launch/test on the user's Windows machine. UI, microphone, Jarvis playback, Ollama availability, installer and shutdown behavior still require a later controlled Windows validation.
+
+
+## Audit checkpoint — 2026-12-01 (latest CI)
+
+- The regression test for `remember_project` preview confirms that requesting approval does not create `.mike-ai` or write private project memory before approval. The first Windows run exposed path-spelling differences; the assertion now normalizes both paths using `realpath` and `normcase`, without weakening the side-effect check.
+- Latest branch commit: `a961de4d8e1426c5ebe03adc26d49d7b00562fbe`.
+- Latest CI run 46660429257 — Windows `tests/run_checks.py`: **419 tests, 0 failures**; Linux Python syntax and Ruff undefined-name/unused-import checks: **passed**.
+- Reviewed local Code Agent file access, command execution, project skills and MCP approval policy. Path checks reject traversal, symlink/junction components and known secret paths; editing rejects binary, oversized, non-UTF-8 and secret-bearing files; commands run as argv without a shell, require confirmation and have bounded time/output/cancellation; skill files are size-limited, redacted, validated and atomically replaced; MCP name-based auto-approval is conservative and permanent allowlist persistence is atomic.
+- Remaining limitations: these checks do not replace race-resistant filesystem operations against concurrently modified projects; user-approved subprocesses still execute with the user's OS privileges and can access resources beyond the selected project; full unified tool registry and data/integration consolidation remain architectural work. Live Windows desktop, microphone, Jarvis playback, Ollama, installer and shutdown validation require the user's PC.
+- Latest CI is green; the earlier failing Windows path assertion is resolved. Main remains unchanged; no merge performed.
