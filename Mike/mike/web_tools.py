@@ -20,8 +20,10 @@ USER_AGENT = "MikeLocalAssistant/1.0"
 SEARCH_URL = "https://www.bing.com/search"
 
 _SECRET_QUERY = re.compile(
-    r"(?:password|парол\w*|token|api[-_ ]?key|secret|cookie|authorization|"
-    r"код\s+из\s+смс|код\s+подтверждения|cvv|cvc)\s*(?:is|=|:|равен|это)\s*\S+|"
+    r"(?:password|парол\w*|token|session(?:[_-]?id)?|oauth|auth(?:entication)?|"
+    r"api[-_ ]?key|secret|cookie|authorization|private[-_ ]?key|"
+    r"код\s+из\s+смс|код\s+подтверждения|cvv|cvc)\s*(?:is|=|:|равен|это)\s*"
+    r"(?:bearer\s+)?\S+|"
     r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
     r"(?<!\d)(?:\+?\d[\d(). -]{8,}\d)(?!\d)|\beyJ[A-Za-z0-9_-]{20,}",
     re.I,
