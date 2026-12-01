@@ -101,6 +101,9 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             "mcp__notion__search_and_upsert_record",
             "mcp__notion__read_then_configure_integration",
             "mcp__notion__list_and_comment_on_page",
+            "mcp__notion__readsecretstuff",
+            "mcp__notion__getApiKeyValue",
+            "mcp__secretstuff__get_page",
         ):
             with self.subTest(tool=tool):
                 self.assertFalse(integration_policy.integration_auto_allowed(tool))
