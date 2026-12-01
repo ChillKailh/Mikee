@@ -388,3 +388,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Registry metadata validation now rejects control characters in titles and in descriptions, while allowing newline/tab in descriptions for readable documentation. Added regression tests for NUL, other controls, and permitted whitespace.
 - Final CI run 46687625109 SUCCESS on commit 4d5a5fa70adedf01e10c6765562a6266aabeff5d: Windows **505 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log; it reports 505 tests and zero failures. Link: https://github.com/ChillKailh/Mikee/actions/runs/46687625109
 - Note: commit 20e0334d8af5d1fff6579d7f2c355df27c5bda2a added the validation and tests; a subsequent correction changed the test literals so they truly contain control characters, not escaped text. The green run validates the corrected commit.
+
+
+## Phase 3/4 follow-up — screen-agent sensitive input guard (2026-12-01)
+
+- Expanded the screen-agent input refusal patterns to cover passcode, credit card, bank account, security/access/authentication/backup codes, recovery phrases and private keys, alongside the prior password/PIN/CVV/OTP/2FA terms. The guard checks the user's task and proposed action context; ordinary text remains allowed.
+- Added regression coverage for common sensitive-field labels. The regex word-boundary for PIN was explicitly checked and corrected before CI.
+- CI run 46688205663 SUCCESS: Windows **506 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46688205663

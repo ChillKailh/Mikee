@@ -105,3 +105,8 @@ Two additional regression tests cover concurrent unique registrations and concur
 ## Descriptor input hardening — CI verified (2026-12-01)
 
 Tool metadata title/description fields now reject control characters. Titles are single-line; descriptions allow newline/tab only among control characters. Regression coverage includes NUL, other controls and valid description formatting. CI run 46687625109 passed 505 Windows tests with zero failures, plus Linux syntax and Ruff; diagnostic checks.log was inspected.
+
+
+## Screen Agent sensitive-input guard update (2026-12-01)
+
+The typing refusal now recognizes additional credential/payment/security labels: passcode, credit card, bank account, security/access/authentication/backup codes, recovery phrase and private key, as well as password/PIN/CVV/OTP/2FA/seed. Tests include these labels and ordinary-text non-refusal. CI run 46688205663 passed 506 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected. This remains a defensive text heuristic, not semantic guarantee or screen-wide secret detection.
