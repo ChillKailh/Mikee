@@ -2516,6 +2516,11 @@ class TestLocalCodeSafety(unittest.TestCase):
                 'SLACK_TOKEN = "xoxb-1234567890-abcdefghijklmnop"\n'
                 '{"client_secret": "generic-secret-value"}\n'
                 'DATABASE_URL = "postgres://service:db-password@db.example.test/app"\n'
+                'PASSPORT_NUMBER = "passport-value-123"\n'
+                'HOME_ADDRESS = "address-value-123"\n'
+                'DATE_OF_BIRTH = "birth-value-123"\n'
+                'GPS_COORDINATES = "gps-value-123"\n'
+                'TAX_ID = "tax-value-123"\n'
                 '-----BEGIN OPENSSH PRIVATE KEY-----\n'
                 'U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==\n'
                 '-----END OPENSSH PRIVATE KEY-----\n'
@@ -2525,12 +2530,18 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertNotIn("do-not-share", text)
         self.assertNotIn("generic-secret-value", text)
         self.assertNotIn("db-password", text)
+        for sensitive_value in ("passport-value-123", "address-value-123", "birth-value-123",
+                               "gps-value-123", "tax-value-123"):
+            self.assertNotIn(sensitive_value, text)
         self.assertIn("[строка скрыта: возможный секрет]", text)
         self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", text)
         self.assertIn("[строка скрыта: приватный ключ]", text)
         search = local_code.search_files(self.project, "aws_secret_access_key")
         self.assertNotIn("do-not-share", search)
         self.assertIn("[строка скрыта: возможный секрет]", search)
+        for sensitive_value in ("passport-value-123", "address-value-123", "birth-value-123",
+                               "gps-value-123", "tax-value-123"):
+            self.assertNotIn(sensitive_value, search)
         key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==")
         self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", key_search)
 
