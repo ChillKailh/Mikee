@@ -148,3 +148,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression:** rewrites a skill with same-length content and restores the original mtime; `load_all()` must return the updated content.
 - **Validation:** CI run 46664078698 succeeded — Windows checks: **423 tests, 0 failures**; Linux syntax and Ruff F-checks passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46664078698
 - A first intermediate Linux static check caught an unused local left after changing the fingerprint. It was removed, and the final run for the latest code passed. Main branch is unchanged; no merge performed.
+
+
+## Follow-up checkpoint — project-scoped session approvals (2026-12-01)
+
+- **Confirmed approval-boundary weakness:** the session-wide "always allow" path for edit tools used an absolute-path string prefix. That could accept sibling paths with similar prefixes and paths routed through symlinks/junctions outside the project.
+- **Fix on the work branch:** `session_allow_applies` now resolves project and target paths through `realpath`, normalizes case, and checks the `commonpath` boundary; invalid/cross-drive paths fail closed. It also rejects the project directory itself as an edit target.
+- **Regression coverage:** direct in-project file passes; sibling-prefix file, project-root directory and symlinked path outside the project fail. Symlink case skips only when creation is unsupported.
+- **CI:** pending for code commit `1f0206e` and test commit `48fc4ffa` at the time this checkpoint was written. Linux syntax/Ruff already passed; Windows unittest result must be recorded once complete.
+- This is a focused permission-boundary improvement. Full tool registry unification and live application validation remain outstanding.
