@@ -291,3 +291,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **CI run 46678255461 SUCCESS** on commit `4a40c0b762ffa07088e9f730a8507dabf1ac38aa`: Windows **452 tests, 0 failures**; Linux syntax and Ruff checks passed. Downloaded and inspected diagnostic artifact: `Тестов: 452, упало: 0; ИТОГ: всё в порядке`. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678255461.
 - This confirms the new test module and policy logic pass on the CI Windows runner. The live user's Windows desktop remains untested.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up — CI dependency caching and developer guidance (2026-12-01)
+
+- Windows CI now caches pip dependencies keyed by `Mike/mike/requirements.lock`; the developer README documents the cache. This is a safe workflow-only optimization.
+- **Run 46678735525 SUCCESS** on workflow commit `5a0dbb5d0ebc5544b24bd9479a3c92a812f9a112`: Windows **452 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678735525.
+- **Run 46678823095 SUCCESS** on README commit `3d881f3d0cc918d9eadea26f98312497dab9990b`: Windows **452 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostics were downloaded and inspected. Link: https://github.com/ChillKailh/Mikee/actions/runs/46678823095.
+- Cache was verified by CI configuration on a fresh workflow run; future repeat runs should benefit from the dependency cache.
