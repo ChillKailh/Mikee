@@ -3008,9 +3008,15 @@ def session_allow_applies(tool: str, inp: dict) -> bool:
         path = str(inp.get("file_path") or inp.get("notebook_path") or "")
         if not path or not code.project:
             return False
-        full = os.path.normcase(os.path.abspath(path if os.path.isabs(path) else os.path.join(code.project, path)))
-        root = os.path.normcase(os.path.abspath(code.project))
-        return full.startswith(root + os.sep)
+        try:
+            full = os.path.normcase(os.path.realpath(
+                path if os.path.isabs(path) else os.path.join(code.project, path)))
+            root = os.path.normcase(os.path.realpath(code.project))
+            # Resolve symlinks/junctions before the boundary check; string prefixes
+            # alone can grant session approval to files outside the project.
+            return full != root and os.path.commonpath([root, full]) == root
+        except (OSError, ValueError):
+            return False
     return True
 
 
