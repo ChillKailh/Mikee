@@ -59,6 +59,7 @@ class TestIntegrationAutoApproval(unittest.TestCase):
             "mcp__provider__поиск_геолокации",
             "mcp__provider__получить_дату_рождения",
             "mcp__provider__get_date_рождения",
+            "mcp__provider__get_birth_рождения",
         ):
             with self.subTest(name=name):
                 self.assertFalse(integration_policy.integration_auto_allowed(name))
