@@ -61,9 +61,26 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             "mcp__notion__describe_permissions",
             "mcp__notion__update_page",
             "mcp__notion__bulk_action",
+            "mcp__notion__get_or_make_page",
+            "mcp__notion__search_and_upsert_record",
+            "mcp__notion__read_then_configure_integration",
+            "mcp__notion__list_and_comment_on_page",
         ):
             with self.subTest(tool=tool):
                 self.assertFalse(integration_policy.integration_auto_allowed(tool))
+
+    def test_mike_dispatcher_uses_the_conservative_policy(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        self.assertIn(
+            "integration_auto_allowed = integration_policy.integration_auto_allowed",
+            code,
+        )
+        self.assertIn(
+            "if integration_auto_allowed(tool) or tool in _integration_allow():",
+            code,
+        )
 
     def test_unknown_or_malformed_tool_names_are_not_auto_approved(self):
         for tool in ("", None, "mcp__demo__execute", "mcp__demo__action"):

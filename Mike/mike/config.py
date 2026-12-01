@@ -101,6 +101,7 @@ INTEGRATION_PATTERN = (
     r"|\b(добавь|добавить|создай|создать|поставь|поставить|запиши|записать|запланируй|запланировать)"
     r"\s+(?:мне\s+)?задач\w*"
 )
+# Legacy name prefix hint; permission decisions use token-aware integration_policy.py.
 INTEGRATION_READONLY = r"^(list|get|search|fetch|read|query|find|describe|view|show)"
 ASSISTANT_BACKEND = "ollama"
 MODELS = OLLAMA_MODELS  # compatibility alias; keep one authoritative profile registry

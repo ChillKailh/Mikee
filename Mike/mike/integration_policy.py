@@ -14,7 +14,11 @@ _NEVER_AUTO = frozenset({
     "put", "react", "remove", "rename", "replace", "reset", "resolve", "restore",
     "revoke", "run", "send", "set", "share", "start", "stop", "subscribe", "sync",
     "transfer", "trigger", "unarchive", "unlink", "unsubscribe", "update", "upload",
-    "write", "restart", "pause", "resume", "submit", "star",
+    "write", "restart", "pause", "resume", "submit", "star", "make", "upsert",
+    "mutate", "modify", "configure", "enable", "disable", "connect", "disconnect",
+    "save", "store", "schedule", "unschedule", "comment", "reply", "respond", "mark",
+    "lock", "unlock", "release", "accept", "reject", "decline", "block", "unblock",
+    "generate", "build", "provision", "unfollow", "unshare",
 })
 
 
