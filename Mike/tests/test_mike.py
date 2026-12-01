@@ -3361,6 +3361,41 @@ class TestHomeRefreshLifecycle(unittest.TestCase):
         self.assertFalse(home._stopping)
 
 
+class TestMicTemporaryStart(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with mock.patch("tts.preload"):
+            import voice
+        cls.voice = voice
+
+    def test_temporary_microphone_starts_when_wake_mode_is_off(self):
+        voice = self.voice
+        voice._voice_shutdown.clear()
+        fake_stream = mock.Mock()
+        with mock.patch.dict(voice.state, {"wake": False}), \
+                mock.patch.object(voice.mic, "_open", return_value=fake_stream):
+            self.assertTrue(voice.mic.start_temporary())
+            self.assertIs(voice.mic.stream, fake_stream)
+            self.assertFalse(voice.state["wake"])
+            voice.mic.stop()
+        fake_stream.start.assert_called_once_with()
+        fake_stream.stop.assert_called_once_with()
+        fake_stream.close.assert_called_once_with()
+        self.assertIsNone(voice.mic.stream)
+
+    def test_temporary_start_failure_closes_stream_without_registration(self):
+        voice = self.voice
+        voice._voice_shutdown.clear()
+        fake_stream = mock.Mock()
+        fake_stream.start.side_effect = RuntimeError("device unavailable")
+        with mock.patch.dict(voice.state, {"wake": False}), \
+                mock.patch.object(voice.mic, "_open", return_value=fake_stream):
+            with self.assertRaisesRegex(RuntimeError, "device unavailable"):
+                voice.mic.start_temporary()
+        fake_stream.close.assert_called_once_with()
+        self.assertIsNone(voice.mic.stream)
+
+
 class TestSpeechStreamLifecycle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
