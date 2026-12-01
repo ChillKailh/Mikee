@@ -22,7 +22,7 @@ class TestIntegrationAutoApproval(unittest.TestCase):
             "mcp__provider__read_security_advisories",
             "mcp__provider__read_social_feed",
             "mcp__provider__get_national_park_info",
-            "mcp__provider__get_birth_rate_statistics",
+            "mcp__provider__get_birth_rate_statistics",\n            "mcp__provider__read_статистика_рождаемости",\n            "mcp__provider__get_показатели_рождения",
         ):
             with self.subTest(name=name):
                 self.assertTrue(integration_policy.integration_auto_allowed(name))

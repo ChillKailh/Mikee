@@ -25,7 +25,7 @@ _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
-    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "nationalid", "identity", "dob", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог", "дата рождения", "рожд",
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "nationalid", "identity", "dob", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог",
 )
 
 
@@ -67,6 +67,9 @@ def integration_auto_allowed(tool):
             token in full_name_tokens for token in ("id", "identifier", "identity")
         ))
         or ("birth" in full_name_tokens and "date" in full_name_tokens)
+        or ("дата" in full_name_tokens and any(
+            token.startswith("рожд") for token in full_name_tokens
+        ))
     )
     if not tokens or sensitive_identity_combo or any(
         token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
