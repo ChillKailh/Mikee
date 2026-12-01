@@ -18,7 +18,11 @@ class TestIntegrationAutoApproval(unittest.TestCase):
         for name in (
             "mcp__Notion__search_pages",
             "mcp__Gmail__list_threads",
-            "mcp__Drive__get_file_metadata",\n            "mcp__provider__read_security_advisories",\n            "mcp__provider__read_social_feed",\n            "mcp__provider__get_national_park_info",\n            "mcp__provider__get_birth_rate_statistics",
+            "mcp__Drive__get_file_metadata",
+            "mcp__provider__read_security_advisories",
+            "mcp__provider__read_social_feed",
+            "mcp__provider__get_national_park_info",
+            "mcp__provider__get_birth_rate_statistics",
         ):
             with self.subTest(name=name):
                 self.assertTrue(integration_policy.integration_auto_allowed(name))
