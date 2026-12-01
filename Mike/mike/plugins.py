@@ -61,11 +61,9 @@ def _regex_trigger_is_safe(pattern: str) -> bool:
     """Reject common catastrophic-backtracking forms before runtime matching."""
     # Python's backtracking regex engine has no per-match timeout. Plugins are
     # user-authored, so avoid nested repetition and quantified ambiguous groups.
-    nested_repeat = re.compile(
-        r"\\((?:[^()]|\\\\.)*(?:[+*]|\\{\\d+(?:,\\d*)?\\})(?:[^()]|\\\\.)*\\)(?:[+*]|\\{)"
-    )
-    quantified_alternation = re.compile(r"\\([^()]*(?:\\|)[^()]*\\)(?:[+*]|\\{)")
-    if re.search(r"\\\\[1-9]|\\(\\?[=!<]|\\(\\?P=", pattern):
+    nested_repeat = re.compile(r"\\([^)]*[+*][^)]*\\)[+*]")
+    quantified_alternation = re.compile(r"\\([^)]*\\|[^)]*\\)[+*]")
+    if re.search(r"\\\\[1-9]|\\(\\?[=!<]", pattern):
         return False
     return not nested_repeat.search(pattern) and not quantified_alternation.search(pattern)
 
