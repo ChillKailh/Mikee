@@ -32,6 +32,7 @@ The following helpers have been separated from `mike.py` and are intentionally s
 
 - `recurrence.py` — `RECUR_DAYS` and `parse_recurring` for recurring schedule phrases.
 - `text_utils.py` — `norm`, `YES`, `NO`, `is_yes` and `is_no` for text normalization and confirmation phrases.
+- `command_parser.py` — `COMPOUND_VERBS`, `NO_SPLIT`, `WRITE_TO_APP` and `split_compound` for identifying boundaries in compound voice commands. It only parses; execution remains in the entry point.
 
 `mike.py` currently re-exports these names as aliases to preserve its existing caller contract. Keep that compatibility layer until all references have been migrated and verified.
 
