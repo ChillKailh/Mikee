@@ -2582,7 +2582,7 @@ class TestLocalCodeSafety(unittest.TestCase):
 
 
     def test_remember_project_tool_rejects_sensitive_fact_before_approval(self):
-        for value in ("password: abc123", "api_key=xyz", "user@example.com", "+1 202 555 0145"):
+        for value in ("password: abc123", "api_key=xyz", "user@example.com", "+1 202 555 0145",\n                 "Passport Number: placeholder", "SSN: placeholder",\n                 "Date of Birth: placeholder", "Home Address: placeholder",\n                 "GPS Coordinates: placeholder", "Tax ID: placeholder"):
             with self.subTest(value=value):
                 with self.assertRaises(local_code.ProjectPathError):
                     local_code._approval_input(self.project, "remember_project", {"fact": value})
