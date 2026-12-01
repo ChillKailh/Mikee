@@ -381,3 +381,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added concurrent registry tests: 40 distinct registrations must be preserved, and 8 simultaneous attempts to register the same ID must result in exactly one success and seven duplicate rejections. This verifies locking behavior instead of relying only on sequential tests.
 - The first CI attempt for these tests exposed a syntax/layout issue in the test itself; it was corrected. A subsequent intermediate commit also failed syntax validation. These failures were investigated and not masked. Final validation run 46686933068 SUCCESS: Windows 504 tests, 0 failures; Linux syntax and Ruff passed. Diagnostic artifact checks.log was downloaded and inspected; it reports 504 tests and zero failures. Link: https://github.com/ChillKailh/Mikee/actions/runs/46686933068
 - Registry auto-approval policy currently permits explicit non-sensitive read descriptors from builtin, mcp, and code_agent origins. plugin, skill, desktop, and screen_agent are excluded from auto-approval. Descriptors alone do not sandbox code or change unmigrated runtime behavior.
+
+
+## Phase 4 follow-up — descriptor metadata validation (2026-12-01)
+
+- Registry metadata validation now rejects control characters in titles and in descriptions, while allowing newline/tab in descriptions for readable documentation. Added regression tests for NUL, other controls, and permitted whitespace.
+- Final CI run 46687625109 SUCCESS on commit 4d5a5fa70adedf01e10c6765562a6266aabeff5d: Windows **505 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log; it reports 505 tests and zero failures. Link: https://github.com/ChillKailh/Mikee/actions/runs/46687625109
+- Note: commit 20e0334d8af5d1fff6579d7f2c355df27c5bda2a added the validation and tests; a subsequent correction changed the test literals so they truly contain control characters, not escaped text. The green run validates the corrected commit.

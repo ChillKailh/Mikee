@@ -100,3 +100,8 @@ Two additional regression tests cover concurrent unique registrations and concur
 - Allowed explicit auto-approval origins are builtin, MCP and Code Agent; it is constrained to non-sensitive read effects. Plugins, Skills, Desktop and Screen Agent are not permitted to self-opt into automatic approval.
 - Regression tests now include concurrent distinct registration and duplicate-registration race behavior. Final CI run 46686933068 passed 504 Windows tests (0 failures) and Linux syntax/Ruff; its diagnostic artifact was inspected.
 - These adapters are incremental. No claim is made that every action now flows through the shared registry or that subprocess execution is sandboxed.
+
+
+## Descriptor input hardening — CI verified (2026-12-01)
+
+Tool metadata title/description fields now reject control characters. Titles are single-line; descriptions allow newline/tab only among control characters. Regression coverage includes NUL, other controls and valid description formatting. CI run 46687625109 passed 505 Windows tests with zero failures, plus Linux syntax and Ruff; diagnostic checks.log was inspected.
