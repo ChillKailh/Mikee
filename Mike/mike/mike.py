@@ -30,6 +30,8 @@ COMPOUND_VERBS = command_parser.COMPOUND_VERBS
 NO_SPLIT = command_parser.NO_SPLIT
 WRITE_TO_APP = command_parser.WRITE_TO_APP
 split_compound = command_parser.split_compound
+VERBS = command_parser.VERBS
+canonical_verbs = command_parser.canonical_verbs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -802,20 +804,6 @@ def start_teach(desc: str) -> str:
 
 
 # «выключи»/«отключи» тоже в списке: иначе их похожесть на «включи» подменила бы смысл на противоположный
-VERBS = ("открой", "запусти", "включи", "выключи", "отключи", "покажи", "закрой", "скрой", "выведи", "удали")
-
-
-def canonical_verbs(t: str) -> str:
-    """Первое слово команды приводим к нужному глаголу: «открою окно» -> «открой окно»."""
-    parts = t.split(" ", 1)
-    if len(parts) < 2 or parts[0] in VERBS:
-        return t
-    best = max(VERBS, key=lambda v: difflib.SequenceMatcher(None, parts[0], v).ratio())
-    if difflib.SequenceMatcher(None, parts[0], best).ratio() >= 0.75:
-        return best + " " + parts[1]
-    return t
-
-
 def app_match(name: str):
     """Программа по названию: config.APPS, затем ярлыки меню «Пуск» (apps.py),
     допускаем неточное распознавание («блакнот», «телеграмм»)."""
