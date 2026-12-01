@@ -58,14 +58,31 @@ def _has_link_component(path):
 
 
 def _regex_trigger_is_safe(pattern: str) -> bool:
-    """Reject common catastrophic-backtracking forms before runtime matching."""
-    # Python's backtracking regex engine has no per-match timeout. Plugins are
-    # user-authored, so avoid nested repetition and quantified ambiguous groups.
-    nested_repeat = re.compile(r"\([^)]*[+*][^)]*\)[+*]")
-    quantified_alternation = re.compile(r"\([^)]*\|[^)]*\)[+*]")
-    if re.search(r"\\[1-9]|\(\?[=!<]", pattern):
+    """Allow a deliberately small regex subset to avoid backtracking blowups."""
+    if re.search(r"\\[1-9]|\(\?[=!<]|\||[+*{}]", pattern):
         return False
-    return not nested_repeat.search(pattern) and not quantified_alternation.search(pattern)
+    depth = 0
+    escaped = False
+    for char in pattern:
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "(":
+            if depth:
+                return False
+            depth = 1
+        elif char == ")":
+            if not depth:
+                return False
+            depth = 0
+        elif char == "?" and depth:
+            # Optional quantifier inside a group is excluded; a trailing ? on
+            # the closed group remains allowed (e.g. "( phrase)?").
+            return False
+    return depth == 0 and not escaped
 
 
 def _load_py(path: str):
