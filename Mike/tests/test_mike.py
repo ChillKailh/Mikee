@@ -859,6 +859,31 @@ class TestRestartWhenIdle(unittest.TestCase):
         self.assertFalse(reaper.is_alive())
         self.assertEqual(calls, ["start"])
 
+    def test_cancel_then_rerequest_reuses_the_existing_reaper(self):
+        entered, release = threading.Event(), threading.Event()
+        worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        restarter = service_lifecycle.RestartWhenIdle()
+        calls = []
+
+        self.assertTrue(restarter.restart_when_idle(
+            [worker], lambda: calls.append("stale")
+        ))
+        reaper = restarter._thread
+        restarter.cancel()
+        self.assertTrue(restarter.restart_when_idle(
+            [worker], lambda: calls.append("current")
+        ))
+        self.assertIs(restarter._thread, reaper)
+
+        release.set()
+        worker.join(1)
+        reaper.join(1)
+        self.assertFalse(reaper.is_alive())
+        self.assertEqual(calls, ["current"])
+        self.assertIsNone(restarter._thread)
+
     def test_cancel_prevents_late_restart_after_old_worker_exits(self):
         entered, release = threading.Event(), threading.Event()
         worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
