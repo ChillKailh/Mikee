@@ -471,3 +471,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added test names for Russian passport, geolocation and birth-date tool descriptions/names to the sensitive MCP auto-approval regression suite.
 - Commits: 158da5865b854e2140d0407ba0da284bd8cae406 (tests); previous policy hardening commits d089732ab8534177c44a91ad982d55f259a7eb33 and c5f5dcc6f7215069ae2111dcca028e4bd55582fd.
 - Validation remains pending: GitHub combined status returned no checks for commit 158da5865b854e2140d0407ba0da284bd8cae406; cannot run Windows tests locally in this session. Latest verified CI before this sequence remains 511 tests, 0 failures (run 46694906843).
+
+
+### Regression-test source correction (2026-12-01)
+
+- During review of the Russian MCP sensitivity test additions, detected four literal `\\n` escape sequences accidentally inserted into Python source in the positive read-name test tuple; this would make the test file syntactically invalid.
+- Corrected those sequences to actual source newlines in commit `951ae333aa35cde4cd01616b1526f5ed06ec1759` and re-reviewed the returned file content for remaining literal escape sequences (none remain in that file).
+- Validation is still pending: combined status and workflow-run queries returned no checks for this commit. No local repository checkout is available for running Python/Windows suite. Main remains untouched; branch currently 298 ahead, 0 behind, 42 changed files.
