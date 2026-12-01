@@ -46,6 +46,8 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn('ui_send_text, "ui-text-request", text', code)
         self.assertIn("ui.on_dictate = lambda: _start_background_task(", code)
         self.assertIn('ui_dictate, "ui-dictation"', code)
+        self.assertIn('ui.on_quick = _quick_ask_tracked', code)
+        self.assertIn('_LONG_TASKS.start(run, name="quick-ask")', code)
 
     def test_javascript_api_calls_have_python_implementations(self):
         import ui

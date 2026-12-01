@@ -2350,6 +2350,31 @@ def quick_ask(text: str) -> str:
             ui.status("idle")
 
 
+def _quick_ask_tracked(text: str) -> str:
+    """Вернуть ответ быстрого чата, учитывая запрос в общем lifecycle-реестре."""
+    completed = threading.Event()
+    result = {"text": ""}
+
+    def run():
+        try:
+            result["text"] = quick_ask(text)
+        except Exception as exc:
+            print(f"[быстрый чат] фоновая ошибка: {type(exc).__name__}: {exc}")
+            result["text"] = "Не получилось выполнить запрос."
+        finally:
+            completed.set()
+
+    try:
+        started = _LONG_TASKS.start(run, name="quick-ask")
+    except Exception as exc:
+        print(f"[быстрый чат] не удалось запустить: {type(exc).__name__}: {exc}")
+        return "Не удалось запустить быстрый вопрос."
+    if not started:
+        return "Mike завершает работу. Быстрый вопрос пока недоступен."
+    completed.wait()
+    return str(result.get("text") or "")
+
+
 def _after_keys_released(fn):
     """Горячая клавиша: дождаться, пока вы отпустите Ctrl/Alt, — иначе окно не получит фокус."""
     def go():
@@ -4456,7 +4481,7 @@ def mike_main():
         desktop.start_snippets(features.type_text)                       # «;почта» + пробел → текст
     except Exception as e:
         print("быстрые вставки:", e)
-    ui.on_quick = quick_ask
+    ui.on_quick = _quick_ask_tracked
     def quick_open():
         if config.KB_ENABLED:
             kb.warm()
