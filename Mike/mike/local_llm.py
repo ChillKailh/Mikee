@@ -19,9 +19,11 @@ class LocalCancelled(Exception):
     pass
 
 
+# Serializes generation requests; the small /api/tags metadata lookup is independent.
 _MODEL_GATE = threading.Lock()
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_TAGS_RESPONSE_BYTES = 1_000_000
 MAX_REQUEST_TIMEOUT = 3600.0
 
 
@@ -87,9 +89,6 @@ def _valid_tool_calls(value) -> list:
     return value
 
 
-MAX_TAGS_RESPONSE_BYTES = 1_000_000
-
-
 def list_models(*, timeout=3.0) -> list:
     """Return installed model tags from Ollama's bounded /api/tags response."""
     try:
@@ -138,7 +137,7 @@ def list_models(*, timeout=3.0) -> list:
 
 
 def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
-    """Единственный активный локальный запрос: очередь и сеть используют общий тайм-аут."""
+    """Сериализованный запрос генерации: очередь и сеть используют общий тайм-аут."""
     raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
     try:
         request_timeout = float(raw_timeout)
