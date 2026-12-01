@@ -3406,6 +3406,17 @@ class TestSpeechStreamLifecycle(unittest.TestCase):
         self.assertFalse(self.voice._listen_cancel.is_set())
         start_mic.assert_not_called()
 
+    def test_resume_disables_wake_mode_when_mic_restart_fails(self):
+        self.voice.request_voice_shutdown()
+        with mock.patch.dict(self.voice.state, {"wake": True}), \
+                mock.patch.object(self.voice.mic, "start", side_effect=RuntimeError("device unavailable")), \
+                mock.patch.object(self.voice.ui, "info") as info:
+            self.assertFalse(self.voice.resume_voice_services())
+        self.assertFalse(self.voice._voice_shutdown.is_set())
+        self.assertFalse(self.voice._listen_cancel.is_set())
+        self.assertFalse(self.voice.state["wake"])
+        info.assert_called_once_with(wake=False)
+
     def test_stop_keeps_mic_open_when_speech_workers_do_not_finish(self):
         with mock.patch.object(self.voice, "stop_speech_workers", return_value=False) as stop_workers, \
                 mock.patch.object(self.voice.mic, "stop") as stop_mic:
