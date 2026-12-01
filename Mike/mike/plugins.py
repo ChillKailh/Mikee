@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 import config
 
@@ -32,8 +33,8 @@ MAX_PLUGIN_BYTES = 100_000
 _plugins = None   # {имя: {"triggers": [...], "ps1": путь | None, "path": путь | None}}
 _errors = []
 
-_STATE_LOCK = __import__("threading").RLock()
-_RELOAD_LOCK = __import__("threading").Lock()
+_STATE_LOCK = threading.RLock()
+_RELOAD_LOCK = threading.Lock()
 
 
 def norm(s: str) -> str:
