@@ -23,12 +23,15 @@ SHOT_DIR = os.path.join(HERE, "cache")
 SHOT_NAME = "agent_screen.png"
 MAX_W = 1280
 
-RISKY = re.compile(r"удал|стер|очист|отправ|опубликов|публикац|оплат|плат[её]ж|купи|покуп|заказ|подтверд|"
-                   r"перев[её]д\w* (денег|средств)|выйти из аккаунта|выход из аккаунта|формат|"
-                   r"terminal|console|shell|powershell|pwsh|cmd(?:\.exe)?|command|команд\w*|терминал|консоль|"
-                   r"\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\b|"
-                   r"delete|remove|erase|send|submit|publish|post\b|pay|buy|purchase|order|confirm|sign out|log ?out",
-                   re.I)
+RISKY = re.compile(
+    r"удал|стер|очист|отправ|опубликов|публикац|оплат|плат[её]ж|купи|покуп|заказ|подтверд|"
+    r"перев[её]д\\w* (денег|средств)|выйти из аккаунта|выход из аккаунта|формат|"
+    r"terminal|console|shell|powershell|pwsh|cmd(?:\\.exe)?|command|команд\\w*|терминал|консоль|"
+    r"\\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\\b|"
+    r"delete|remove|erase|send|submit|publish|post\\b|pay|buy|purchase|order|confirm|sign out|log ?out|"
+    r"transfer|withdraw|cancel|refund|close account|delete account|revoke",
+    re.I,
+)
 SECRET = re.compile(
     r"парол|password|passcode|pin\b|пин-?код|cvv|cvc|номер карты|card number|credit card|"
     r"bank account|security code|access code|authentication code|backup code|recovery phrase|"
