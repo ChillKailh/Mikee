@@ -2484,6 +2484,16 @@ class TestLocalCodeSafety(unittest.TestCase):
         with open(memory_path, encoding="utf-8") as f:
             self.assertNotIn("abc123", f.read())
 
+    def test_remember_project_approval_does_not_create_brain_before_user_approval(self):
+        brain = os.path.join(self.project, ".mike-ai")
+        self.assertFalse(os.path.exists(brain))
+        tool, payload = local_code._approval_input(
+            self.project, "remember_project", {"fact": "Проверяй изменения"})
+        self.assertEqual(tool, "Edit")
+        self.assertEqual(payload["file_path"], os.path.join(brain, "MEMORY.md"))
+        self.assertIn("Проверяй изменения", payload["new_string"])
+        self.assertFalse(os.path.exists(brain), "approval preview must be side-effect free")
+
     def test_project_context_filters_sensitive_legacy_memory_and_rules(self):
         local_code.ensure_project_brain(self.project)
         memory_path = os.path.join(self.project, ".mike-ai", "MEMORY.md")
