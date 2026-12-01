@@ -274,3 +274,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Code commit: `b4d1f90f500a4c763f5b60b0a8c4858c1a5cc623`. Linux syntax and Ruff checks passed on CI run **46677290054**; Windows unittest job is still pending at dependency installation. Link: https://github.com/ChillKailh/Mikee/actions/runs/46677290054.
 - The full Windows test count remains **unverified for the latest commit** until that job completes.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up — MCP auto-approval boundaries (2026-12-01)
+
+- Expanded the conservative read-only auto-approval name scan so credentials/tokens, API-key/API terms, account/identity, billing/payment/invoice tool names require explicit approval. The existing read-only verbs and user-approved permanent allowlist remain separate; this is a name-based safeguard, not a substitute for provider schemas or a unified permission registry.
+- Added regression assertions for sensitive names in the manual integration command script, then recognized those assertions were not part of CI's unittest discovery. Added dedicated `test_integration_policy.py` unit tests so CI automatically checks clear read-only names, credential/account/financial names, mixed/write actions and invalid names fail-closed.
+- Validation of policy code commit `35ec76f13d407c412e50325d75dc338539a7d72e`: CI run **46677929036 SUCCESS**, Windows tests **447, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact was downloaded and inspected: `Тестов: 447, упало: 0; ИТОГ: всё в порядке`. This run predates the new dedicated unittest module, so it does not validate that test file yet.
+- CI run **46677936981 SUCCESS** for integration-script regression edits; the separate unittest module commit `4a40c0b762ffa07088e9f730a8507dabf1ac38aa` is currently pending its own CI run.
+- Main remains unchanged; no merge performed.
