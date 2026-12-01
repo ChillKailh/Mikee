@@ -164,5 +164,5 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Confirmed failure mode:** an exception from the notification callback could escape the scheduler loop and terminate its daemon thread, preventing later reminders from being delivered.
 - **Fix:** each notification callback is isolated; failures are logged and the scheduler continues processing remaining due reminders.
 - **Regression:** a callback that fails on the first due reminder must not prevent the second reminder from being delivered.
-- **Validation:** CI for reminder validation and atomic-save rollback succeeded (run 46666042500): Windows 427 tests, 0 failures; Linux syntax and Ruff passed. The callback-exception regression is on the newer commit and its Linux syntax/Ruff checks passed; the Windows job is still pending.
+- **Validation:** reminder validation and atomic-save rollback succeeded (run 46666042500): Windows 427 tests, 0 failures; Linux syntax and Ruff passed. The scheduler callback-exception regression passed Linux syntax/Ruff (run 46666068979). A newer commit validates absolute reminder time boundaries (hours/minutes) and correct midnight/noon handling, with 2 regressions. Linux syntax/Ruff passed (run 46666748468); Windows tests are still installing dependencies/running.
 - Main remains untouched; work is confined to the unification work branch.
