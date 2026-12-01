@@ -26,7 +26,7 @@ _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
-    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "nationalid", "identity", "dob", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог",
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "nationalid", "identity", "dob", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог",
 )
 
 
