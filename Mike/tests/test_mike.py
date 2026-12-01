@@ -2551,7 +2551,7 @@ class TestLocalCodeSafety(unittest.TestCase):
                 pii_search = local_code.search_files(self.project, query)
                 self.assertNotIn(sensitive_value, pii_search)
                 self.assertIn("[строка скрыта: возможный секрет]", pii_search)
-        key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWके==")
+        key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==")
         self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", key_search)
 
     def test_project_rules_do_not_return_legacy_secret_values(self):
