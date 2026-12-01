@@ -6227,7 +6227,455 @@ class TestPlugins(unittest.TestCase):
         with open(bad_regex, "w", encoding="utf-8") as f:
             f.write("TRIGGERS = ['re:[']\ndef run(text):\n    return 'x'\n")
         with open(dangerous_regex, "w", encoding="utf-8") as f:
-            f.write("TRIGGERS = ['re:(a+)+$']\ndef run(text):\n    return 'x'\n")
+            f.write("TRIGGERS = ['re:(a+)+        loaded, errors = plugins.reload()
+        self.assertNotIn("bad-types", loaded)
+        self.assertNotIn("bad-regex", loaded)
+        self.assertNotIn("dangerous-regex", loaded)
+        self.assertIn("bad-types", errors)
+        self.assertIn("bad-regex", errors)
+        self.assertIn("dangerous-regex", errors)
+
+    def test_plugin_directory_junction_is_rejected(self):
+        with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == self.dir, create=True):
+            loaded, errors = plugins.reload()
+        self.assertEqual(loaded, [])
+        self.assertEqual(errors, ["plugins_dir"])
+
+    def test_plugin_metadata_load_does_not_execute_top_level(self):
+        marker = os.path.join(self.dir, "side-effect.txt")
+        plugin = os.path.join(self.dir, "side-effect.py")
+        with open(plugin, "w", encoding="utf-8") as f:
+            f.write("\ufeff" + "from pathlib import Path\n"
+                    + "Path(" + repr(marker) + ").write_text('ran')\n"
+                    + "TRIGGERS = ['safe trigger']\n"
+                    + "def run(text):\n    return 'ok'\n")
+        loaded, errors = plugins.reload()
+        self.assertIn("side-effect", loaded)
+        self.assertNotIn("side-effect", errors)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_match_ignores_unbounded_free_form_text(self):
+        self.assertIsNone(plugins.match("a" * 513))
+
+    def test_load_and_match(self):
+        loaded, errors = plugins.reload()
+        self.assertEqual(sorted(loaded), ["почисти_temp", "привет"])
+        self.assertEqual(errors, ["сломан"])
+        self.assertEqual(plugins.match("Скажи привет!"), "привет")
+        self.assertEqual(plugins.match("поздоровайся со мной"), "привет")
+        self.assertEqual(plugins.match("почисти temp"), "почисти_temp")
+        self.assertIsNone(plugins.match("выключен"))
+        self.assertIsNone(plugins.match("какая погода"))
+        self.assertEqual(plugins.run("привет", "скажи привет"), "Привет!")
+        self.assertIn("Нет плагина", plugins.run("нет такого"))
+
+    def test_plugin_path_revalidated_before_execution(self):
+        marker = os.path.join(self.dir, "executed.txt")
+        outside = os.path.join(tempfile.mkdtemp(), "unsafe.ps1")
+        with open(outside, "w", encoding="utf-8") as f:
+            f.write("Set-Content -Path " + repr(marker) + " -Value executed\n")
+        target = os.path.join(self.dir, "почисти_temp.ps1")
+        try:
+            os.remove(target)
+            os.symlink(outside, target)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символьных ссылок недоступно.")
+        # Keep the cached plugin entry to simulate a path replaced after reload.
+        result = plugins.run("почисти_temp", "почисти temp")
+        self.assertIn("не сработал", result)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_symlinked_plugin_is_not_loaded(self):
+        external = tempfile.TemporaryDirectory()
+        try:
+            outside = os.path.join(external.name, "outside.py")
+            with open(outside, "w", encoding="utf-8") as f:
+                f.write('TRIGGERS = ["linked trigger"]\ndef run(text):\n    return "linked"\n')
+            link = os.path.join(self.dir, "linked.py")
+            try:
+                os.symlink(outside, link)
+            except (OSError, NotImplementedError):
+                self.skipTest("Создание символьных ссылок недоступно в этой среде.")
+            loaded, _errors = plugins.reload()
+            self.assertNotIn("linked", loaded)
+        finally:
+            external.cleanup()
+
+    def test_example_plugin(self):
+        plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
+        plugins.reload()
+        self.assertEqual(plugins.match("подбрось монетку"), "монетка")
+        self.assertIn(plugins.run("монетка", "подбрось монетку"), ("Орёл.", "Решка."))
+        self.assertIsNone(plugins.match("брось кубик"))          # монетка больше не перехватывает кубик
+        self.assertEqual(plugins.match("кинь монетку"), "монетка")
+
+    def test_hung_plugin_times_out(self):
+        import config
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "долго.py"), "w", encoding="utf-8") as f:
+            f.write('import time\nTRIGGERS = ["подожди долго"]\n\n\ndef run(text):\n    time.sleep(30)\n    return "x"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        old, config.PLUGIN_TIMEOUT = getattr(config, "PLUGIN_TIMEOUT", 30), 1
+        try:
+            t0 = time.time()
+            self.assertIn("не ответил вовремя", plugins.run("долго", "подожди долго"))
+            self.assertLess(time.time() - t0, 5)
+        finally:
+            config.PLUGIN_TIMEOUT = old
+
+    def test_python_plugin_runs_in_separate_process(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "pid.py"), "w", encoding="utf-8") as f:
+            f.write('import os\nTRIGGERS = ["pid"]\ndef run(text):\n    return str(os.getpid())\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        result = plugins.run("pid", "pid")
+        self.assertNotEqual(int(result), os.getpid())
+
+    def test_python_plugin_stdout_does_not_break_worker_protocol(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "prints.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["prints"]\ndef run(text):\n    print("plugin diagnostic")\n    return "clean reply"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        self.assertEqual(plugins.run("prints", "prints"), "clean reply")
+
+    def test_match_exclude(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "кубик.py"), "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["брось кубик"]\n\n\ndef run(text):\n    return "1"\n')
+        plugins.PLUGINS_DIR = d
+        plugins.reload()
+        self.assertEqual(plugins.match("брось кубик"), "кубик")
+        self.assertIsNone(plugins.match("брось кубик", exclude=("кубик",)))
+
+
+class TestCodeAgentProjectData(unittest.TestCase):
+    def test_load_projects_normalizes_malformed_fields(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            with open(os.path.join(temp, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump({"recent": "not-a-list", "sessions": [], "last": 42}, f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded, {"recent": [], "sessions": {}, "last": ""})
+
+    def test_load_projects_handles_non_object_json(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            with open(os.path.join(temp, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump(["unexpected", "array"], f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded, {"recent": [], "sessions": {}, "last": ""})
+
+    def test_load_projects_keeps_valid_recent_and_limits_count(self):
+        import code_agent
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake_module = os.path.join(temp, "code_agent.py")
+            recent = [f"project-{i}" for i in range(12)]
+            with open(os.path.join(temp, "code_projects.json"), "w", encoding="utf-8") as f:
+                json.dump({"recent": recent, "sessions": {"p": []}, "last": "p"}, f)
+            with mock.patch.object(code_agent, "__file__", fake_module):
+                loaded = code_agent.load_projects()
+            self.assertEqual(loaded["recent"], recent[:10])
+            self.assertEqual(loaded["sessions"], {"p": []})
+            self.assertEqual(loaded["last"], "p")
+
+
+class TestCodeAgentConcurrency(unittest.TestCase):
+    def setUp(self):
+        import code_agent
+
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+        with mock.patch.object(code_agent, "load_projects",
+                               return_value={"recent": [], "last": "", "sessions": {}}):
+            self.session = code_agent.CodeSession(emit=lambda _event: None)
+        self.session.project = self.project
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_reservation_is_atomic_and_blocks_project_or_session_changes(self):
+        other = tempfile.TemporaryDirectory()
+        try:
+            token = self.session.reserve_run()
+            self.assertIsNotNone(token)
+            self.assertTrue(self.session.busy)
+            self.assertIsNone(self.session.reserve_run())
+            self.assertFalse(self.session.set_project(other.name))
+            self.assertFalse(self.session.new_session())
+
+            cancel_event = self.session.cancel_event
+            self.assertEqual(self.session.stop(), token)
+            self.assertIs(self.session.cancel_event, cancel_event)
+            self.assertTrue(cancel_event.is_set())
+
+            self.assertTrue(self.session.cancel_reservation(token))
+            self.assertFalse(self.session.busy)
+        finally:
+            other.cleanup()
+
+    def test_second_run_is_rejected_while_first_is_running(self):
+        import threading
+        import code_agent
+
+        started = threading.Event()
+        finish = threading.Event()
+        calls = []
+        cancel_callbacks = []
+
+        def blocking_run(prompt, project, mode, history, **kwargs):
+            calls.append(prompt)
+            cancel_callbacks.append(kwargs["cancel"])
+            started.set()
+            finish.wait(2)
+            return {"text": "Завершено.", "ok": True, "edited": []}
+
+        results = []
+        with mock.patch.object(code_agent.local_code, "run", side_effect=blocking_run) as execute:
+            worker = threading.Thread(target=lambda: results.append(self.session.run("первая задача")))
+            worker.start()
+            self.assertTrue(started.wait(2))
+            second = self.session.run("повторная задача")
+            self.assertFalse(second["ok"])
+            self.assertIn("уже выполняет", second["text"])
+            self.session.stop()
+            self.assertTrue(cancel_callbacks[0]())
+            finish.set()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+
+        self.assertEqual(calls, ["первая задача"])
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["ok"])
+        self.assertFalse(self.session.busy)
+
+    def test_approval_callback_carries_only_its_run_token(self):
+        import code_agent
+
+        approvals = []
+        self.session.approve = lambda payload: approvals.append(payload) or {"allow": True}
+        token = self.session.reserve_run()
+
+        def fake_local_run(prompt, project, mode, history, **kwargs):
+            decision = kwargs["approve"]({
+                "tool_name": "mcp__demo__write", "input": {"value": "ok"}, "_origin": "mcp"
+            })
+            self.assertTrue(decision["allow"])
+            return {"text": "Готово.", "ok": True, "edited": []}
+
+        with mock.patch.object(code_agent.local_code, "run", side_effect=fake_local_run):
+            result = self.session.run("задача", _reservation=token)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(approvals[0]["tool_name"], "mcp__demo__write")
+        self.assertEqual(approvals[0]["_code_run_token"], token)
+        self.assertEqual(approvals[0]["_origin"], "mcp")
+        self.assertTrue(self.session.release_reservation(token))
+
+    def test_reserved_run_keeps_slot_until_background_owner_releases_it(self):
+        import code_agent
+
+        token = self.session.reserve_run()
+        self.assertIsNotNone(token)
+        with mock.patch.object(code_agent.local_code, "run",
+                               return_value={"text": "Готово.", "ok": True, "edited": []}):
+            result = self.session.run("задача", _reservation=token)
+        self.assertTrue(result["ok"])
+        self.assertTrue(self.session.busy)
+        self.assertFalse(self.session.reserve_run())
+        self.assertTrue(self.session.release_reservation(token))
+        self.assertFalse(self.session.busy)
+
+    def test_shutdown_can_cancel_and_join_registered_worker(self):
+        import threading
+
+        token = self.session.reserve_run()
+        cancel_event = self.session.cancel_event
+        started = threading.Event()
+        released = threading.Event()
+        finish = threading.Event()
+
+        def background_work():
+            started.set()
+            cancel_event.wait(2)
+            self.session.release_reservation(token)
+            released.set()
+            finish.wait(2)
+
+        worker = threading.Thread(target=background_work, daemon=True)
+        self.assertTrue(self.session.start_worker(token, worker))
+        self.assertTrue(started.wait(2))
+        self.assertEqual(self.session.stop(), token)
+        self.assertTrue(released.wait(2))
+        self.assertTrue(worker.is_alive())
+        self.assertFalse(self.session.wait_for_worker(token, timeout=0.01))
+        self.assertIs(self.session._worker, worker)
+        self.assertIsNone(self.session.reserve_run())
+
+        finish.set()
+        self.assertTrue(self.session.wait_for_worker(token, timeout=1))
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(cancel_event.is_set())
+        self.assertFalse(self.session.busy)
+        self.assertIsNone(self.session._worker)
+
+    def test_stop_returns_token_while_worker_finishes_after_busy_is_cleared(self):
+        import threading
+
+        token = self.session.reserve_run()
+        released = threading.Event()
+        finish = threading.Event()
+
+        def background_work():
+            self.session.release_reservation(token)
+            released.set()
+            finish.wait(2)
+
+        worker = threading.Thread(target=background_work, daemon=True)
+        self.assertTrue(self.session.start_worker(token, worker))
+        self.assertTrue(released.wait(2))
+        self.assertEqual(self.session.stop(), token)
+        self.assertFalse(self.session.wait_for_worker(token, timeout=0.01))
+        finish.set()
+        self.assertTrue(self.session.wait_for_worker(token, timeout=1))
+
+    def test_worker_cannot_start_after_its_run_was_cancelled(self):
+        import threading
+
+        token = self.session.reserve_run()
+        self.assertEqual(self.session.stop(), token)
+        worker = threading.Thread(target=lambda: self.fail("поток не должен запускаться"))
+        self.assertFalse(self.session.start_worker(token, worker))
+        self.assertIsNone(worker.ident)
+        self.assertTrue(self.session.cancel_reservation(token))
+
+    def test_cancelled_run_does_not_send_initial_request(self):
+        import code_agent
+
+        token = self.session.reserve_run()
+        self.assertEqual(self.session.stop(), token)
+        with mock.patch.object(code_agent.local_code, "run") as execute:
+            result = self.session.run("отменённая задача", _reservation=token)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["text"], "Остановлено.")
+        execute.assert_not_called()
+        self.assertTrue(self.session.release_reservation(token))
+
+    def test_info_uses_one_project_snapshot_during_project_change(self):
+        import threading
+        import code_agent
+
+        other = tempfile.TemporaryDirectory()
+        entered_rules = threading.Event()
+        continue_rules = threading.Event()
+        checked_projects = []
+        snapshots = []
+
+        def slow_rules(project):
+            checked_projects.append(project)
+            entered_rules.set()
+            continue_rules.wait(2)
+            return []
+
+        try:
+            with mock.patch.object(code_agent.local_code, "project_rules", side_effect=slow_rules), \
+                    mock.patch.object(code_agent, "save_projects"):
+                worker = threading.Thread(target=lambda: snapshots.append(self.session.info()))
+                worker.start()
+                self.assertTrue(entered_rules.wait(2))
+                self.assertTrue(self.session.set_project(other.name))
+                continue_rules.set()
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+
+            self.assertEqual(snapshots[0]["project"], self.project)
+            self.assertEqual(checked_projects, [self.project])
+        finally:
+            continue_rules.set()
+            other.cleanup()
+
+
+class TestLocalCommandValidation(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project = self.temp.name
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_local_code_reports_mcp_approval_denial(self):
+        project = tempfile.mkdtemp()
+        history = []
+        response = {"message": {"content": "Модель завершила"}, "mcp_approval_denied": True}
+        with mock.patch("mcp_connectors.chat", return_value=response):
+            result = local_code.run("запрос", project, "ask", history)
+        self.assertFalse(result["ok"])
+        self.assertIn("не получило подтверждение", result["text"])
+
+    def test_command_is_argv_and_shells_are_blocked(self):
+        self.assertEqual(local_code._command_argv({"command": ["python", "-V"]}), ["python", "-V"])
+        for executable in ("cmd.exe", "powershell.exe", "pwsh", "bash", "sh", "wsl", "script.cmd", "script.ps1"):
+            with self.subTest(executable=executable), self.assertRaises(local_code.ProjectPathError):
+                local_code._command_argv({"command": [executable]})
+
+    def test_local_command_approval_shows_exact_argv_without_truncation(self):
+        import code_agent
+
+        argv = ["python", "-c", "print('ok')"]
+        tool, approval = local_code._approval_input(self.project, "run_command", {"command": argv})
+        self.assertEqual(tool, "LocalCommand")
+        self.assertEqual(approval["command_argv"], argv)
+        title, detail = code_agent.describe_tool(tool, approval)
+        self.assertEqual(title, "Запуск локальной команды")
+        self.assertIn(json.dumps(argv, ensure_ascii=False, indent=2), detail)
+        self.assertIn(os.path.realpath(self.project), detail)
+        self.assertEqual(code_agent.approval_detail_for_telegram(tool, detail), detail)
+        self.assertIsNone(code_agent.approval_detail_for_telegram(tool, "x" * 3501))
+        self.assertEqual(code_agent.approval_detail_for_telegram("OtherTool", "x" * 1500), "x" * 1200)
+
+    def test_local_command_too_long_for_full_approval_is_rejected(self):
+        argv = ["python", "x" * 2100]
+        self.assertLessEqual(sum(map(len, argv)), local_code.MAX_COMMAND_CHARS)
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code._approval_input(self.project, "run_command", {"command": argv})
+
+    def test_command_limits_and_invalid_arguments(self):
+        invalid = (None, [], [" "], ["python", "\x00bad"], ["python"] * (local_code.MAX_COMMAND_ARGS + 1))
+        for command in invalid:
+            with self.subTest(command=command), self.assertRaises(local_code.ProjectPathError):
+                local_code._command_argv({"command": command})
+        with self.assertRaises(local_code.ProjectPathError):
+            local_code._command_argv({"command": ["python", "x" * local_code.MAX_COMMAND_CHARS]})
+
+    def test_secret_environment_filter_covers_common_credentials(self):
+        for name in ("AWS_ACCESS_KEY_ID", "GITHUB_TOKEN", "OPENAI_API_KEY", "DB_PASSWORD", "AUTHORIZATION"):
+            with self.subTest(name=name):
+                self.assertRegex(name, local_code.SECRET_ENV)
+        self.assertNotRegex("PATH", local_code.SECRET_ENV)
+
+    def test_command_arguments_are_not_shell_parsed(self):
+        args = ["python", "-c", "print('ok'); print('literal | and &')"]
+        self.assertEqual(local_code._command_argv({"command": args}), args)
+
+
+if __name__ == "__main__":
+    unittest.main()
+]\ndef run(text):\n    return 'x'\n")
+        for pattern in ("re:(a|aa)+$", "re:((a+))+$", "re:a*b*"):
+            path = os.path.join(self.dir, "unsafe-" + str(len(pattern)) + ".py")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("TRIGGERS = [" + repr(pattern) + "]\\ndef run(text):\\n    return 'x'\\n")
         loaded, errors = plugins.reload()
         self.assertNotIn("bad-types", loaded)
         self.assertNotIn("bad-regex", loaded)
