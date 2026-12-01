@@ -478,3 +478,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - During review of the Russian MCP sensitivity test additions, detected four literal `\\n` escape sequences accidentally inserted into Python source in the positive read-name test tuple; this would make the test file syntactically invalid.
 - Corrected those sequences to actual source newlines in commit `951ae333aa35cde4cd01616b1526f5ed06ec1759` and re-reviewed the returned file content for remaining literal escape sequences (none remain in that file).
 - Validation is still pending: combined status and workflow-run queries returned no checks for this commit. No local repository checkout is available for running Python/Windows suite. Main remains untouched; branch currently 298 ahead, 0 behind, 42 changed files.
+
+
+### Russian birth-data MCP heuristic follow-up (2026-12-01)
+
+- Code review found the Russian `get_date_рождения` style was not matched by the earlier phrase fragment because tokenization splits phrase fragments; the earlier `получить_дату_рождения` test was not an effective read-prefix regression (its verb was not in the English read-verb allowlist).
+- Added `рожд` as a conservative sensitive fragment and a read-prefixed regression `mcp__provider__get_date_рождения`.
+- Commits: policy `de9c7865d5209eda9b4f1e37fec49a0e0e34a8ea`; regression `b095a0e900cfcce1b6dbe0de76a8f121a13fcaaa`.
+- Validation pending: status/run queries have returned no CI checks; this environment has no checkout to run the suite. Source-level review only; latest confirmed green CI remains run 46694906843 (511 tests).
