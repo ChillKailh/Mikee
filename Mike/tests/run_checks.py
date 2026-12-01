@@ -7,6 +7,7 @@
 звука и т.п. Такие тесты выводятся отдельным списком «нужен Windows» —
 полная проверка всё равно на вашем ПК."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,11 @@ def _is_windows_only_failure(traceback_text: str) -> bool:
         return False
     last_line = next((line.strip() for line in reversed(traceback_text.splitlines()) if line.strip()), "")
     missing = re.fullmatch(
-        r"(?:ModuleNotFoundError|ImportError): No module named ['\\"]([^'\\"]+)['\\"]",
+        r"(?:ModuleNotFoundError|ImportError): No module named (.+)",
         last_line,
     )
     if missing:
-        module = missing.group(1).split(".", 1)[0]
+        module = missing.group(1).strip(" '\"").split(".", 1)[0]
         return module in WINDOWS_ONLY_MODULES or module.startswith("win32")
     return last_line in {
         "AttributeError: module 'ctypes' has no attribute 'windll'",
