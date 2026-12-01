@@ -6218,6 +6218,13 @@ class TestPlugins(unittest.TestCase):
         plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
         plugins.reload()
 
+    def test_regex_trigger_safety_subset(self):
+        self.assertTrue(plugins._regex_trigger_is_safe(r"hello?"))
+        self.assertTrue(plugins._regex_trigger_is_safe(r"hello( world)?"))
+        for pattern in (r"(a+)+$", r"(a|aa)+$", r"a*b*", r"((a))", r"(?=a)a"):
+            with self.subTest(pattern=pattern):
+                self.assertFalse(plugins._regex_trigger_is_safe(pattern))
+
     def test_plugin_rejects_nonstring_and_invalid_regex_triggers(self):
         bad_types = os.path.join(self.dir, "bad-types.py")
         bad_regex = os.path.join(self.dir, "bad-regex.py")
