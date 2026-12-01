@@ -349,3 +349,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Completed a static inventory of Built-in command routing, Code Agent, Screen Agent, MCP, local Plugins, Skills and the UI/Desktop bridge. Existing approval/safety boundaries, trust assumptions, test coverage, limitations and a phased registry plan are documented in [`docs/MIkee-tool-permissions-audit.md`](MIkee-tool-permissions-audit.md).
 - This is review/documentation only: no runtime behavior or permission defaults were changed. The audit explicitly avoids treating user-approved shell commands or local plugin/skill code as sandboxed.
 - Next architectural work is to define tested tool-descriptor and policy contracts first, then migrate MCP and Code Agent adapters incrementally. A large-bang registry refactor is deferred.
+
+
+## Phase 4 — registry contract prototype (2026-12-01)
+
+- Added `Mike/mike/tool_registry.py`: immutable metadata descriptor, thread-safe registry, and fail-closed permission decision contract. The descriptor validates stable identifiers, origin/effect categories, and only allows explicit auto-approval for non-sensitive reads from built-in or MCP origins; plugins, skills, desktop, code-agent and screen-agent cannot self-opt into automatic approval.
+- Added `Mike/tests/test_tool_registry.py` with 13 contract tests for default-deny, explicitly configured read-only, mutating/sensitive operations, trusted-origin restrictions, metadata validation, duplicate registration, unknown-tool fail-closed, snapshots and unregister.
+- **No runtime dispatcher was changed.** The new registry is currently a tested architectural contract/prototype, not a permission system used by Mike. This avoids changing existing behavior before compatibility adapters are ready.
+- CI for registry code commit `8d6cdee9a43563cb5a38cb6373d2c164d96ff1c6` and test commit `d0a70e3aa4745921405229cc9dc1996f773f552e` is pending validation.
