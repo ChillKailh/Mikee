@@ -4518,6 +4518,86 @@ class TestTelegramAndTasks(unittest.TestCase):
         bot._handle(msg(222, "который час"))
         self.assertEqual(asked, ["который час"])       # выполнено только сообщение владельца
 
+    def test_telegram_pairing_code_expires_after_maximum_failed_attempts(self):
+        import telegram_bot as tb
+
+        with tempfile.TemporaryDirectory() as temp:
+            tb.STATE_FILE = os.path.join(temp, "telegram.json")
+            bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
+            bot.token = "test"
+            bot.send = lambda *_a, **_k: None
+            code = bot.new_pair_code()
+            wrong = "000000" if code != "000000" else "000001"
+
+            for _ in range(tb.MAX_PAIR_ATTEMPTS):
+                bot._handle({"message": {
+                    "chat": {"id": 111, "type": "private"},
+                    "from": {"first_name": "Stranger"},
+                    "text": wrong,
+                }})
+
+            self.assertEqual(bot._pair_attempts, 0)
+            self.assertEqual(bot.pair_code, "")
+            bot._handle({"message": {
+                "chat": {"id": 222, "type": "private"},
+                "from": {"first_name": "Late"},
+                "text": code,
+            }})
+            self.assertIsNone(bot.owner)
+
+    def test_telegram_pairing_requires_exact_code_and_ignores_embedded_digits(self):
+        import telegram_bot as tb
+
+        with tempfile.TemporaryDirectory() as temp:
+            tb.STATE_FILE = os.path.join(temp, "telegram.json")
+            bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
+            bot.token = "test"
+            bot.send = lambda *_a, **_k: None
+            code = bot.new_pair_code()
+            bot._handle({"message": {
+                "chat": {"id": 111, "type": "private"},
+                "from": {"first_name": "Stranger"},
+                "text": f"please pair {code}",
+            }})
+            self.assertIsNone(bot.owner)
+            self.assertEqual(bot._pair_attempts, 0)
+            bot._handle({"message": {
+                "chat": {"id": 222, "type": "private"},
+                "from": {"first_name": "Owner"},
+                "text": f"/start {code}",
+            }})
+            self.assertEqual(bot.owner, 222)
+
+    def test_telegram_pairing_code_is_consumed_once_across_threads(self):
+        import telegram_bot as tb
+
+        with tempfile.TemporaryDirectory() as temp:
+            tb.STATE_FILE = os.path.join(temp, "telegram.json")
+            bot = tb.Bot(lambda _t: "", None, None, log=lambda *_a: None)
+            bot.token = "test"
+            bot.send = lambda *_a, **_k: None
+            code = bot.new_pair_code()
+            barrier = threading.Barrier(3)
+
+            def attempt(chat_id):
+                barrier.wait()
+                bot._handle({"message": {
+                    "chat": {"id": chat_id, "type": "private"},
+                    "from": {"first_name": str(chat_id)},
+                    "text": code,
+                }})
+
+            workers = [threading.Thread(target=attempt, args=(chat_id,)) for chat_id in (111, 222)]
+            for worker in workers:
+                worker.start()
+            barrier.wait()
+            for worker in workers:
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+
+            self.assertIn(bot.owner, (111, 222))
+            self.assertEqual(bot.pair_code, "")
+            self.assertEqual(bot._pair_attempts, 0)
     def test_telegram_log_redacts_bot_token(self):
         import telegram_bot as tb
 
