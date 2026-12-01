@@ -1,0 +1,97 @@
+# MIkee Unification Roadmap
+
+Status: initial planning commit, 2026-12-01  
+Base: `main` at `db0bac91034f3506c130e5150096a49a171a7ebe`  
+Work branch: `mikee-unification-work`
+
+## Goals
+
+- Preserve the existing working Mike desktop UI, Jarvis voice, Ollama integration, agents, MCP, plugins, skills, knowledge, and user data.
+- Consolidate duplicate implementations into a coherent modular architecture without a big-bang rewrite.
+- Improve testability and CI visibility before moving large modules.
+- Keep the existing main branch unchanged while this work is reviewed.
+
+## Verified repository observations
+
+- The current primary application lives under `Mike/mike/`; the desktop UI is Python/pywebview plus HTML/CSS/JavaScript.
+- The current Ollama implementation includes `local_llm.py`, routing/brain logic, and model settings.
+- The central entry point `mike.py` is large and coordinates multiple subsystems; refactoring should be incremental.
+- The repository contains Windows-oriented install/startup scripts, test/check infrastructure, and a GitHub Actions workflow.
+- The legacy repository `ChillKailh/mike` is a separate historical implementation. Compare capabilities selectively; do not copy wholesale.
+- The `Python/` repository folder contains model-related assets/Modelfile rather than a second UI application.
+- The `master` branch is substantially behind `main`; it is not a safe merge source.
+
+## Architecture target (logical, incremental)
+
+1. **Core/lifecycle** — startup/shutdown, event handling, settings and permissions.
+2. **UI boundary** — preserve current pywebview bridge and views; keep business logic out of UI callbacks.
+3. **AI runtime** — one model registry, Ollama client, task router, context and cancellation.
+4. **Voice runtime** — STT, Jarvis TTS, playback, wake/interrupt behavior behind stable interfaces.
+5. **Agent runtime** — code, research, planning and task agents sharing orchestration primitives.
+6. **Tool runtime** — one permission-aware registry for built-in tools, MCP, plugins, Skills and desktop actions.
+7. **Knowledge/data** — history, memory, knowledge base, experts, notes and user data with clear storage boundaries.
+8. **Services/integrations** — Telegram, background jobs and external services with lifecycle ownership.
+9. **Tests and packaging** — unit/integration checks, Windows CI, reproducible install and diagnostics.
+
+This is a logical target, not a proposal to immediately rename or move all folders.
+
+## Work phases
+
+### Phase 0 — Baseline and safety
+- Record the base commit and work on this branch.
+- Inspect CI failure causes and test entry points.
+- Inventory modules, imports, data paths, and launch scripts.
+- Establish a reliable baseline of checks.
+
+### Phase 1 — Architecture contracts
+- Document startup/shutdown ownership and module responsibilities.
+- Identify circular imports and duplicated service instances.
+- Define stable interfaces for model, voice, tools, agents, data, and UI.
+- Add focused tests for contracts before refactoring.
+
+### Phase 2 — Core and AI runtime
+- Gradually reduce entry-point responsibilities by extracting tested services.
+- Keep the Ollama client centralized.
+- Make model/profile configuration explicit and avoid duplicate model-management paths.
+- Preserve streaming, cancellation, vision, serialization, timeout and error handling.
+
+### Phase 3 — UI and voice
+- Preserve the existing UI and bridge behavior.
+- Add tests for bridge/API contracts.
+- Consolidate voice configuration and lifecycle while preserving Jarvis voice and existing fallbacks.
+
+### Phase 4 — Agents and tools
+- Share agent orchestration primitives where safe.
+- Centralize tool discovery, permission checks, confirmation and execution.
+- Preserve MCP, Skills, plugins, research and code-agent functionality.
+
+### Phase 5 — Data and integrations
+- Map history, memory, knowledge, experts, notes and templates.
+- Ensure migration is additive, backed up, and does not overwrite user data.
+- Standardize lifecycle for Telegram and background tasks.
+
+### Phase 6 — Legacy capability comparison
+- Compare `ChillKailh/mike` feature-by-feature against current Mikee.
+- Port only distinct, useful, compatible capabilities with tests and provenance notes.
+- Do not copy obsolete provider assumptions or secrets.
+
+### Phase 7 — Regression, packaging and review
+- Run unit and integration checks in CI.
+- Validate Windows installation/startup, Ollama availability, voice, UI, cancellation, data paths and shutdown.
+- Review diff and prepare a pull request; do not merge to main without explicit review.
+
+## Safety rules for this effort
+
+- No destructive data migration or deletion without a backup and explicit approval.
+- Do not commit credentials, API tokens, private audio, model binaries, or user data.
+- Keep changes small, separately reviewable, and covered by tests.
+- Do not claim Windows runtime validation unless it was actually performed on Windows.
+- If a change is uncertain or large, document the blocker and stop before risky edits.
+
+## Current status
+
+- Repository inventory and initial architecture review: completed (preliminary).
+- Work branch created from main: completed.
+- Initial roadmap documentation: this commit.
+- CI failure diagnosis and reliable baseline: pending.
+- Source-code refactoring: not started.
