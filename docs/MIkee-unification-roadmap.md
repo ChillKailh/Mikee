@@ -240,3 +240,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression test:** `test_reload_publishes_registry_atomically` pauses a loader during reload, confirms the old registry remains visible and the new plugin is absent, then verifies the completed reload publishes the new plugin.
 - **Validation:** Linux syntax/Ruff check passed in CI run **46673152592**. Windows job has remained in `Установить зависимости Mike` without completing; the full unittest result is therefore **pending/unverified** for this checkpoint. CI run: https://github.com/ChillKailh/Mikee/actions/runs/46673152592.
 - Main remains untouched; no merge performed.
+
+
+## Follow-up checkpoint — CI failure classification hardening (2026-12-01)
+
+- **False-green risk:** Linux test checks previously classified a failure as Windows-only if any substring (such as `webview` or `windll`) appeared anywhere in the traceback. This could hide an unrelated assertion failure when the traceback mentioned a platform dependency in source context.
+- **Fix:** classify only the final exception line; match exact missing-module exceptions against a known Windows dependency set (plus the `win32*` family) and exact ctypes `windll`/`WinDLL` absence. Ordinary assertions and near-match module names remain real failures.
+- **Regression tests:** 3 tests cover exact platform dependency classification, exact ctypes API absence, and non-classification of unrelated failures/source mentions.
+- **Validation:** latest code commit `9201c5dde1023ad3384404d3e9f901c94cd4b104`, CI run **46675232681 SUCCESS**: Windows `tests/run_checks.py` **441 tests, 0 failures**; Linux syntax and Ruff checks passed. Diagnostic artifact was downloaded and inspected; it reports `Тестов: 441, упало: 0; ИТОГ: всё в порядке`. Run: https://github.com/ChillKailh/Mikee/actions/runs/46675232681.
+- `main` remains unchanged; no merge performed.
