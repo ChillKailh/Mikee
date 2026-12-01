@@ -9,6 +9,7 @@ import ctypes
 import ctypes.wintypes as wt
 import os
 import re
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREFIX = "dpapi:"
@@ -101,8 +102,23 @@ def write(name: str, value: str):
         if os.path.exists(path):
             os.remove(path)
         return
-    with open(path, "w", encoding="ascii") as f:
-        f.write(protect(value))
+    # Protect before creating a destination file: DPAPI failure must not leave
+    # an empty or partially written .secret file beside the legacy plaintext.
+    protected = protect(value)
+    fd, temporary = tempfile.mkstemp(prefix=f".{name}-", suffix=".tmp", dir=HERE)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as file:
+            file.write(protected)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+        temporary = ""
+    finally:
+        if temporary and os.path.exists(temporary):
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
 
 
 def exists(name: str) -> bool:
