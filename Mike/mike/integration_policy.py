@@ -1,5 +1,8 @@
 """Conservative name-based policy for auto-approving clearly read-only integrations."""
+import json
+import os
 import re
+import tempfile
 
 
 _READ_VERBS = frozenset({
@@ -47,3 +50,44 @@ def integration_auto_allowed(tool):
         tokens = tokens[1:]
 
     return bool(tokens and tokens[0] in _READ_VERBS)
+
+
+def write_integration_allowlist(path, tools):
+    """Atomically persist confirmed tool names; return False without damaging the old file."""
+    fd = None
+    temporary = None
+    try:
+        target = os.fspath(path)
+        if not isinstance(target, str) or not target:
+            return False
+        target = os.path.abspath(target)
+        allowed = sorted({
+            tool for tool in tools
+            if isinstance(tool, str) and 0 < len(tool) <= 200
+        })
+        fd, temporary = tempfile.mkstemp(
+            prefix=".integrations_allow_", suffix=".tmp",
+            dir=os.path.dirname(target),
+        )
+        stream = os.fdopen(fd, "w", encoding="utf-8")
+        fd = None
+        with stream:
+            json.dump(allowed, stream, ensure_ascii=False, indent=1)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        temporary = None
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass

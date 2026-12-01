@@ -83,7 +83,7 @@ These are different ownership domains, not duplicate registries to merge automat
 
 ## MCP approval policy review (2026-12-01)
 
-- `integration_policy.py` contains a conservative, pure name heuristic for auto-approving clearly read-only integration actions. The full action name is tokenized; if any token denotes mutation, execution, sharing, configuration, or sensitive access, explicit confirmation is required. Explicit per-server `readonly_tools` and the user's permanent allowlist remain separate, deliberate mechanisms. `config.INTEGRATION_READONLY` is retained only as a legacy hint and is not the authorization gate.
+- `integration_policy.py` contains a conservative name heuristic for auto-approving clearly read-only integration actions. The full action name is tokenized; any mutation, execution, sharing, configuration, or sensitive-access token (including simple plurals) requires confirmation. Explicit per-server `readonly_tools` and the user's permanent allowlist remain separate mechanisms. Permanent allowlist writes use a same-directory temporary file and atomic replacement; a storage failure keeps the choice session-only and leaves the previous file intact. `config.INTEGRATION_READONLY` is retained only as a legacy hint, not the authorization gate.
 
 ## Do not do
 

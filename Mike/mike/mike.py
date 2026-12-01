@@ -3089,9 +3089,9 @@ def resolve_approval(aid: str, decision: str) -> bool:
     if decision == "always":
         session_allow.add(item["key"])
         if item.get("origin") == "assistant" and item.get("tool", "").startswith("mcp__"):
-            allowed = _integration_allow() | {item["tool"]}   # для интеграций «всегда» — навсегда
-            with open(INTEGRATION_ALLOW_FILE, "w", encoding="utf-8") as f:
-                json.dump(sorted(allowed), f, ensure_ascii=False, indent=1)
+            allowed = _integration_allow() | {item["tool"]}   # постоянное разрешение
+            if not integration_policy.write_integration_allowlist(INTEGRATION_ALLOW_FILE, allowed):
+                print("[интеграция] не удалось сохранить постоянное разрешение; оно действует только до закрытия Mike.")
     item["res"] = {"allow": decision in ("allow", "always"),
                    "message": "Пользователь отклонил это действие." if decision == "deny" else ""}
     item["ev"].set()

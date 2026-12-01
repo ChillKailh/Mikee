@@ -85,6 +85,43 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             code,
         )
 
+    def test_allowlist_writer_saves_sorted_unique_valid_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "integrations_allow.json")
+            self.assertTrue(integration_policy.write_integration_allowlist(
+                path,
+                {"mcp__demo__write", "mcp__demo__read", "mcp__demo__write", None, "x" * 201},
+            ))
+            with open(path, encoding="utf-8") as source:
+                self.assertEqual(json.load(source), ["mcp__demo__read", "mcp__demo__write"])
+            self.assertEqual(os.listdir(temp), ["integrations_allow.json"])
+
+    def test_allowlist_writer_failure_preserves_existing_file_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "integrations_allow.json")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write('["old-entry"]')
+            with mock.patch.object(integration_policy.os, "replace",
+                                   side_effect=OSError("disk unavailable")):
+                self.assertFalse(integration_policy.write_integration_allowlist(
+                    path, {"mcp__demo__new"}
+                ))
+            with open(path, encoding="utf-8") as source:
+                self.assertEqual(json.load(source), ["old-entry"])
+            self.assertEqual(os.listdir(temp), ["integrations_allow.json"])
+
+    def test_mike_resolves_always_even_when_persistent_write_fails(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        start = code.index("def resolve_approval(")
+        end = code.index("\n\ndef _cancel_code_approvals", start)
+        resolver = code[start:end]
+        self.assertIn("session_allow.add(item[\"key\"])", resolver)
+        self.assertIn("integration_policy.write_integration_allowlist(", resolver)
+        self.assertIn("item[\"ev\"].set()", resolver)
+        self.assertIn("оно действует только до закрытия Mike", resolver)
+
     def test_unknown_or_malformed_tool_names_are_not_auto_approved(self):
         for tool in ("", None, "mcp__demo__execute", "mcp__demo__action"):
             with self.subTest(tool=tool):
