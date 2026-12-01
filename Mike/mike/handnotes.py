@@ -11,6 +11,7 @@
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -61,8 +62,20 @@ def _load(path, default):
                     continue
                 clean_pages = {str(k): v for k, v in pages.items()
                                if isinstance(k, str) and isinstance(v, str)}
-                clean_files[key] = {"sig": sig, "pages": clean_pages,
-                                    "incomplete": bool(record.get("incomplete", False))}
+
+                clean_record = {"sig": sig, "pages": clean_pages,
+                                "incomplete": bool(record.get("incomplete", False))}
+                book = record.get("book")
+                page_count = record.get("n", 0)
+                updated = record.get("updated", 0)
+                if isinstance(book, str) and book.strip():
+                    clean_record["book"] = book[:160]
+                if type(page_count) is int and page_count >= 0:
+                    clean_record["n"] = page_count
+                if (isinstance(updated, (int, float)) and not isinstance(updated, bool)
+                        and math.isfinite(updated) and updated >= 0):
+                    clean_record["updated"] = updated
+                clean_files[key] = clean_record
         return {"files": clean_files, "day": day, "count": count}
     if "folder" in default:
         folder = data.get("folder", "")
