@@ -474,7 +474,7 @@ class Bot:
                 {"command": "tasks", "description": "Регулярные задачи по расписанию"},
                 {"command": "help", "description": "Что умеет Mike"}])
         except Exception as e:
-            self.error = str(e)
+            self.error = self._redact(e)
             self.log(f"telegram: {self._redact(e)}")
         with self._lifecycle_lock:
             if generation == self._generation and self._started:
