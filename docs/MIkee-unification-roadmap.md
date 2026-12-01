@@ -307,5 +307,6 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Added dedicated unit tests for secret terms in task context, target labels, proposed text, and ordinary text; added a PIN-specific regression after correcting the word-boundary expression.
 - **Run 46679014022 SUCCESS** on code commit `ed972deddee0ca78bd0a806bc631675f577d916e`: Windows **452 tests, 0 failures**; Linux syntax/Ruff passed. Link: https://github.com/ChillKailh/Mikee/actions/runs/46679014022.
 - **Run 46679037766 SUCCESS** on test commit `975f1c8dcd351a1568f6610134f779ec9830737e`: Windows **456 tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact was inspected. This run preceded the final PIN-regex correction and PIN-specific test.
-- Runs **46679514835** (corrected regex + four guard tests) and **46679584898** (PIN regression) are in progress. Final verification of this guard is pending; do not mark complete until the newest run finishes.
+- **Run 46679514835 SUCCESS** on commit `a1fd74ff56bac105fe3ee7fbc6f5454dc0f0941f`: Windows **456 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostic artifact was inspected and confirmed `Тестов: 456, упало: 0; ИТОГ: всё в порядке`. This run validates the corrected PIN word-boundary regex and the four guard tests. Link: https://github.com/ChillKailh/Mikee/actions/runs/46679514835.
+- **Run 46679584898** (fifth PIN-specific regression test) is in progress; final latest-test verification remains pending.
 - Main remains unchanged; no merge performed.
