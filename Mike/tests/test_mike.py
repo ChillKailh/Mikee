@@ -39,6 +39,14 @@ import integration_policy  # noqa: E402
 
 
 class TestIntegrationApprovalPolicy(unittest.TestCase):
+    def test_session_shell_approval_key_is_exact_command(self):
+        import mike
+        approved = {"command": "python script_a.py --safe"}
+        changed = {"command": "python script_b.py --safe"}
+        self.assertEqual(mike.approval_key("Bash", approved), mike.approval_key("Bash", approved))
+        self.assertNotEqual(mike.approval_key("Bash", approved), mike.approval_key("Bash", changed))
+        self.assertNotEqual(mike.approval_key("PowerShell", approved), mike.approval_key("PowerShell", changed))
+
     def test_session_edit_allow_is_limited_to_real_project_paths(self):
         import mike
         with tempfile.TemporaryDirectory() as temp:
