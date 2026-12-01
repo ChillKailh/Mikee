@@ -535,8 +535,17 @@ def _msg_time(m: dict) -> float:
         return 0.0
 
 
+def _file_fingerprint(path: str) -> str:
+    """Content-based fingerprint: same-size edits with preserved timestamps must reindex."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def file_docs(paths: list, source: str = "files") -> list:
-    """Файлы ваших папок: переиндексация, только если файл изменился (время и размер)."""
+    """Файлы ваших папок: переиндексация только при изменении содержимого."""
     docs = []
     for root_dir in paths:
         if _is_link_or_junction(root_dir):
@@ -558,7 +567,11 @@ def file_docs(paths: list, source: str = "files") -> list:
                 continue
             if st.st_size > MAX_FILE_MB * 1024 * 1024:
                 continue
-            docs.append((os.path.normcase(os.path.abspath(p)), f"redacted-v2:{int(st.st_mtime)}:{st.st_size}",
+            try:
+                fingerprint = _file_fingerprint(p)
+            except OSError:
+                continue
+            docs.append((os.path.normcase(os.path.abspath(p)), f"redacted-v3:{fingerprint}",
                          os.path.basename(p), st.st_mtime, (lambda path=p: chunk_text(read_file(path)))))
     return docs
 
