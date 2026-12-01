@@ -4410,8 +4410,14 @@ def mike_main():
         except (ValueError, KeyError) as e:
             print(f"клавиша {k}:", e)
     ui.on_clear_history = lambda: (state.pop("qwen_history", None), state.pop("qwen_last_ask", None))
-    ui.on_text = ui_send_text
-    ui.on_dictate = ui_dictate
+    # API callbacks themselves return quickly; the actual text/dictation work belongs
+    # to the shared registry so shutdown waits before stopping voice/core services.
+    ui.on_text = lambda text: _start_background_task(
+        ui_send_text, "ui-text-request", text
+    )
+    ui.on_dictate = lambda: _start_background_task(
+        ui_dictate, "ui-dictation"
+    )
     ui.on_mode = set_model_mode
     ui.on_effort = set_assist_effort
     ui.on_stop = ui_stop

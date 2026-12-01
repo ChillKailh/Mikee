@@ -38,6 +38,21 @@ import service_lifecycle  # noqa: E402
 
 
 class TestUIBridgeContract(unittest.TestCase):
+    def test_long_ui_handlers_use_the_shutdown_task_registry(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        self.assertRegex(
+            code,
+            r"ui\\.on_text\\s*=\\s*lambda text:\\s*_start_background_task\\(\\s*"
+            r"ui_send_text,\\s*[\"']ui-text-request[\"']",
+        )
+        self.assertRegex(
+            code,
+            r"ui\\.on_dictate\\s*=\\s*lambda:\\s*_start_background_task\\(\\s*"
+            r"ui_dictate,\\s*[\"']ui-dictation[\"']",
+        )
+
     def test_javascript_api_calls_have_python_implementations(self):
         import ui
 

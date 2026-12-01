@@ -48,7 +48,7 @@ The following helpers have been separated from `mike.py` and are intentionally s
 
 - `core.py` owns the shared UI instance, conversation `state`, `busy` lock and cancellation event.
 - `local_llm.py` owns the shared model-request gate; keep the single serialization point.
-- `mike.py` owns the ordered orchestration of core/app service groups, restoration, shutdown and restart; `service_lifecycle.py` supplies tested worker-generation primitives and cancellable restart-after-idle coordination. The long-task registry remains in `background_tasks.py`.
+- `mike.py` owns the ordered orchestration of core/app service groups, restoration, shutdown and restart; `service_lifecycle.py` supplies tested worker-generation primitives and cancellable restart-after-idle coordination. `background_tasks.py` owns the long-task registry, including text and dictation actions submitted by the UI.
 - `voice.py` owns speech worker shutdown and thread tracking; `tts.py` separately owns voice warm-cache lifecycle.
 - Telegram has its own worker-generation and queue lifecycle, and already has focused tests.
 
