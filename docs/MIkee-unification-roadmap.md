@@ -213,3 +213,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression:** added cases for embedded secret/API-key fragments and a sensitive server prefix.
 - **Validation:** final code commit `f3320f91bcf2b93046cdb433393c854bacd32d85` passed CI run **46670029423**: Windows suite **436 tests, 0 failures**; Linux syntax and Ruff passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46670029423.
 - The earlier failure was retained in the CI history and fixed; it was not hidden. Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — MCP approval preview privacy (2026-12-01)
+
+- **Gap:** the MCP confirmation preview redacted names such as `secret`, `token`, `password`, `credential`, `auth`, and key-specific fields, but a field named simply `private` or `privateData` could show its value.
+- **Fix:** sensitive-field regex now redacts any field-name fragment `private` as well. This also makes MCP env/header config require DPAPI-backed references for names containing that fragment (intentionally conservative).
+- **Regression coverage:** `_safe_args` verifies both `private` and camel-case `privateData` values are hidden, while preserving the existing Authorization, depth, list, and string bounds.
+- **Validation status:** Linux syntax/Ruff passed on code commit `31c47ab74d96f065dc25770262f1845df14f52c8`. Windows suite is pending for latest test commit `a9373de7a83e9828b58c5209c1fd7ecaaa31d00c` (run 46670903012). Do not treat this checkpoint as fully validated until that run completes.
+- Main remains unchanged; no merge performed.
