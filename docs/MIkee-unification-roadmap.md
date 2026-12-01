@@ -557,9 +557,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 ## Daily continuation — 2026-12-01 (PII search regression review)
 
-- Recompared work branch to `main`: **326 commits ahead, 0 behind**, 42 changed files. Base/main remains `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge or writes to main.
+- Recompared work branch to `main`: **327 commits ahead, 0 behind**, 42 changed files. Base/main remains `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge or writes to main.
 - Reviewed latest prior code commit `19d715435c376d5bd6f15410ebb2f1a62d09adaa`, which expanded project-file read/search PII redaction coverage.
 - Found a test-quality gap: search assertions were querying only the AWS secret field, so the added passport/address/DOB/GPS/tax-ID examples were not actually included in the search results being asserted. Updated regression coverage to query each sensitive field explicitly and assert that the matching line is redacted. Corrected the private-key query string in a follow-up test-only commit after reviewing the diff.
 - Commits: `1989689b6f1312f085959cbe40431c72aec481a8` (targeted search PII regression); `a970fbf1f62affd5a2c74475496c2333e123bd17` (correct private-key test query).
-- CI: run **46700573797** was observed in progress for the first test commit; Linux syntax/Ruff job reported success, Windows job was still installing dependencies at observation. The final follow-up commit's validation is not yet confirmed. No local checkout is available for running tests independently.
+- CI: run **46700573797** for the first test commit has Linux syntax/Ruff **success**; Windows suite remained in progress at the latest poll. Follow-up run **46700599531** for the corrected final test commit is queued/in progress (Windows runner setup). Final Windows test count/result is **pending**. No local checkout is available for running tests independently.
 - Next: confirm CI for the final test commit, then continue review of permission and data-boundary tests; avoid broad refactors until validation is green.
