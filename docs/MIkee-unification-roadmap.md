@@ -494,3 +494,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Reviewed the MCP name heuristic, regression tests, registry descriptor/evaluation contract, and Code Agent adapter entry points. Sensitive identity/birth-data checks are conservative and mixed-language handling is covered by the current test source; registry remains metadata-only and unmigrated subsystems continue on their existing permission paths.
 - Current CI lookup for the latest roadmap commit yielded no workflow runs/status checks. No checkout is available for local execution; therefore latest additions remain unvalidated by CI. The latest known confirmed green checkpoint remains run 46694906843 (511 tests, syntax/Ruff green). Source-level review only this session.
 - Next work should prioritize small adapter integrations with explicit tests and a validation path, not broad registry rewrites. Remaining roadmap work is unchanged: unify dispatch for built-ins/plugins/skills/desktop actions, consolidate phases 1–5, and perform real Windows hardware validation.
+
+
+## Phase 1 follow-up — persisted MCP allowlist validation (2026-12-01)
+
+- Hardened persisted integration allowlist validation: maximum 5,000 entries, maximum 200 characters per name, control-character rejection; malformed files fail closed as a whole instead of silently filtering and retaining a subset. Writer continues to sort/deduplicate valid values and atomically replace files; oversized writes are refused.
+- Added regression coverage for control characters, oversized names and entry-count caps. Updated existing malformed-file expectation to match the stricter fail-closed contract.
+- Intermediate CI failures were investigated from the uploaded diagnostics, not hidden: two failures showed an obsolete filtering expectation and incorrect escaped control-character literals; another syntax check caught a literal escaped newline in the test source. Corrected the expectations/literals and re-ran CI.
+- Final validated commit `951ae333aa35cde4cd01616b1526f5ed06ec1759`, workflow run **46696620044 SUCCESS**: Windows **513 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected `checks.log` (513/0, all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46696620044
