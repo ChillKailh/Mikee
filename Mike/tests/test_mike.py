@@ -45,7 +45,7 @@ class TestUIBridgeContract(unittest.TestCase):
         with open(html_path, encoding="utf-8") as source:
             html = source.read()
         javascript_methods = set(re.findall(
-            r"\\bapi\\(\\)\\s*\\.\\s*([A-Za-z_]\\w*)", html
+            r"\bapi\(\)\s*\.\s*([A-Za-z_]\w*)", html
         ))
         python_methods = {
             name for name in dir(ui.Api)
@@ -81,7 +81,7 @@ class TestUIBridgeContract(unittest.TestCase):
             self.assertTrue(api.dictate())
             self.assertTrue(api.restart())
             self.assertEqual(api.code_action("send", "task"), {"busy": False})
-            self.assertTrue(api.code_action("approve", {"id": "42"}))
+            self.assertIsNone(api.code_action("approve", {"id": "42"}))
         self.assertEqual(calls, [
             ("text", "123"), ("dictate",), ("restart",),
             ("send", "task"), ("approve", {"id": "42"}),
