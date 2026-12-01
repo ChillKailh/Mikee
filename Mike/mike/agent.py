@@ -29,8 +29,12 @@ RISKY = re.compile(r"удал|стер|очист|отправ|опублико�
                    r"\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\b|"
                    r"delete|remove|erase|send|submit|publish|post\b|pay|buy|purchase|order|confirm|sign out|log ?out",
                    re.I)
-SECRET = re.compile(r"парол|password|pin\b|пин-?код|cvv|cvc|номер карты|card number|код из смс|код подтвержд|"
-                    r"one-time|otp|verification code|2fa|seed|секретн", re.I)
+SECRET = re.compile(
+    r"парол|password|passcode|pin\\b|пин-?код|cvv|cvc|номер карты|card number|credit card|"
+    r"bank account|security code|access code|authentication code|backup code|recovery phrase|"
+    r"private key|код из смс|код подтвержд|one-time|otp|verification code|2fa|seed|секретн",
+    re.I,
+)
 
 
 def sensitive_input(goal, step):

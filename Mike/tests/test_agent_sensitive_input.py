@@ -22,6 +22,13 @@ class TestSensitiveInputGuard(unittest.TestCase):
         step = {"action": "type", "target": "PIN", "text": "1111"}
         self.assertTrue(agent.sensitive_input("Fill this field", step))
 
+    def test_common_credential_labels_are_refused(self):
+        for label in ("credit card", "bank account", "security code", "passcode",
+                      "recovery phrase", "private key", "backup code"):
+            with self.subTest(label=label):
+                step = {"action": "type", "target": label, "text": "placeholder"}
+                self.assertTrue(agent.sensitive_input("Complete this form", step))
+
     def test_ordinary_text_is_not_mistaken_for_secret(self):
         step = {"action": "type", "target": "search box", "text": "hello world"}
         self.assertFalse(agent.sensitive_input("Search for a public article", step))
