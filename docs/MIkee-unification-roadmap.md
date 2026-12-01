@@ -194,3 +194,13 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Documentation:** plugin README and module header explain the supported regex subset and explicitly warn that plugins are trusted code, not sandboxed.
 - **CI validation:** intermediate commits exposed test-fixture syntax mistakes and the policy's incompatibility with old example regexes. These were fixed on the work branch. Final code/test commit `55b972a0e2b99eecd1e43b22426ac525f23b231f` passed CI run **46668958739**: Windows suite **435 tests, 0 failures**; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46668958739. Later commits in this checkpoint only update plugin documentation and this roadmap; code tested by that run is unchanged.
 - Main is unchanged; no merge performed.
+
+
+## Follow-up checkpoint — exact session command approvals (2026-12-01)
+
+- **Permission issue found:** session `always` approvals for Bash/PowerShell were keyed only by the first two whitespace-separated command tokens. Different commands with a shared prefix could reuse the same session key.
+- **Fix:** session approval keys now include the full original command string (not whitespace-normalized), so only the exact command approved can reuse the session approval. The existing session gate still rejects shell chaining and confines edit-session approvals to real project paths.
+- **Regression:** added test verifies different Bash/PowerShell command strings receive different keys and checks the expected exact Bash key.
+- **Validation:** CI run 46669474322 passed on commit `6c1d92cbbfbf14e5073385ab5903c39d07238f35`: Windows suite **436 tests, 0 failures**; Linux syntax and Ruff passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46669474322.
+- **Additional policy hardening:** an ongoing follow-up adds substring rejection for sensitive fragments in MCP tool names (e.g. embedded `secret`, `apikey`, `auth`) and regression cases; its Windows CI is pending.
+- Main remains unchanged; no merge performed.
