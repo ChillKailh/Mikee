@@ -51,7 +51,7 @@ def integration_auto_allowed(tool):
 
     action = tool.rsplit("__", 1)[-1].casefold()
     tokens = re.findall(r"[a-z0-9]+", action)
-    full_name_tokens = re.findall(r"[a-z0-9]+", tool.casefold())
+    full_name_tokens = re.findall(r"[a-z0-9]+|[а-яё]+", tool.casefold())
     if not tokens or any(
         token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
         for token in tokens
