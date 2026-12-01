@@ -9,6 +9,11 @@ import threading
 _ALLOWLIST_LOCK = threading.RLock()
 
 
+_SENSITIVE_NAME_FRAGMENTS = (
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth",
+)
+
+
 _READ_VERBS = frozenset({
     "list", "get", "search", "fetch", "read", "query", "find", "describe", "view", "show",
 })
@@ -42,6 +47,7 @@ def integration_auto_allowed(tool):
     tokens = re.findall(r"[a-z0-9]+", action)
     if not tokens or any(
         token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
+        or any(fragment in token for fragment in _SENSITIVE_NAME_FRAGMENTS)
         for token in tokens
     ):
         return False
