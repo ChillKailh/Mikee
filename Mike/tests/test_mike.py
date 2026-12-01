@@ -2609,7 +2609,7 @@ PRIVATE_TOKEN=hidden-body
                      "credentials.toml", "id_ed25519", "service_account.json",
                      "application_default_credentials.json", "terraform.tfstate", "auth.json", "oauth.json", "oauth_tokens.json",
                      "vault-token", "secrets.yml", "secrets.yaml", "secrets.toml",
-                     "client_secret.json"):
+                     "client_secret.json", ".ENV.production", "AUTH.JSON", "Vault\\\\token.txt"):
             with self.subTest(path=path), self.assertRaises(local_code.ProjectPathError):
                 local_code.safe_project_path(self.project, path, allow_missing=True)
 
