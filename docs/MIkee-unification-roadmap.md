@@ -265,3 +265,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **New lifecycle edge case:** joining an unstarted `threading.Thread` raises `RuntimeError`; `join_threads_until_timeout` now skips thread objects with no `ident`, while still joining started workers and excluding the current thread. Added a separate lifecycle regression-test module.
 - **Latest validation pending:** code commit `4a5e164d126b0719c2795d7b6b111d1a8c521b49`; test commit `2739e3ded7042617499ff86a000ddca08b33522f`. Windows job is currently installing dependencies; Linux syntax/Ruff already passed. Full unittest validation is pending at CI run **46676852988**: https://github.com/ChillKailh/Mikee/actions/runs/46676852988.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — lifecycle join compatibility (2026-12-01)
+
+- The first Windows run after the unstarted-thread fix failed **5 tests** because the helper's new `ident` check assumed real `threading.Thread` objects; existing lifecycle unit tests use lightweight fake workers without that attribute. This regression was caught in CI, not concealed.
+- **Correction:** `join_threads_until_timeout` now skips only workers whose `ident` is explicitly `None`; fake thread-like workers without an `ident` attribute retain the previous join behavior. This preserves the new unstarted-real-thread handling and compatibility with test doubles.
+- Code commit: `b4d1f90f500a4c763f5b60b0a8c4858c1a5cc623`. Linux syntax and Ruff checks passed on CI run **46677290054**; Windows unittest job is still pending at dependency installation. Link: https://github.com/ChillKailh/Mikee/actions/runs/46677290054.
+- The full Windows test count remains **unverified for the latest commit** until that job completes.
+- Main remains unchanged; no merge performed.
