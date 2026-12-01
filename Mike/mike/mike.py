@@ -17,6 +17,7 @@ import winsound
 import background_tasks
 import recurrence
 import text_utils
+import command_parser
 
 RECUR_DAYS = recurrence.RECUR_DAYS
 parse_recurring = recurrence.parse_recurring
@@ -25,6 +26,10 @@ YES = text_utils.YES
 NO = text_utils.NO
 is_yes = text_utils.is_yes
 is_no = text_utils.is_no
+COMPOUND_VERBS = command_parser.COMPOUND_VERBS
+NO_SPLIT = command_parser.NO_SPLIT
+WRITE_TO_APP = command_parser.WRITE_TO_APP
+split_compound = command_parser.split_compound
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -1386,28 +1391,6 @@ def handle():
 
 
 # ---------- составные команды: «открой браузер и зайди на ютуб», «открой телеграм, потом сверни все окна» ----------
-COMPOUND_VERBS = (r"открой|запусти|включи|выключи|зайди|перейди|найди|поищи|сверни|разверни|закрой|поставь|"
-                  r"громче|тише|пауза|вставь|верни|покажи|сделай громче|сделай тише|заблокируй|напомни")
-NO_SPLIT = re.compile(r"^(майк[, ]+)?(агент|научись|в коде|запиши|запомни|напомни|каждое|каждый|каждую|по будням|"
-                      r"по выходным|если|дневник|добавь в базу|напиши в|отправь в|переведи|диктовка|найди в интернете|исследуй|глубокий поиск|"
-                      r"найди в базе|что я)\b", re.I)
-
-
-def split_compound(text: str) -> list:
-    """Части составной команды — только если каждая часть начинается с глагола-команды
-    (иначе «найди рецепт борща и салата» не разрежется)."""
-    t = text.strip()
-    if NO_SPLIT.match(t.lower()) or WRITE_TO_APP.search(t.lower()):
-        return [t]
-    parts = re.split(rf"\s*,?\s*(?:\bи\b|\bа потом\b|\bпотом\b|\bзатем\b|\bпосле этого\b|\bа также\b)\s+(?=(?:(?:в нём|в нем|там|в браузере)(?: же)?\s+)?(?:{COMPOUND_VERBS})\b)",
-                     t, flags=re.I)
-    parts = [p.strip(" ,.") for p in parts if p.strip(" ,.")]
-    first = re.sub(r"^(майк|mike)[, ]+", "", parts[0].lower()) if parts else ""
-    if len(parts) < 2 or not re.match(rf"({COMPOUND_VERBS})\b", first):
-        return [t]
-    return parts
-
-
 def run_compound(parts: list, voice: bool) -> str:
     replies = []
     for i, part in enumerate(parts):
@@ -1423,7 +1406,6 @@ def run_compound(parts: list, voice: bool) -> str:
 
 
 # ---------- «напиши … и вставь в блокнот / ворд»: ответ локальной модели → файл → открыть ----------
-WRITE_TO_APP = re.compile(r"\b(в|во) (блокнот\w*|ворд\w*|word|документ\w*|файл\w*)\b")
 CODE_EXT = [(r"пайтон\w*|питон\w*|python", "py"), (r"javascript|джаваскрипт\w*|\bjs\b", "js"), (r"html|хтмл", "html"),
             (r"css", "css"), (r"c\+\+|си плюс плюс", "cpp"), (r"\bc#|си шарп", "cs"), (r"java\b|джав\w", "java"),
             (r"sql|эскуэль", "sql"), (r"bash|баш\b|powershell|пауэршелл", "ps1"), (r"json", "json")]
