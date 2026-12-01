@@ -2547,7 +2547,6 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
         import features
         import handnotes
         import ui
-        import usage
 
         with tempfile.TemporaryDirectory() as root:
             def write_json(path, value):
@@ -4166,6 +4165,8 @@ class TestPrivacyAndFolders(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(destination, "junction-dir")))
 
     def test_data_copy_refuses_linked_destination_ancestor(self):
+        import paths
+
         with tempfile.TemporaryDirectory() as parent:
             root = os.path.join(parent, "data")
             with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == parent, create=True):
