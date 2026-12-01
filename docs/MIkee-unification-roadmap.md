@@ -433,3 +433,9 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 - Centralized the allowed auto-approval origins (builtin, MCP, Code Agent) and applied the origin allowlist in the decision path as defense in depth, in addition to descriptor validation.
 - Added regression coverage for each allowed origin. CI run 46692143204 SUCCESS: Windows **510 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46692143204
+
+
+## Phase 4 follow-up — conditional skill-read inventory (2026-12-01)
+
+- Added registry regression for the Code Agent's load_skill read descriptor when skills are actually available. The first test incorrectly expected the conditional skill tool in an inventory with no project/skills; CI caught this. Test now mocks a nonempty skill catalog and verifies the descriptor, preserving conditional availability.
+- Final run 46693296802 SUCCESS: Windows **511 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46693296802

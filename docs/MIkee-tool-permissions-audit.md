@@ -140,3 +140,8 @@ New path-guard regression inputs include .envrc/.env.local, credentials.toml, id
 ## Registry auto-approval defense-in-depth (2026-12-01)
 
 The origin allowlist is now a named constant and is checked both when constructing descriptors and when evaluating decisions. Added tests for builtin/MCP/Code Agent permitted origin behavior. CI run 46692143204 passed 510 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
+
+
+## Conditional Code Agent skill-read inventory (2026-12-01)
+
+Regression test now verifies load_skill metadata only when a skill catalog exists; no tool is fabricated for an empty inventory. The initial overly broad test was corrected after CI failure. Final CI run 46693296802 passed 511 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected.
