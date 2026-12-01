@@ -2844,6 +2844,22 @@ class TestBuiltin(unittest.TestCase):
         self.assertEqual(when.tm_hour, 9)
         self.assertGreater(self.s.items[0][0], time.time() + 3600)
 
+    def test_reminder_absolute_rejects_out_of_range_time(self):
+        for phrase in ("напомни в 25:00 проверить", "напомни в 18:99 проверить"):
+            with self.subTest(phrase=phrase):
+                self.s.items.clear()
+                response = builtin.handle(phrase, self.s)
+                self.assertIn("некорректно", response.lower())
+                self.assertEqual(self.s.items, [])
+
+    def test_reminder_absolute_12_am_and_pm(self):
+        for phrase, expected_hour in (("напомни в 12 ночи проверить", 0),
+                                     ("напомни в 12 дня проверить", 12)):
+            with self.subTest(phrase=phrase):
+                self.s.items.clear()
+                builtin.handle(phrase, self.s)
+                self.assertEqual(time.localtime(self.s.items[0][0]).tm_hour, expected_hour)
+
     def test_reminder_without_time_asks(self):
         self.assertIn("Когда", builtin.handle("напомни позвонить маме", self.s))
 
