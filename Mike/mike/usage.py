@@ -1,26 +1,16 @@
 """Проверка доступности локального Ollama и установленных моделей Mike."""
-import json
 import threading
-import urllib.request
 
 import config
+import local_llm
 
 
 def fetch() -> list:
-    """Вернуть установленные модели из локального API Ollama."""
-    url = config.OLLAMA_URL.rstrip("/") + "/api/tags"
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    """Вернуть установленные профили из каталога централизованного Ollama-клиента."""
     try:
-        with urllib.request.urlopen(request, timeout=3) as response:
-            payload = json.loads(response.read(1_000_000).decode("utf-8"))
-    except (OSError, ValueError):
+        available = set(local_llm.list_models(timeout=3.0))
+    except local_llm.LocalModelError:
         return []
-    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
-        return []
-    available = {
-        item["name"] for item in payload["models"]
-        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]
-    }
     return [
         {"key": level, "short": f"{level}: {tag}",
          "status": "установлена" if tag in available else "не установлена",
