@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "Mike/**"
+      - "Python/**"
       - ".github/workflows/mike-windows.yml"
 
 jobs:
