@@ -2539,10 +2539,19 @@ class TestLocalCodeSafety(unittest.TestCase):
         search = local_code.search_files(self.project, "aws_secret_access_key")
         self.assertNotIn("do-not-share", search)
         self.assertIn("[строка скрыта: возможный секрет]", search)
-        for sensitive_value in ("passport-value-123", "address-value-123", "birth-value-123",
-                               "gps-value-123", "tax-value-123"):
-            self.assertNotIn(sensitive_value, search)
-        key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==")
+        # Query each sensitive field so the matching source line is included in results.
+        for query, sensitive_value in (
+            ("passport_number", "passport-value-123"),
+            ("home_address", "address-value-123"),
+            ("date_of_birth", "birth-value-123"),
+            ("gps_coordinates", "gps-value-123"),
+            ("tax_id", "tax-value-123"),
+        ):
+            with self.subTest(query=query):
+                pii_search = local_code.search_files(self.project, query)
+                self.assertNotIn(sensitive_value, pii_search)
+                self.assertIn("[строка скрыта: возможный секрет]", pii_search)
+        key_search = local_code.search_files(self.project, "U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWके==")
         self.assertNotIn("U29tZVByaXZhdGVLZXlNYXRlcmlhbE11c3ROZXZlckxlYWtlZA==", key_search)
 
     def test_project_rules_do_not_return_legacy_secret_values(self):
