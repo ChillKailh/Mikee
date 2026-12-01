@@ -160,3 +160,10 @@ Regression test now verifies load_skill metadata only when a skill catalog exist
 - Path denylist now includes common OAuth/auth JSON files, vault-token files and secret YAML/TOML files; sensitive directories include `.secrets`, `secrets`, and `vault`.
 - Added regression coverage for case variants and credential-file/directory families. Intermediate malformed test-source commits failed CI and were diagnosed; `test_mike.py` was restored from the prior green commit and the intended tests reapplied. Final run 46694906843 succeeded: Windows 511 tests, zero failures; Linux syntax/Ruff passed; artifact diagnostics inspected. https://github.com/ChillKailh/Mikee/actions/runs/46694906843
 - Code checkpoint `e4cee3cab501590c69753aa30574af3f530b88ed`, branch 282 ahead/0 behind, 42 changed files, main unchanged. This is a path-based heuristic denylist, not a substitute for secret scanning or a sandbox.
+
+
+## MCP sensitive identity/location and allowlist persistence hardening (2026-12-01)
+
+- Sensitive tool-name filter covers identity and location data and mixed English/Russian forms. Composite checks catch social-security, national-ID, and mixed-language birth-date terms while avoiding false positives for public security advisories, social feeds, national parks, birth-rate statistics and public API documentation.
+- Allowlist file load fails closed on malformed persisted entries and enforces count/name/file-size caps (5 MiB) before JSON parsing. Atomic persistence remains.
+- CI run 46697973887 passed **514 Windows tests, 0 failures**; Linux syntax/Ruff passed; diagnostic artifact inspected. Code commit `7fd931277cfa080fe3d043c0168e40f52d7afb5d`; branch 314 ahead/0 behind, 42 files; main unchanged.

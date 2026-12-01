@@ -519,3 +519,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Refined the MCP name heuristic for mixed-language birth-date identifiers (English `date` + Russian `рожд...`) while preserving auto-approval candidates for public birth-rate/statistics names. The full regression set includes both sensitive birth-date names and benign demographic-statistics names.
 - Final code validation: commit `d5ba1348c56c59b8f8c42e7c6710d7875bc3b21f`, run **46697581721 SUCCESS**; Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded artifact and verified `checks.log` reports 514/0, all checks OK. https://github.com/ChillKailh/Mikee/actions/runs/46697581721
 - The immediately preceding run 46697322741 failed on the mixed-language birth-date regression; diagnostics were inspected and the heuristic corrected, then revalidated green.
+
+
+## Phase 4 follow-up — sensitive-name false positives and mixed-language identity guard (2026-12-01)
+
+- MCP auto-read name policy now refuses sensitive identity/location/birth-date tool names in English/Russian, including mixed-language names such as `get_birth_рождения`; tests cover national ID, social-security combinations, passport, tax, geolocation/GPS/IP, and Russian identity names.
+- Narrowed overly broad fragments (`social`, `security`, `national`, `birth`, generic `api`) to explicit terms/combinations. Added positive regressions for public security advisories, social feeds, national-park info, public birth-rate statistics, Russian demographics statistics and public API documentation to guard against false positives.
+- Persisted allowlist validation now rejects malformed values fail-closed, caps entry count/name length, and rejects files larger than 5 MiB before JSON parsing. Added tests for malformed/control characters, oversized entries/count/file and persistence.
+- CI run **46697973887 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and checked `checks.log` (514/0; all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46697973887
+- Validated code commit: `7fd931277cfa080fe3d043c0168e40f52d7afb5d`. Current branch compare: **314 ahead, 0 behind**, 42 changed files; `main` remains `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge performed.
