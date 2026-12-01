@@ -204,3 +204,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Validation:** CI run 46669474322 passed on commit `6c1d92cbbfbf14e5073385ab5903c39d07238f35`: Windows suite **436 tests, 0 failures**; Linux syntax and Ruff passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46669474322.
 - **Additional policy hardening:** an ongoing follow-up adds substring rejection for sensitive fragments in MCP tool names (e.g. embedded `secret`, `apikey`, `auth`) and regression cases; its Windows CI is pending.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — sensitive MCP name fragments (2026-12-01)
+
+- **Additional gap:** sensitive-name scanning initially examined only the operation portion after the server separator; a sensitive fragment in a provider/server prefix could therefore evade the conservative auto-approval filter. The first regression CI (run 46669724433) correctly failed on this case.
+- **Fix:** sensitive fragments are now checked against all tokens in the full MCP tool name before read-operation classification. Mutating verbs remain checked in the operation name. This is intentionally conservative and can reject benign names containing sensitive substrings.
+- **Regression:** added cases for embedded secret/API-key fragments and a sensitive server prefix.
+- **Validation:** final code commit `f3320f91bcf2b93046cdb433393c854bacd32d85` passed CI run **46670029423**: Windows suite **436 tests, 0 failures**; Linux syntax and Ruff passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46670029423.
+- The earlier failure was retained in the CI history and fixed; it was not hidden. Main remains unchanged; no merge performed.
