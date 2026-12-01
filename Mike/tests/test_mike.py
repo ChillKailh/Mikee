@@ -132,6 +132,14 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
             "mcp__notion__readsecretstuff",
             "mcp__notion__getApiKeyValue",
             "mcp__secretstuff__get_page",
+            "mcp__crm__get_user_profile",
+            "mcp__crm__search_contacts",
+            "mcp__crm__list_accounts",
+            "mcp__crm__fetch_customer_email",
+            "mcp__crm__read_personal_data",
+            "mcp__crm__get_phone_number",
+            "mcp__crm__get_address",
+            "mcp__crm__search_pii",
         ):
             with self.subTest(tool=tool):
                 self.assertFalse(integration_policy.integration_auto_allowed(tool))
