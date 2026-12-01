@@ -173,23 +173,27 @@ class RestartWhenIdle:
                     with self._lock:
                         pending = tuple(self._pending_workers)
                         self._pending_workers.clear()
-                    if not pending:
-                        break
                     for worker in pending:
                         if worker is not reaper:
                             worker.join()
+                    if pending:
+                        continue
 
-                with self._lock:
-                    if self._thread is not reaper:
+                    with self._lock:
+                        if self._thread is not reaper:
+                            return
+                        # A new request may have arrived after the empty snapshot.
+                        # Re-check under the final lock before declaring the group idle.
+                        if self._pending_workers:
+                            continue
+                        pending_callback = self._pending_callback
+                        self._pending_callback = None
+                        self._thread = None
+                        # Keep the lock through callback: a concurrent cancel/stop
+                        # then runs strictly before or after the new generation starts.
+                        if pending_callback is not None:
+                            pending_callback()
                         return
-                    pending_callback = self._pending_callback
-                    self._pending_callback = None
-                    self._pending_workers.clear()
-                    self._thread = None
-                    # Keep the lock through callback: a concurrent cancel/stop
-                    # then runs strictly before or after the new generation starts.
-                    if pending_callback is not None:
-                        pending_callback()
 
             thread = None
             try:
