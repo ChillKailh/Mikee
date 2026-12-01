@@ -25,7 +25,7 @@ _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
-    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "social", "security", "nationalid", "national", "identity", "dob", "birth", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог", "дата рождения",
+    "secret", "token", "password", "credential", "private", "apikey", "accesskey", "auth", "oauth", "account", "billing", "payment", "invoice", "api", "user", "profile", "email", "contact", "phone", "address", "personal", "pii", "профил", "контакт", "телефон", "адрес", "персональ", "личн", "пользовател", "аккаунт", "счет", "платеж", "оплат", "почт", "клиент", "банк", "карт", "финанс", "счёт", "passport", "passports", "ssn", "socialsecurity", "nationalid", "identity", "dob", "birthdate", "tax", "location", "geolocation", "gps", "ipaddress", "ip_address", "местополож", "геолокац", "паспорт", "идентификац", "налог", "дата рождения",
 )
 
 
@@ -61,7 +61,14 @@ def integration_auto_allowed(tool):
     action = tool.rsplit("__", 1)[-1].casefold()
     tokens = re.findall(r"[a-z0-9]+", action)
     full_name_tokens = re.findall(r"[a-z0-9]+|[а-яё]+", tool.casefold())
-    if not tokens or any(
+    sensitive_identity_combo = (
+        ("social" in full_name_tokens and "security" in full_name_tokens)
+        or ("national" in full_name_tokens and any(
+            token in full_name_tokens for token in ("id", "identifier", "identity")
+        ))
+        or ("birth" in full_name_tokens and "date" in full_name_tokens)
+    )
+    if not tokens or sensitive_identity_combo or any(
         token in _NEVER_AUTO or (token.endswith("s") and token[:-1] in _NEVER_AUTO)
         for token in tokens
     ) or any(
