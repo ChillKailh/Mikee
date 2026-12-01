@@ -15,7 +15,10 @@ import time
 import winsound
 
 import background_tasks
-from recurrence import RECUR_DAYS, parse_recurring
+import recurrence
+
+RECUR_DAYS = recurrence.RECUR_DAYS
+parse_recurring = recurrence.parse_recurring
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
