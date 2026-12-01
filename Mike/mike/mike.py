@@ -18,6 +18,7 @@ import background_tasks
 import recurrence
 import text_utils
 import command_parser
+import integration_policy
 
 RECUR_DAYS = recurrence.RECUR_DAYS
 parse_recurring = recurrence.parse_recurring
@@ -2998,16 +2999,8 @@ def _integration_allow() -> set:
 
 
 SHELL_CHAIN = re.compile(r"[;&|`<>\n]|\$\(")
-INTEGRATION_NEVER_AUTO = re.compile(r"access|token|secret|key|password|credential|share|permission", re.I)
 
-
-def integration_auto_allowed(tool: str) -> bool:
-    """Действие коннектора «только чтение» (list/get/search…) — без вопроса. Префикс сервиса
-    («notion-search») отбрасываем; выдача доступов, ключей и ссылок — всегда с вопросом."""
-    action = tool.split("__")[-1]
-    action = re.sub(r"^[a-z0-9]+-(?=[a-z])", "", action) if "-" in action else action
-    return bool(re.match(config.INTEGRATION_READONLY, action, re.I)) and not INTEGRATION_NEVER_AUTO.search(action)
-
+integration_auto_allowed = integration_policy.integration_auto_allowed
 
 def session_allow_applies(tool: str, inp: dict) -> bool:
     """«Разрешить всегда в сессии» — только для того же самого:

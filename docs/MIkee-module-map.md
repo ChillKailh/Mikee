@@ -81,6 +81,10 @@ These are different ownership domains, not duplicate registries to merge automat
 - `features.py` has an independent network request for Open-Meteo weather/geocoding; it is not an Ollama transport.
 - Context budgets are intentionally layered: `OLLAMA_CONTEXT_BY_LEVEL` covers fast/default/deep profiles; `OLLAMA_CONTEXT` is the shared general and Vision fallback; `CODE_OLLAMA_CONTEXT` is the separate code-mode fallback. Both Vision call paths now read the shared setting. `local_research.py` keeps stage-specific budgets (larger for planning/retrieval, smaller for synthesis) to control the context footprint.
 
+## MCP approval policy review (2026-12-01)
+
+- `integration_policy.py` contains a conservative, pure name heuristic for auto-approving clearly read-only integration actions. Mixed or ambiguous names containing mutation, execution, sharing, or sensitive-operation verbs require an explicit confirmation. Per-server `readonly_tools` and the user's permanent allowlist remain separate, deliberate mechanisms.
+
 ## Do not do
 
 - Do not replace the UI with a new framework as part of this refactor.

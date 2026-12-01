@@ -35,6 +35,40 @@ import recurrence  # noqa: E402
 import text_utils  # noqa: E402
 import command_parser  # noqa: E402
 import service_lifecycle  # noqa: E402
+import integration_policy  # noqa: E402
+
+
+class TestIntegrationApprovalPolicy(unittest.TestCase):
+    def test_clear_read_operations_can_be_auto_approved(self):
+        for tool in (
+            "mcp__notion__list_pages",
+            "mcp__notion__get_page",
+            "mcp__notion__search_pages",
+            "mcp__google_drive__fetch_file",
+            "mcp__notion__notion-search-pages",
+        ):
+            with self.subTest(tool=tool):
+                self.assertTrue(integration_policy.integration_auto_allowed(tool))
+
+    def test_mixed_or_mutating_operations_require_confirmation(self):
+        for tool in (
+            "mcp__notion__get_or_create_page",
+            "mcp__notion__search_and_delete_page",
+            "mcp__notion__read_then_update_record",
+            "mcp__notion__list_and_share_files",
+            "mcp__notion__fetch_and_upload_document",
+            "mcp__notion__get_access_token",
+            "mcp__notion__describe_permissions",
+            "mcp__notion__update_page",
+            "mcp__notion__bulk_action",
+        ):
+            with self.subTest(tool=tool):
+                self.assertFalse(integration_policy.integration_auto_allowed(tool))
+
+    def test_unknown_or_malformed_tool_names_are_not_auto_approved(self):
+        for tool in ("", None, "mcp__demo__execute", "mcp__demo__action"):
+            with self.subTest(tool=tool):
+                self.assertFalse(integration_policy.integration_auto_allowed(tool))
 
 
 class TestUIBridgeContract(unittest.TestCase):
