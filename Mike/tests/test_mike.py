@@ -2567,10 +2567,13 @@ class TestLocalCodeSafety(unittest.TestCase):
 
     def test_render_project_skill_rejects_secret_values(self):
         import agent_extensions
-        with self.assertRaises(ValueError):
-            agent_extensions.render_project_skill(
-                "safe-skill", "Demo", "Description", "API_TOKEN = do-not-save"
-            )
+        for body in ("API_TOKEN = do-not-save", "Passport Number: placeholder",
+                     "Date of Birth: placeholder", "Home Address: placeholder",
+                     "GPS Coordinates: placeholder"):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                agent_extensions.render_project_skill(
+                    "safe-skill", "Demo", "Description", body
+                )
 
     def test_project_path_blocks_common_credential_files_and_secret_directories(self):
         for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config", ".secrets/private.txt", "vault/token", "secrets/api-key",
