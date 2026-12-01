@@ -9,6 +9,13 @@ from tool_registry import ToolDescriptor, ToolRegistry
 
 
 _ALLOWLIST_LOCK = threading.RLock()
+_ALLOWLIST_MAX_ENTRIES = 5000
+_ALLOWLIST_MAX_NAME_LENGTH = 200
+
+
+def _valid_allowlist_name(item):
+    return (isinstance(item, str) and 0 < len(item) <= _ALLOWLIST_MAX_NAME_LENGTH
+            and not any(ord(char) < 32 or ord(char) == 127 for char in item))
 _READ_APPROVAL_REGISTRY = ToolRegistry()
 _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
     "mcp.read_candidate", "mcp", "read", auto_approve=True
@@ -82,12 +89,13 @@ def load_integration_allowlist(path):
                 data = json.load(source)
         except (OSError, UnicodeError, json.JSONDecodeError):
             return set()
-        if not isinstance(data, list):
+        if not isinstance(data, list) or len(data) > _ALLOWLIST_MAX_ENTRIES:
             return set()
-        return {
-            item for item in data
-            if isinstance(item, str) and 0 < len(item) <= 200
-        }
+        # Treat malformed persisted state as a whole-file failure rather than
+        # silently retaining only a subset of potentially ambiguous entries.
+        if any(not _valid_allowlist_name(item) for item in data):
+            return set()
+        return set(data)
 
 
 def write_integration_allowlist(path, tools):
@@ -100,9 +108,10 @@ def write_integration_allowlist(path, tools):
             return False
         target = os.path.abspath(target)
         allowed = sorted({
-            tool for tool in tools
-            if isinstance(tool, str) and 0 < len(tool) <= 200
+            tool for tool in tools if _valid_allowlist_name(tool)
         })
+        if len(allowed) > _ALLOWLIST_MAX_ENTRIES:
+            return False
         with _ALLOWLIST_LOCK:
             fd, temporary = tempfile.mkstemp(
                 prefix=".integrations_allow_", suffix=".tmp",
@@ -134,7 +143,7 @@ def write_integration_allowlist(path, tools):
 
 def add_integration_allowlist(path, tool):
     """Merge one explicit user-approved tool without losing concurrent additions."""
-    if not isinstance(tool, str) or not 0 < len(tool) <= 200:
+    if not _valid_allowlist_name(tool):
         return False
     with _ALLOWLIST_LOCK:
         allowed = load_integration_allowlist(path)

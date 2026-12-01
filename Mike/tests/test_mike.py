@@ -171,6 +171,28 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
                 self.assertEqual(json.load(source), ["mcp__demo__read", "mcp__demo__write"])
             self.assertEqual(os.listdir(temp), ["integrations_allow.json"])
 
+    def test_allowlist_rejects_control_chars_and_oversized_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "integrations_allow.json")
+            with open(path, "w", encoding="utf-8") as target:
+                json.dump(["safe", "bad\\nname"], target)
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+            with open(path, "w", encoding="utf-8") as target:
+                json.dump(["x" * 201], target)
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+            self.assertFalse(integration_policy.add_integration_allowlist(path, "bad\\tname"))
+            self.assertFalse(integration_policy.add_integration_allowlist(path, "x" * 201))
+
+    def test_allowlist_rejects_entry_count_over_limit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "integrations_allow.json")
+            with open(path, "w", encoding="utf-8") as target:
+                json.dump(["entry"] * (integration_policy._ALLOWLIST_MAX_ENTRIES + 1), target)
+            self.assertEqual(integration_policy.load_integration_allowlist(path), set())
+            self.assertFalse(integration_policy.write_integration_allowlist(
+                path, {f"mcp__demo__tool_{i}" for i in range(integration_policy._ALLOWLIST_MAX_ENTRIES + 1)}
+            ))
+
     def test_allowlist_writer_failure_preserves_existing_file_and_cleans_temp(self):
         with tempfile.TemporaryDirectory() as temp:
             path = os.path.join(temp, "integrations_allow.json")
