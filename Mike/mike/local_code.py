@@ -36,7 +36,8 @@ SECRET_NAMES = {
     ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials", ".authinfo",
     "kubeconfig", "terraform.tfstate", "terraform.tfstate.backup",
     "service-account.json", "service_account.json", "application_default_credentials.json",
-    ".dockerconfigjson",
+    ".dockerconfigjson", "auth.json", "oauth.json", "oauth_tokens.json", "vault-token",
+    "vault-token.json", "secrets.yml", "secrets.yaml", "secrets.toml", "client_secret.json",
 }
 SECRET_DIRS = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".firebase", ".vercel", ".supabase", ".terraform"}
 PRIVATE_MIKE_FILES = {"settings.json", "history.json", "memory.json", "notes.md", "knowledge.md",
