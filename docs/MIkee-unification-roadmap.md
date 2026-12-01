@@ -373,3 +373,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Branch compare:** `mikee-unification-work` is **242 commits ahead, 0 behind** `main`, with 41 changed files in the compare result. `main` remains at `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge has occurred.
 - **Added this session:** MCP personal-data auto-approval hardening and 478-test security coverage; atomic/concurrent allowlist regression tests; metadata-only tool registry contract and MCP adapter; Code Agent request-local descriptor adapter and 502-test validation; permission-surface audit document.
 - **Not finished:** the unified registry is still incremental; built-ins, Plugins, Skills, Desktop/UI and Screen Agent remain on their existing dispatch/permission paths. Full live Windows validation and remaining phases 1–5 are still open.
+
+
+## Phase 4 follow-up — registry contract robustness (2026-12-01)
+
+- Corrected the descriptor module documentation to distinguish implemented narrow adapters (MCP candidate policy and Code Agent request-local dispatch) from subsystems still on their own policy paths.
+- Added concurrent registry tests: 40 distinct registrations must be preserved, and 8 simultaneous attempts to register the same ID must result in exactly one success and seven duplicate rejections. This verifies locking behavior instead of relying only on sequential tests.
+- The first CI attempt for these tests exposed a syntax/layout issue in the test itself; it was corrected. A subsequent intermediate commit also failed syntax validation. These failures were investigated and not masked. Final validation run 46686933068 SUCCESS: Windows 504 tests, 0 failures; Linux syntax and Ruff passed. Diagnostic artifact checks.log was downloaded and inspected; it reports 504 tests and zero failures. Link: https://github.com/ChillKailh/Mikee/actions/runs/46686933068
+- Registry auto-approval policy currently permits explicit non-sensitive read descriptors from builtin, mcp, and code_agent origins. plugin, skill, desktop, and screen_agent are excluded from auto-approval. Descriptors alone do not sandbox code or change unmigrated runtime behavior.

@@ -91,3 +91,12 @@ The metadata contract is implemented in `Mike/mike/tool_registry.py` and tested 
 ## Registry concurrency tests
 
 Two additional regression tests cover concurrent unique registrations and concurrent attempts to register the same identifier. The contract is that unique registrations are all preserved, and a duplicate race admits exactly one registration; these are exercised in CI.
+
+
+## Registry prototype and adapters (update 2026-12-01)
+
+- Mike/mike/tool_registry.py is an immutable metadata contract with validated IDs, origins/effects, explicit auto-approval flags, fail-closed decisions for unknown/unconfigured tools, and thread-safe registry operations. It does not execute handlers.
+- Current narrow adapters: MCP read-candidate approval goes through a descriptor decision; Code Agent builds a request-local inventory and checks dispatch registration, with read descriptors eligible for explicit auto-approval and write/system/sensitive actions remaining confirmation/mode-gated.
+- Allowed explicit auto-approval origins are builtin, MCP and Code Agent; it is constrained to non-sensitive read effects. Plugins, Skills, Desktop and Screen Agent are not permitted to self-opt into automatic approval.
+- Regression tests now include concurrent distinct registration and duplicate-registration race behavior. Final CI run 46686933068 passed 504 Windows tests (0 failures) and Linux syntax/Ruff; its diagnostic artifact was inspected.
+- These adapters are incremental. No claim is made that every action now flows through the shared registry or that subprocess execution is sandboxed.
