@@ -573,6 +573,104 @@ class TestServiceLifecycleStart(unittest.TestCase):
         self.assertFalse(any(worker.started for worker in constructed))
 
 
+class TestRestartWhenIdle(unittest.TestCase):
+    def test_restart_waits_for_every_old_worker(self):
+        release_first, release_second = threading.Event(), threading.Event()
+        entered_first, entered_second = threading.Event(), threading.Event()
+        first = threading.Thread(target=lambda: (entered_first.set(), release_first.wait(2)), daemon=True)
+        second = threading.Thread(target=lambda: (entered_second.set(), release_second.wait(2)), daemon=True)
+        first.start()
+        second.start()
+        self.assertTrue(entered_first.wait(1))
+        self.assertTrue(entered_second.wait(1))
+
+        restarter = service_lifecycle.RestartWhenIdle()
+        restarted = threading.Event()
+        calls = []
+        self.assertTrue(restarter.restart_when_idle(
+            [first, second], lambda: (calls.append("start"), restarted.set())
+        ))
+        self.assertFalse(restarted.wait(0.05))
+
+        release_first.set()
+        first.join(1)
+        self.assertFalse(restarted.is_set())
+        release_second.set()
+        self.assertTrue(restarted.wait(1))
+        self.assertEqual(calls, ["start"])
+
+    def test_duplicate_requests_share_one_reaper_and_callback(self):
+        entered, release = threading.Event(), threading.Event()
+        worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        restarter = service_lifecycle.RestartWhenIdle()
+        calls = []
+        callback = lambda: calls.append("start")
+        self.assertTrue(restarter.restart_when_idle([worker], callback))
+        reaper = restarter._thread
+        self.assertIsNotNone(reaper)
+        self.assertTrue(restarter.restart_when_idle([worker], callback))
+        self.assertIs(restarter._thread, reaper)
+        release.set()
+        worker.join(1)
+        reaper.join(1)
+        self.assertFalse(reaper.is_alive())
+        self.assertEqual(calls, ["start"])
+
+    def test_cancel_prevents_late_restart_after_old_worker_exits(self):
+        entered, release = threading.Event(), threading.Event()
+        worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(1))
+        restarter = service_lifecycle.RestartWhenIdle()
+        calls = []
+        self.assertTrue(restarter.restart_when_idle([worker], lambda: calls.append("start")))
+        reaper = restarter._thread
+        restarter.cancel()
+        release.set()
+        worker.join(1)
+        reaper.join(1)
+        self.assertFalse(reaper.is_alive())
+        self.assertEqual(calls, [])
+
+    def test_restart_from_a_worker_that_would_be_joined_is_rejected(self):
+        restarter = service_lifecycle.RestartWhenIdle()
+        outcome = []
+        callback_calls = []
+
+        def work():
+            outcome.append(restarter.restart_when_idle(
+                [threading.current_thread()], lambda: callback_calls.append("start")
+            ))
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(outcome, [False])
+        self.assertEqual(callback_calls, [])
+
+    def test_reaper_start_failure_does_not_leave_stale_pending_thread(self):
+        entered, release = threading.Event(), threading.Event()
+        worker = threading.Thread(target=lambda: (entered.set(), release.wait(2)), daemon=True)
+        worker.start()
+        self.assertTrue(entered.wait(1))
+
+        class BrokenThread:
+            def __init__(self, *args, **kwargs):
+                pass
+            def start(self):
+                raise RuntimeError("reaper start failed")
+
+        restarter = service_lifecycle.RestartWhenIdle(thread_factory=BrokenThread)
+        with self.assertRaisesRegex(RuntimeError, "reaper start failed"):
+            restarter.restart_when_idle([worker], lambda: self.fail("callback must not run"))
+        self.assertIsNone(restarter._thread)
+        release.set()
+        worker.join(1)
+
+
 class TestTelegramWorkerQueues(unittest.TestCase):
     def setUp(self):
         with mock.patch.object(telegram_bot.Bot, "_read_token", return_value="test-token"), \

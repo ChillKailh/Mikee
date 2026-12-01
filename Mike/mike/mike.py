@@ -2593,6 +2593,9 @@ _CORE_SERVICES_LOCK = threading.RLock()
 _CORE_SERVICES_STOP = threading.Event()
 _CORE_SERVICES_STOP.set()
 _CORE_SERVICES_THREADS = []
+_CORE_SERVICES_RESTARTER = service_lifecycle.RestartWhenIdle(
+    thread_name="Mike-core-services-restart"
+)
 _APP_SERVICES_LOCK = threading.RLock()
 _APP_SERVICES_STOP = threading.Event()
 _APP_SERVICES_THREADS = []
@@ -2678,6 +2681,7 @@ def _stop_app_services(timeout=5.0):
 def _start_core_services():
     """Запустить монитор Ollama и периодические циклы Mike одним управляемым набором."""
     global _CORE_SERVICES_STOP, _CORE_SERVICES_THREADS
+    _CORE_SERVICES_RESTARTER.cancel()
     targets = (
         (usage_monitor.loop, "Mike-Ollama-monitor"),
         (skill_schedule_loop, "Mike-skill-scheduler"),
@@ -2699,6 +2703,7 @@ def _start_core_services():
 
 def _stop_core_services(timeout=5.0):
     """Остановить периодические циклы и дождаться их выхода."""
+    _CORE_SERVICES_RESTARTER.cancel()
     with _CORE_SERVICES_LOCK:
         stop_event = _CORE_SERVICES_STOP
         threads = list(_CORE_SERVICES_THREADS)
@@ -2728,7 +2733,16 @@ def _restore_background_services():
             notes_hw.start(every=180)
         except Exception as exc:
             print(f"[конспекты] восстановление не удалось: {type(exc).__name__}: {exc}")
-    _start_core_services()
+    if not _start_core_services():
+        with _CORE_SERVICES_LOCK:
+            old_core_workers = tuple(_CORE_SERVICES_THREADS)
+        if any(worker.is_alive() for worker in old_core_workers):
+            try:
+                if _CORE_SERVICES_RESTARTER.restart_when_idle(
+                        old_core_workers, _start_core_services):
+                    print("[службы] восстановление циклов отложено до завершения старых worker.")
+            except Exception as exc:
+                print(f"[службы] не удалось отложить восстановление: {type(exc).__name__}: {exc}")
     ui.start_level_worker()
     home.resume_refreshes()
     try:

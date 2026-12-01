@@ -120,3 +120,72 @@ def start_generation_workers(targets, stop_event, existing_threads, *,
         alive = join_threads_until_timeout(started, timeout=join_timeout)
         return False, stop_event, alive, exc
     return True, stop_event, workers, None
+
+class RestartWhenIdle:
+    """Run one restart callback only after the previous worker generation exits."""
+
+    def __init__(self, *, thread_factory=None, thread_name="Mike-restart-when-idle"):
+        self._lock = threading.RLock()
+        self._thread_factory = thread_factory or threading.Thread
+        self._thread_name = thread_name
+        self._thread = None
+        self._thread_generation = None
+        self._generation = 0
+
+    def cancel(self):
+        """Invalidate a pending restart (for example, because shutdown began again)."""
+        with self._lock:
+            self._generation += 1
+
+    def restart_when_idle(self, workers, callback):
+        """Call callback after all live workers exit; repeated requests share one reaper.
+
+        Returns False if called from one of the workers being joined. Exceptions
+        while creating or starting the reaper are propagated to the owner.
+        """
+        current = threading.current_thread()
+        alive = tuple(worker for worker in workers if worker.is_alive())
+        if current in alive:
+            return False
+
+        with self._lock:
+            if not alive:
+                callback()
+                return True
+
+            generation = self._generation
+            if (self._thread is not None and self._thread.is_alive()
+                    and self._thread_generation == generation):
+                return True
+
+            def wait_and_restart():
+                reaper = threading.current_thread()
+                for worker in alive:
+                    worker.join()
+                with self._lock:
+                    if generation != self._generation:
+                        if self._thread is reaper:
+                            self._thread = None
+                            self._thread_generation = None
+                        return
+                    if self._thread is reaper:
+                        self._thread = None
+                        self._thread_generation = None
+                    # Keep the lock through callback: a concurrent cancel/stop
+                    # then runs strictly before or after the new generation starts.
+                    callback()
+
+            thread = self._thread_factory(
+                target=wait_and_restart, name=self._thread_name, daemon=True
+            )
+            self._thread = thread
+            self._thread_generation = generation
+            try:
+                thread.start()
+            except Exception:
+                if self._thread is thread:
+                    self._thread = None
+                    self._thread_generation = None
+                raise
+            return True
+
