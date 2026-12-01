@@ -61,6 +61,13 @@ These are different ownership domains, not duplicate registries to merge automat
 - Direct contract tests for `mike.py` core/app service orchestration and `voice.py` shutdown/resume are currently missing. The central entry point has Windows startup side effects, so tests should use injected collaborators or a small side-effect-free lifecycle coordinator rather than importing/running the whole application in a test.
 - Next safe step: add tests for service start rollback, ordered stop, timeout cancellation and restore before extracting a lifecycle coordinator from `mike.py`.
 
+## Service lifecycle extraction (2026-12-01)
+
+- Added `service_lifecycle.py`, a side-effect-free helper for joining worker groups against one shared deadline.
+- The core service stop path and app-service stop path now delegate thread joining to this helper. Service-specific events, shutdown ordering, voice/TTS shutdown, and rollback remain in `mike.py`.
+- Tests cover shared timeout budgeting, never joining the current worker, and reporting workers that remain alive at a zero timeout.
+- This is intentionally a small extraction; do not move start/restore/rollback orchestration until these ownership paths are tested more comprehensively.
+
 ## Do not do
 
 - Do not replace the UI with a new framework as part of this refactor.
