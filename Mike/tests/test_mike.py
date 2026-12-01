@@ -4644,6 +4644,25 @@ class TestLocalBrain(unittest.TestCase):
         self.assertEqual(brain.model_name("default"), config.OLLAMA_MODELS["default"])
         self.assertEqual(brain.model_name("deep"), config.OLLAMA_MODELS["deep"])
 
+    def test_ollama_context_budgets_cover_all_profiles(self):
+        self.assertEqual(set(config.OLLAMA_CONTEXT_BY_LEVEL), set(config.OLLAMA_MODELS))
+        for value in (*config.OLLAMA_CONTEXT_BY_LEVEL.values(),
+                      config.OLLAMA_CONTEXT, config.CODE_OLLAMA_CONTEXT):
+            with self.subTest(context=value):
+                self.assertIsInstance(value, int)
+                self.assertNotIsInstance(value, bool)
+                self.assertGreater(value, 0)
+
+    def test_local_vision_uses_the_shared_context_setting(self):
+        import brain
+
+        with mock.patch.object(config, "OLLAMA_CONTEXT", 12345), \
+                mock.patch.object(brain.local_llm, "vision_chat", return_value="answer") as vision:
+            result = brain.local_vision("prompt", "system", "default", "image.png")
+
+        self.assertEqual(result, "answer")
+        self.assertEqual(vision.call_args.kwargs["options"]["num_ctx"], 12345)
+
     def test_external_cli_runner_is_not_in_local_brain(self):
         import brain
         import local_llm

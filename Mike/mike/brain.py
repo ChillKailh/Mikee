@@ -90,7 +90,7 @@ def local_vision(prompt: str, system: str, model: str, image_path: str, effort: 
     return local_llm.vision_chat(
         prompt, system, image_path, timeout=timeout or config.OLLAMA_TIMEOUT,
         model=config.OLLAMA_VISION_MODEL,
-        options={"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200},
+        options={"temperature": 0.2, "num_ctx": config.OLLAMA_CONTEXT, "num_predict": 1200},
     )
 
 
