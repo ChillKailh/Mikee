@@ -170,5 +170,24 @@ class TestMCPHostValidation(unittest.TestCase):
                 mcp_connectors._validate_public_host("example.com", 443)
 
 
+    def test_dns_mixed_public_and_private_answers_rejected(self):
+        records = [
+            (None, None, None, None, ("8.8.8.8", 443)),
+            (None, None, None, None, ("10.0.0.2", 443)),
+        ]
+        with mock.patch.object(mcp_connectors.socket, "getaddrinfo", return_value=records):
+            with self.assertRaises(mcp_connectors.MCPError):
+                mcp_connectors._validate_public_host("example.com", 443)
+
+    def test_empty_dns_result_rejected(self):
+        with mock.patch.object(mcp_connectors.socket, "getaddrinfo", return_value=[]):
+            with self.assertRaisesRegex(mcp_connectors.MCPError, "нет IP-адресов"):
+                mcp_connectors._validate_public_host("example.com", 443)
+
+    def test_ipv4_mapped_private_ipv6_rejected(self):
+        with self.assertRaises(mcp_connectors.MCPError):
+            mcp_connectors._validate_public_host("::ffff:192.168.1.1", 443)
+
+
 if __name__ == "__main__":
     unittest.main()
