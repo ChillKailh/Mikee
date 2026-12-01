@@ -257,3 +257,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **UI dictation when wake mode is off:** discovered that `Mic.start()` intentionally refuses to open the persistent wake listener while wake mode is disabled, but UI dictation was relying on that method to start recording. Added `Mic.start_temporary()` with explicit ownership semantics, used it for one-shot UI dictation when wake mode is off, and added regressions for successful temporary start/cleanup and start-failure cleanup.
 - **Latest validation:** code/test commit `472333e72441ae2f67a461490d0d1d10059c48cc`. Linux syntax and Ruff checks passed; Windows test job **46676150298 is still running at the dependency-install stage**, so the latest full Windows test count remains pending. Earlier successful tests are reported above and do not yet validate the temporary-dictation change.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — temporary microphone dictation and join-helper robustness (2026-12-01)
+
+- **Dictation CI result:** Windows run **46676150298 SUCCESS** on commit `472333e72441ae2f67a461490d0d1d10059c48cc`. The diagnostics artifact was downloaded and inspected: **444 tests, 0 failures**; Linux syntax and Ruff checks also passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46676150298.
+- **New lifecycle edge case:** joining an unstarted `threading.Thread` raises `RuntimeError`; `join_threads_until_timeout` now skips thread objects with no `ident`, while still joining started workers and excluding the current thread. Added a separate lifecycle regression-test module.
+- **Latest validation pending:** code commit `4a5e164d126b0719c2795d7b6b111d1a8c521b49`; test commit `2739e3ded7042617499ff86a000ddca08b33522f`. Windows job is currently installing dependencies; Linux syntax/Ruff already passed. Full unittest validation is pending at CI run **46676852988**: https://github.com/ChillKailh/Mikee/actions/runs/46676852988.
+- Main remains unchanged; no merge performed.
