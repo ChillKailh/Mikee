@@ -33,6 +33,7 @@ import background_tasks  # noqa: E402
 import recurrence  # noqa: E402
 import text_utils  # noqa: E402
 import command_parser  # noqa: E402
+import service_lifecycle  # noqa: E402
 
 
 class TestBackgroundTaskRegistry(unittest.TestCase):
@@ -215,6 +216,60 @@ class TestBackgroundTaskRegistry(unittest.TestCase):
         )
         self.assertIs(result, process)
         self.assertEqual(calls, ["release", "start"])
+
+
+class TestServiceLifecycleJoin(unittest.TestCase):
+    def test_uses_one_deadline_for_multiple_workers(self):
+        class FakeWorker:
+            def __init__(self, alive=True):
+                self.alive = alive
+                self.join_timeouts = []
+            def join(self, timeout=None):
+                self.join_timeouts.append(timeout)
+            def is_alive(self):
+                return self.alive
+
+        clock = iter([100.0, 100.1, 100.2, 100.3])
+        first, second = FakeWorker(), FakeWorker(alive=False)
+        alive = service_lifecycle.join_threads_until_timeout(
+            [first, second], timeout=1.0, current_thread=object(),
+            monotonic=lambda: next(clock),
+        )
+        self.assertEqual(alive, [first])
+        self.assertEqual(first.join_timeouts, [0.9])
+        self.assertEqual(second.join_timeouts, [0.8])
+
+    def test_does_not_join_current_worker(self):
+        class FakeWorker:
+            def __init__(self):
+                self.join_called = False
+            def join(self, timeout=None):
+                self.join_called = True
+            def is_alive(self):
+                return True
+
+        current = FakeWorker()
+        alive = service_lifecycle.join_threads_until_timeout(
+            [current], timeout=0.0, current_thread=current, monotonic=lambda: 0.0,
+        )
+        self.assertEqual(alive, [])
+        self.assertFalse(current.join_called)
+
+    def test_zero_timeout_reports_still_running_workers(self):
+        entered, release = threading.Event(), threading.Event()
+        def worker():
+            entered.set()
+            release.wait(1.0)
+        thread = threading.Thread(target=worker, name="lifecycle-timeout-test")
+        thread.start()
+        self.assertTrue(entered.wait(1.0))
+        try:
+            alive = service_lifecycle.join_threads_until_timeout([thread], timeout=0.0)
+            self.assertEqual(alive, [thread])
+        finally:
+            release.set()
+            thread.join(timeout=1.0)
+        self.assertFalse(thread.is_alive())
 
 
 class TestTelegramWorkerQueues(unittest.TestCase):
