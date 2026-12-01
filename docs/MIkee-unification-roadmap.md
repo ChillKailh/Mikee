@@ -249,3 +249,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression tests:** 3 tests cover exact platform dependency classification, exact ctypes API absence, and non-classification of unrelated failures/source mentions.
 - **Validation:** latest code commit `9201c5dde1023ad3384404d3e9f901c94cd4b104`, CI run **46675232681 SUCCESS**: Windows `tests/run_checks.py` **441 tests, 0 failures**; Linux syntax and Ruff checks passed. Diagnostic artifact was downloaded and inspected; it reports `Тестов: 441, упало: 0; ИТОГ: всё в порядке`. Run: https://github.com/ChillKailh/Mikee/actions/runs/46675232681.
 - `main` remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — voice restoration and dictation reliability (2026-12-01)
+
+- **Voice restoration:** when cancelling shutdown, microphone restart failure could propagate and abort the rest of the background-service restoration. The recovery path now catches microphone start failures, turns wake mode off, updates the UI, and returns a failure result without interrupting other recovery work. CI run **46675831542 SUCCESS** on commit `fab8898c7749b7773b18ae6c0744250645f6e438`: Windows **442 tests, 0 failures**; Linux syntax/Ruff passed. Diagnostics were inspected: `Тестов: 442, упало: 0; ИТОГ: всё в порядке`. Run: https://github.com/ChillKailh/Mikee/actions/runs/46675831542.
+- **UI dictation when wake mode is off:** discovered that `Mic.start()` intentionally refuses to open the persistent wake listener while wake mode is disabled, but UI dictation was relying on that method to start recording. Added `Mic.start_temporary()` with explicit ownership semantics, used it for one-shot UI dictation when wake mode is off, and added regressions for successful temporary start/cleanup and start-failure cleanup.
+- **Latest validation:** code/test commit `472333e72441ae2f67a461490d0d1d10059c48cc`. Linux syntax and Ruff checks passed; Windows test job **46676150298 is still running at the dependency-install stage**, so the latest full Windows test count remains pending. Earlier successful tests are reported above and do not yet validate the temporary-dictation change.
+- Main remains unchanged; no merge performed.
