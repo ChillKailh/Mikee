@@ -553,3 +553,13 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Expanded project Skill creation refusal regression to cover the same identity/location field classes in addition to API tokens.
 - CI run **46699559041 SUCCESS**: Windows **514 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostic artifact downloaded and inspected (`checks.log` confirms 514/0 and all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46699559041
 - Validated code commit `be52175a0ca2bc5f2a5ffec05ad8852c49b215ab`. Current branch head is docs-only `b79784a22e6872d29b6c23a0152fb873e32a0414`; compare: **322 ahead, 0 behind**, 42 changed files. Main remains `db0bac91034f3506c130e5150096a49a171a7ebe` and unchanged.
+
+
+## Daily continuation — 2026-12-01 (PII search regression review)
+
+- Recompared work branch to `main`: **326 commits ahead, 0 behind**, 42 changed files. Base/main remains `db0bac91034f3506c130e5150096a49a171a7ebe`; no merge or writes to main.
+- Reviewed latest prior code commit `19d715435c376d5bd6f15410ebb2f1a62d09adaa`, which expanded project-file read/search PII redaction coverage.
+- Found a test-quality gap: search assertions were querying only the AWS secret field, so the added passport/address/DOB/GPS/tax-ID examples were not actually included in the search results being asserted. Updated regression coverage to query each sensitive field explicitly and assert that the matching line is redacted. Corrected the private-key query string in a follow-up test-only commit after reviewing the diff.
+- Commits: `1989689b6f1312f085959cbe40431c72aec481a8` (targeted search PII regression); `a970fbf1f62affd5a2c74475496c2333e123bd17` (correct private-key test query).
+- CI: run **46700573797** was observed in progress for the first test commit; Linux syntax/Ruff job reported success, Windows job was still installing dependencies at observation. The final follow-up commit's validation is not yet confirmed. No local checkout is available for running tests independently.
+- Next: confirm CI for the final test commit, then continue review of permission and data-boundary tests; avoid broad refactors until validation is green.
