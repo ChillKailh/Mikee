@@ -1,0 +1,108 @@
+"""Unit tests for the metadata-only incremental tool-registry contract."""
+import os
+import sys
+import unittest
+
+MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
+sys.path.insert(0, MIKE_DIR)
+
+import tool_registry  # noqa: E402
+
+
+class TestToolDescriptor(unittest.TestCase):
+    def test_default_is_fail_closed(self):
+        descriptor = tool_registry.ToolDescriptor("mcp.read_page", "mcp", "read")
+        registry = tool_registry.ToolRegistry()
+        registry.register(descriptor)
+        decision = registry.evaluate("mcp.read_page")
+        self.assertFalse(decision.auto_allowed)
+        self.assertTrue(decision.requires_confirmation)
+
+    def test_explicit_mcp_read_can_be_auto_approved(self):
+        registry = tool_registry.ToolRegistry()
+        registry.register(tool_registry.ToolDescriptor(
+            "mcp.read_page", "mcp", "read", auto_approve=True))
+        decision = registry.evaluate("mcp.read_page")
+        self.assertTrue(decision.auto_allowed)
+        self.assertFalse(decision.requires_confirmation)
+
+    def test_explicit_builtin_read_can_be_auto_approved(self):
+        registry = tool_registry.ToolRegistry()
+        registry.register(tool_registry.ToolDescriptor(
+            "builtin.get_status", "builtin", "read", auto_approve=True))
+        self.assertTrue(registry.evaluate("builtin.get_status").auto_allowed)
+
+    def test_mutating_effects_require_confirmation(self):
+        for effect in ("write", "destructive", "system", "secret"):
+            with self.subTest(effect=effect):
+                descriptor = tool_registry.ToolDescriptor(
+                    f"mcp.{effect}", "mcp", effect)
+                registry = tool_registry.ToolRegistry()
+                registry.register(descriptor)
+                decision = registry.evaluate(descriptor.name)
+                self.assertFalse(decision.auto_allowed)
+                self.assertTrue(decision.requires_confirmation)
+
+    def test_sensitive_read_requires_confirmation(self):
+        descriptor = tool_registry.ToolDescriptor(
+            "mcp.read_private", "mcp", "read", sensitive=True)
+        registry = tool_registry.ToolRegistry()
+        registry.register(descriptor)
+        self.assertTrue(registry.evaluate(descriptor.name).requires_confirmation)
+
+    def test_user_local_origins_cannot_opt_into_auto_approval(self):
+        for origin in ("plugin", "skill", "desktop", "code_agent", "screen_agent"):
+            with self.subTest(origin=origin), self.assertRaises(ValueError):
+                tool_registry.ToolDescriptor(
+                    f"{origin}.read", origin, "read", auto_approve=True)
+
+    def test_auto_approval_rejects_non_read_and_sensitive_descriptors(self):
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.write", "mcp", "write", auto_approve=True)
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.secret", "mcp", "read",
+                                        auto_approve=True, sensitive=True)
+
+    def test_descriptor_fields_are_validated(self):
+        for name in ("", "Upper", "invalid name", "a", "x" * 65):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                tool_registry.ToolDescriptor(name, "mcp", "read")
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.valid", "unknown", "read")
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.valid", "mcp", "unknown")
+
+    def test_title_and_description_limits(self):
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", title="x" * 161)
+        with self.assertRaises(ValueError):
+            tool_registry.ToolDescriptor("mcp.valid", "mcp", "read", description="x" * 2001)
+
+    def test_registry_rejects_duplicate_and_wrong_type(self):
+        registry = tool_registry.ToolRegistry()
+        descriptor = tool_registry.ToolDescriptor("mcp.read", "mcp", "read")
+        registry.register(descriptor)
+        with self.assertRaises(ValueError):
+            registry.register(descriptor)
+        with self.assertRaises(TypeError):
+            registry.register(object())
+
+    def test_unknown_tools_fail_closed(self):
+        decision = tool_registry.ToolRegistry().evaluate("missing.tool")
+        self.assertFalse(decision.auto_allowed)
+        self.assertTrue(decision.requires_confirmation)
+        self.assertIn("unknown", decision.reason)
+
+    def test_snapshot_is_sorted_and_immutable_tuple(self):
+        registry = tool_registry.ToolRegistry()
+        registry.register(tool_registry.ToolDescriptor("mcp.z", "mcp", "read"))
+        registry.register(tool_registry.ToolDescriptor("mcp.a", "mcp", "read"))
+        snapshot = registry.snapshot()
+        self.assertIsInstance(snapshot, tuple)
+        self.assertEqual([x.name for x in snapshot], ["mcp.a", "mcp.z"])
+
+    def test_unregister_is_idempotent(self):
+        registry = tool_registry.ToolRegistry()
+        registry.register(tool_registry.ToolDescriptor("mcp.read", "mcp", "read"))
+        self.assertTrue(registry.unregister("mcp.read"))
+        self.assertFalse(registry.unregister("mcp.read"))
