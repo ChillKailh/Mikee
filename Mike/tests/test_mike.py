@@ -2604,7 +2604,7 @@ PRIVATE_TOKEN=hidden-body
             )
 
     def test_project_path_blocks_common_credential_files_and_secret_directories(self):
-        for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config",
+        for path in (".npmrc", ".pypirc", ".aws/credentials", ".kube/config", ".secrets/private.txt", "vault/token", "secrets/api-key",
                      "backup/private.p8", "backup/identity.kdbx", ".envrc", ".env.local",
                      "credentials.toml", "id_ed25519", "service_account.json",
                      "application_default_credentials.json", "terraform.tfstate", "auth.json", "oauth.json", "oauth_tokens.json",

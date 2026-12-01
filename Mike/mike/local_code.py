@@ -39,7 +39,7 @@ SECRET_NAMES = {
     ".dockerconfigjson", "auth.json", "oauth.json", "oauth_tokens.json", "vault-token",
     "vault-token.json", "secrets.yml", "secrets.yaml", "secrets.toml", "client_secret.json",
 }
-SECRET_DIRS = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".firebase", ".vercel", ".supabase", ".terraform"}
+SECRET_DIRS = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".firebase", ".vercel", ".supabase", ".terraform", ".secrets", "secrets", "vault"}
 PRIVATE_MIKE_FILES = {"settings.json", "history.json", "memory.json", "notes.md", "knowledge.md",
                       "telegram.json", "telegram_old_webhook.txt", "conversation.json", "mike.log",
                       "code_projects.json", "usage_state.json", "layouts.json", "reminders.json",
