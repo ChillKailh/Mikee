@@ -29,7 +29,7 @@ RISKY = re.compile(
     r"terminal|console|shell|powershell|pwsh|cmd(?:\.exe)?|command|команд\w*|терминал|консоль|"
     r"\b(?:python|python3|git|ruff|pip|npm|node|bash|sh)\b|"
     r"delete|remove|erase|send|submit|publish|post\b|pay|buy|purchase|order|confirm|sign out|log ?out|"
-    r"transfer|withdraw|cancel|refund|close account|delete account|revoke",
+    r"transfer|withdraw|cancel|refund|close account|delete account|revoke|отмен\\w*|возврат\\w*|закрыть аккаунт|отозвать доступ",
     re.I,
 )
 SECRET = re.compile(

@@ -16,7 +16,7 @@ class TestSensitiveInputGuard(unittest.TestCase):
                                lambda *args: None)
         with mock.patch.object(instance, "_terminal_is_foreground", return_value=False):
             for target in ("Transfer funds", "Withdraw", "Cancel subscription",
-                           "Refund", "Close account", "Delete account", "Revoke access"):
+                           "Refund", "Close account", "Delete account", "Revoke access",\n                           "Отменить подписку", "Возврат средств", "Закрыть аккаунт", "Отозвать доступ"):
                 with self.subTest(target=target):
                     self.assertTrue(instance.needs_confirm({"action": "click", "target": target}))
             self.assertFalse(instance.needs_confirm({"action": "click", "target": "Open article"}))
