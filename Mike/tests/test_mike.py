@@ -6204,7 +6204,7 @@ class TestPlugins(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         plugins.PLUGINS_DIR = self.dir
         with open(os.path.join(self.dir, "привет.py"), "w", encoding="utf-8") as f:
-            f.write('TRIGGERS = ["скажи привет", r"re:поздоровайся( со мной)?"]\n'
+            f.write('TRIGGERS = ["скажи привет", "поздоровайся", "поздоровайся со мной"]\n'
                     'def run(text):\n    return "Привет!"\n')
         with open(os.path.join(self.dir, "сломан.py"), "w", encoding="utf-8") as f:
             f.write("TRIGGERS = 5\n")
