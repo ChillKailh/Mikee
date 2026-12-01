@@ -25,6 +25,7 @@ STATE_FILE = os.path.join(HERE, "telegram.json")
 API = "https://api.telegram.org/bot{token}/{method}"
 FILE_API = "https://api.telegram.org/file/bot{token}/{path}"
 PAIR_TTL = 600
+MAX_PAIR_ATTEMPTS = 5
 MAX_LEN = 3900
 MESSAGE_WORKERS = 3
 CALLBACK_WORKERS = 2
@@ -67,6 +68,8 @@ class Bot:
         self.owner = st.get("owner")
         self.owner_name = st.get("owner_name", "")
         self.pair_code, self.pair_until = "", 0.0
+        self._pair_attempts = 0
+        self._pair_lock = threading.Lock()
         self.username = ""
         self.error = ""
         self.running = False
@@ -142,9 +145,11 @@ class Bot:
         return bool(self.token and self.owner and self.running)
 
     def new_pair_code(self) -> str:
-        self.pair_code = f"{secrets.randbelow(900000) + 100000}"
-        self.pair_until = time.time() + PAIR_TTL
-        return self.pair_code
+        with self._pair_lock:
+            self.pair_code = f"{secrets.randbelow(900000) + 100000}"
+            self.pair_until = time.time() + PAIR_TTL
+            self._pair_attempts = 0
+            return self.pair_code
 
     def unpair(self):
         self.owner, self.owner_name = None, ""
@@ -526,11 +531,32 @@ class Bot:
                 pass
 
     def _handle_stranger(self, chat_id, user, text):
-        code = re.sub(r"\D", "", text.replace("/start", ""))
-        if self.pair_code and code == self.pair_code and time.time() < self.pair_until:
-            self.owner = chat_id
-            self.owner_name = (user.get("first_name") or "") + (" @" + user["username"] if user.get("username") else "")
-            self.pair_code = ""
+        # Accept only a bare six-digit code or Telegram's standard /start payload.
+        match = re.fullmatch(r"(?:/start\s+)?(\d{6})", str(text or "").strip())
+        paired = False
+        if match:
+            candidate = match.group(1)
+            with self._pair_lock:
+                now = time.time()
+                if self.pair_code and now < self.pair_until:
+                    if candidate == self.pair_code:
+                        self.owner = chat_id
+                        self.owner_name = (user.get("first_name") or "") + (" @" + user["username"] if user.get("username") else "")
+                        self.pair_code = ""
+                        self.pair_until = 0.0
+                        self._pair_attempts = 0
+                        paired = True
+                    else:
+                        self._pair_attempts += 1
+                        if self._pair_attempts >= MAX_PAIR_ATTEMPTS:
+                            self.pair_code = ""
+                            self.pair_until = 0.0
+                            self._pair_attempts = 0
+                elif self.pair_code:
+                    self.pair_code = ""
+                    self.pair_until = 0.0
+                    self._pair_attempts = 0
+        if paired:
             self._save()
             self.log(f"telegram: привязан владелец {self.owner_name}")
             self.send("Готово, сэр. Теперь я слушаюсь вас здесь: пишите или присылайте голосовые.\n\n" + HELP)
