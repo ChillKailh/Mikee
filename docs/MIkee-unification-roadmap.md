@@ -322,4 +322,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 ## Follow-up — broader personal-data auto-approval block (2026-12-01)
 
 - Expanded the MCP name-based sensitivity scan beyond credentials, API, accounts and finance to personal/user/profile/email/contact/phone/address/PII terms. Clearly read-only search/list/get tools that refer to private identity or contact data should now ask first; service-name prefixes remain subject to the same scan.
-- Added a dedicated unittest for user-profile, contacts, email-address and personal-data names. CI run **46680518777 SUCCESS** on policy commit `1d9931cf046d57667b5a498d1516636cc292431e`; run **46680532149 SUCCESS** on test commit `5f3789595584581f5c50ec5e15646ec881b2f58f`. Windows tests and Linux syntax/Ruff passed. Diagnostic artifact is available for run 46680532149 and will be inspected; the test-count/log verification is still pending.
+- Added a dedicated unittest for user-profile, contacts, email-address and personal-data names. CI run **46680518777 SUCCESS** on policy commit `1d9931cf046d57667b5a498d1516636cc292431e`; run **46680532149 SUCCESS** on test commit `5f3789595584581f5c50ec5e15646ec881b2f58f`. Windows tests and Linux syntax/Ruff passed. Diagnostic artifact was downloaded and inspected: **458 tests, 0 failures**; `ИТОГ: всё в порядке`. Link: https://github.com/ChillKailh/Mikee/actions/runs/46680532149.
+
+
+## Follow-up — MCP security regression suite (2026-12-01)
+
+- Added `Mike/tests/test_mcp_security.py` with unit tests for config normalization, local vs remote HTTP policy, duplicate names, unknown fields, sensitive env/header DPAPI references, URL credential/query/fragment rejection, private/local hosts, server-count limit, DNS private-address rejection, safe DNS error text, and the pinned-network backend's origin guard and checked-IP failover. All network-dependent behavior is mocked; no external request is made by these tests.
+- CI run **46682011698** is validating this new test module. Linux syntax/Ruff already passed; Windows unittest result is pending. Main remains unchanged.
