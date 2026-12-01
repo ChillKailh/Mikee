@@ -6221,7 +6221,7 @@ class TestPlugins(unittest.TestCase):
     def test_regex_trigger_safety_subset(self):
         self.assertTrue(plugins._regex_trigger_is_safe(r"hello?"))
         self.assertTrue(plugins._regex_trigger_is_safe(r"hello( world)?"))
-        for pattern in (r"(a+)+$", r"(a|aa)+$", r"a*b*", r"((a))", r"(?=a)a"):
+        for pattern in (r"(a+)+$", r"(a|aa)+$", r"a*b*", r"((a))", r"(?=a)a", r"a?a?"):
             with self.subTest(pattern=pattern):
                 self.assertFalse(plugins._regex_trigger_is_safe(pattern))
 
