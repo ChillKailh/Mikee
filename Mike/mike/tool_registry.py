@@ -1,0 +1,87 @@
+"""Metadata-only tool registry contract for incremental permission unification.
+
+This module does not execute tools and is not wired into runtime dispatch yet.
+Its default is fail-closed: tools require confirmation unless their descriptor
+explicitly opts into narrowly scoped read-only auto-approval.
+"""
+from dataclasses import dataclass
+import re
+import threading
+
+_TOOL_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
+_ORIGINS = frozenset({"builtin", "code_agent", "screen_agent", "mcp", "plugin", "skill", "desktop"})
+_EFFECTS = frozenset({"read", "write", "destructive", "system", "secret"})
+
+
+@dataclass(frozen=True)
+class ToolDescriptor:
+    """Immutable capability metadata; handlers remain in their owning subsystem."""
+
+    name: str
+    origin: str
+    effect: str
+    title: str = ""
+    description: str = ""
+    auto_approve: bool = False
+    sensitive: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.name, str) or not _TOOL_ID.fullmatch(self.name):
+            raise ValueError("tool name must be a stable lowercase id")
+        if self.origin not in _ORIGINS:
+            raise ValueError("unknown tool origin")
+        if self.effect not in _EFFECTS:
+            raise ValueError("unknown tool effect")
+        if not isinstance(self.title, str) or len(self.title) > 160:
+            raise ValueError("tool title must be a string up to 160 characters")
+        if not isinstance(self.description, str) or len(self.description) > 2000:
+            raise ValueError("tool description must be a string up to 2000 characters")
+        if not isinstance(self.auto_approve, bool) or not isinstance(self.sensitive, bool):
+            raise ValueError("permission flags must be booleans")
+        if self.auto_approve and (self.effect != "read" or self.sensitive or self.origin not in {"builtin", "mcp"}):
+            raise ValueError("auto-approval is only allowed for explicitly configured non-sensitive reads")
+
+
+@dataclass(frozen=True)
+class ToolDecision:
+    auto_allowed: bool
+    requires_confirmation: bool
+    reason: str
+
+
+class ToolRegistry:
+    """Thread-safe metadata registry; never infers permissions from tool names."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._tools = {}
+
+    def register(self, descriptor: ToolDescriptor):
+        if not isinstance(descriptor, ToolDescriptor):
+            raise TypeError("expected ToolDescriptor")
+        with self._lock:
+            if descriptor.name in self._tools:
+                raise ValueError(f"duplicate tool: {descriptor.name}")
+            self._tools[descriptor.name] = descriptor
+        return descriptor
+
+    def get(self, name):
+        with self._lock:
+            return self._tools.get(name)
+
+    def unregister(self, name):
+        with self._lock:
+            return self._tools.pop(name, None) is not None
+
+    def snapshot(self):
+        with self._lock:
+            return tuple(self._tools[name] for name in sorted(self._tools))
+
+    def evaluate(self, name):
+        """Unknown tools and all unconfigured tools require explicit confirmation."""
+        descriptor = self.get(name)
+        if descriptor is None:
+            return ToolDecision(False, True, "unknown tool: fail closed")
+        if descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive:
+            return ToolDecision(True, False, "explicitly configured non-sensitive read")
+        return ToolDecision(False, True, "confirmation required")
