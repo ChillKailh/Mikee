@@ -4318,6 +4318,37 @@ class TestKnowledgeFilePrivacy(unittest.TestCase):
             self.assertEqual(second[0][4](), ["bravo note"])
 
 
+    def test_knowledge_folder_settings_are_atomic_on_replace_failure(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, "docs")
+            os.makedirs(folder)
+            settings = os.path.join(root, "folders.json")
+            with open(settings, "w", encoding="utf-8") as f:
+                f.write('["previous"]')
+            with mock.patch.object(knowledge, "FOLDERS_FILE", settings), \
+                    mock.patch.object(knowledge.os, "replace", side_effect=OSError("simulated replace failure")):
+                with self.assertRaises(OSError):
+                    knowledge.set_folders([folder])
+            with open(settings, encoding="utf-8") as f:
+                self.assertEqual(f.read(), '["previous"]')
+            self.assertFalse(any(name.endswith(".tmp") for name in os.listdir(root)))
+
+    def test_knowledge_folder_settings_reject_symlinked_ancestor(self):
+        import knowledge
+        with tempfile.TemporaryDirectory() as root:
+            target = os.path.join(root, "real")
+            linked = os.path.join(root, "linked")
+            os.makedirs(target)
+            try:
+                os.symlink(target, linked, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with mock.patch.object(knowledge, "FOLDERS_FILE", os.path.join(root, "folders.json")):
+                self.assertEqual(knowledge.set_folders([linked]), [])
+                self.assertEqual(knowledge.folders(), [])
+
+
 class TestPendingConfirmation(unittest.TestCase):
     def test_pending_confirmation_expires_and_requires_timestamp(self):
         import core
