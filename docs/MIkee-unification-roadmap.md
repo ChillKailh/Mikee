@@ -342,3 +342,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Reviewed existing `paths.py` migration/seed tests: they already cover old-document copying without overwrite, one-time markers, symlink/junction skipping and rejection, bundled data seeding without clobbering user data, and experts-registry merge. No duplicate test-only work was added to these already-covered paths.
 - Next focused review: UI bridge action dispatch and external entry points. Live interaction remains a Windows-only manual validation item.
 - Main remains unchanged; no merge performed.
+
+
+## Phase 4 review — tool permission surfaces mapped (2026-12-01)
+
+- Completed a static inventory of Built-in command routing, Code Agent, Screen Agent, MCP, local Plugins, Skills and the UI/Desktop bridge. Existing approval/safety boundaries, trust assumptions, test coverage, limitations and a phased registry plan are documented in [`docs/MIkee-tool-permissions-audit.md`](MIkee-tool-permissions-audit.md).
+- This is review/documentation only: no runtime behavior or permission defaults were changed. The audit explicitly avoids treating user-approved shell commands or local plugin/skill code as sandboxed.
+- Next architectural work is to define tested tool-descriptor and policy contracts first, then migrate MCP and Code Agent adapters incrementally. A large-bang registry refactor is deferred.
