@@ -6226,6 +6226,8 @@ class TestPlugins(unittest.TestCase):
             f.write("TRIGGERS = [None]\ndef run(text):\n    return 'x'\n")
         with open(bad_regex, "w", encoding="utf-8") as f:
             f.write("TRIGGERS = ['re:[']\ndef run(text):\n    return 'x'\n")
+        with open(dangerous_regex, "w", encoding="utf-8") as f:
+            f.write("TRIGGERS = ['re:(a+)+$']\ndef run(text):\n    return 'x'\n")
         loaded, errors = plugins.reload()
         self.assertNotIn("bad-types", loaded)
         self.assertNotIn("bad-regex", loaded)
