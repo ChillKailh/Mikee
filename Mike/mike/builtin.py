@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -148,28 +149,64 @@ class Scheduler:
         return valid
 
     def _save(self):
-        with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.items, f, ensure_ascii=False, indent=1)
+        """Атомарно сохранить напоминания, не повреждая файл при сбое записи."""
+        target = os.path.abspath(REMINDERS_FILE)
+        directory = os.path.dirname(target)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                    "w", encoding="utf-8", dir=directory,
+                    prefix=".reminders-", suffix=".tmp", delete=False) as stream:
+                temporary = stream.name
+                json.dump(self.items, stream, ensure_ascii=False, indent=1)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+            temporary = None
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.remove(temporary)
+                except OSError:
+                    pass
 
     def add(self, when: float, text: str, kind: str):
+        if (isinstance(when, bool) or not isinstance(when, (int, float))
+                or not math.isfinite(float(when)) or not isinstance(text, str)
+                or not text.strip() or len(text) > 2000 or not isinstance(kind, str)
+                or not kind.strip() or len(kind) > 40):
+            raise ValueError("Некорректное напоминание.")
+        item = {"when": float(when), "text": text, "kind": kind}
         with self._lock:
-            self.items.append({"when": when, "text": text, "kind": kind})
-            self._save()
+            self.items.append(item)
+            try:
+                self._save()
+            except Exception:
+                self.items.remove(item)
+                raise
 
     def cancel_all(self, kind=None) -> int:
         with self._lock:
-            before = len(self.items)
-            self.items = [i for i in self.items if kind and i["kind"] != kind]
-            self._save()
-            return before - len(self.items)
+            before = self.items
+            self.items = [i for i in before if kind and i["kind"] != kind]
+            try:
+                self._save()
+            except Exception:
+                self.items = before
+                raise
+            return len(before) - len(self.items)
 
     def cancel(self, when: float, text: str) -> bool:
         """Отменить одно напоминание (из окна приложения)."""
         with self._lock:
-            for i in self.items:
-                if abs(i["when"] - when) < 1 and i["text"] == text:
-                    self.items.remove(i)
-                    self._save()
+            for index, item in enumerate(self.items):
+                if abs(item["when"] - when) < 1 and item["text"] == text:
+                    removed = self.items.pop(index)
+                    try:
+                        self._save()
+                    except Exception:
+                        self.items.insert(index, removed)
+                        raise
                     return True
         return False
 
@@ -186,7 +223,11 @@ class Scheduler:
                         due.append(i)
                         self.items.remove(i)
                 if due:
-                    self._save()
+                    try:
+                        self._save()
+                    except OSError:
+                        self.items.extend(due)
+                        due = []
             for i in due:
                 late = now - i["when"] > 120  # Mike был выключен, когда подошло время
                 self.alert(i["text"] + (" (пропущено, пока я был выключен)" if late else ""))
