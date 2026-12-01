@@ -32,6 +32,7 @@ import telegram_bot  # noqa: E402
 import background_tasks  # noqa: E402
 import recurrence  # noqa: E402
 import text_utils  # noqa: E402
+import command_parser  # noqa: E402
 
 
 class TestBackgroundTaskRegistry(unittest.TestCase):
@@ -3034,6 +3035,27 @@ class TestTextUtils(unittest.TestCase):
                 self.assertTrue(text_utils.is_no(text_utils.norm(phrase)))
         self.assertFalse(text_utils.is_yes("нет"))
         self.assertFalse(text_utils.is_no("да"))
+
+
+class TestCommandParser(unittest.TestCase):
+    def test_splits_only_when_each_part_starts_with_a_command(self):
+        self.assertEqual(
+            command_parser.split_compound("открой браузер и зайди на ютуб"),
+            ["открой браузер", "зайди на ютуб"],
+        )
+        self.assertEqual(
+            command_parser.split_compound("открой браузер, потом сверни все окна"),
+            ["открой браузер", "сверни все окна"],
+        )
+
+    def test_preserves_phrases_that_must_not_be_split(self):
+        for phrase in (
+            "найди рецепт борща и салата",
+            "каждое утро в 9 присылай новости про ИИ",
+            "напиши текст и вставь в блокнот",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(command_parser.split_compound(phrase), [phrase])
 
 
 class TestTelegramAndTasks(unittest.TestCase):
