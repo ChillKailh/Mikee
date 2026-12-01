@@ -1224,11 +1224,21 @@ def try_local_command(text: str, voice: bool = False):
         return ""
 
     if t in ("выход", "выключись", "пока", "закройся"):
+        if config.TG_ENABLED and tg.is_worker_thread():
+            return "Для безопасности закройте Mike из окна приложения."
         speak("До связи.")
         t0 = time.time()
         while _speaking.is_set() and time.time() - t0 < 4:  # даём договорить
             time.sleep(0.1)
-        quit_mike()
+        request_voice_shutdown()  # wake_loop должен выйти после текущей команды
+        try:
+            threading.Thread(target=quit_mike, name="Mike-quit", daemon=True).start()
+        except Exception as exc:
+            resume_voice_services()
+            print(f"[выход] не удалось запустить завершение: {type(exc).__name__}: {exc}")
+            return "Не получилось начать завершение Mike."
+        state["_quit_requested"] = True
+        return "До связи."
     if t in ("перезапустись", "перезагрузись"):
         threading.Thread(target=restart_mike, daemon=True).start()
         return "Перезапускаюсь."
@@ -1388,6 +1398,8 @@ def run_compound(parts: list, voice: bool) -> str:
             r = ask_local_model(part, text_mode=not voice)
         if r:
             replies.append(r.strip())
+        if state.pop("_quit_requested", False):
+            return " ".join(replies) or "До связи."
         if i < len(parts) - 1 and re.match(r"(майк[, ]+)?(открой|запусти)\b", part.lower()):
             time.sleep(1.2)    # программа успевает открыться до следующего шага
     return " ".join(replies) or "Готово."
@@ -2266,6 +2278,7 @@ def repeat_command(t: str):
 def process_text(text: str, voice: bool = True):
     """Обработать фразу: навыки и команды без ИИ, иначе вопрос к локальной модели.
     voice=False — запрос напечатан в окне: подробный ответ текстом, без озвучки."""
+    state.pop("_quit_requested", None)
     ui.status("thinking")
     print(f"Вы: {text}")
     ui.add("user", text)
@@ -2281,6 +2294,7 @@ def process_text(text: str, voice: bool = True):
             reply = run_compound(parts, voice)
         else:
             reply = try_local_command(text, voice=voice)
+        state.pop("_quit_requested", None)
         model, reason = "без ИИ", "команда или навык — выполнено без ИИ"
         if reply is not None:   # для «повтори» / «ещё раз»
             tn = norm(text)

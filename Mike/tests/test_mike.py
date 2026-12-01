@@ -50,6 +50,24 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn('_LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")', code)
         self.assertIn('_LONG_TASKS.wait(timeout=timeout, allow_current=True)', code)
 
+    def test_voice_exit_hands_off_shutdown_and_stops_compound_commands(self):
+        mike_path = os.path.join(MIKE_DIR, "mike.py")
+        with open(mike_path, encoding="utf-8") as source:
+            code = source.read()
+        start = code.index('if t in ("выход", "выключись", "пока", "закройся"):')
+        end = code.index('if t in ("перезапустись", "перезагрузись"):', start)
+        exit_branch = code[start:end]
+        self.assertIn('if config.TG_ENABLED and tg.is_worker_thread():', exit_branch)
+        self.assertIn('request_voice_shutdown()', exit_branch)
+        self.assertIn('threading.Thread(target=quit_mike, name="Mike-quit", daemon=True).start()', exit_branch)
+        self.assertIn('state["_quit_requested"] = True', exit_branch)
+        self.assertNotIn('quit_mike()', exit_branch)
+        compound_start = code.index("def run_compound(")
+        compound_end = code.index("\n\n# ----------", compound_start)
+        compound = code[compound_start:compound_end]
+        self.assertIn('if state.pop("_quit_requested", False):', compound)
+        self.assertIn('state.pop("_quit_requested", None)', code[code.index("def process_text("):])
+
     def test_shutdown_stops_telegram_and_task_dispatch_before_code_worker(self):
         mike_path = os.path.join(MIKE_DIR, "mike.py")
         with open(mike_path, encoding="utf-8") as source:
