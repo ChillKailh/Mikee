@@ -222,3 +222,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - **Regression coverage:** `_safe_args` verifies both `private` and camel-case `privateData` values are hidden, while preserving the existing Authorization, depth, list, and string bounds.
 - **Validation:** CI run **46670903012** on test commit `a9373de7a83e9828b58c5209c1fd7ecaaa31d00c` passed. Windows suite: **436 tests, 0 failures**; Linux syntax and Ruff passed. Run: https://github.com/ChillKailh/Mikee/actions/runs/46670903012. Diagnostics artifact was inspected and confirms `Тестов: 436, упало: 0; ИТОГ: всё в порядке`.
 - Main remains unchanged; no merge performed.
+
+
+## Follow-up checkpoint — search privacy and concurrent skill execution (2026-12-01)
+
+- **Search-query privacy:** expanded credential-label detection for session IDs, OAuth/authentication labels, private-key labels, and bearer-style values. Regression inputs cover session, refresh token, OAuth authorization/Bearer, private key, email and prior password cases. CI run **46671650015** passed on code commit `11624d65d03b4d9e8e4d99880e2edfdac05dc1c1` and test commit `92ea37d6fa2e815b6d8aacf8d93ff13801a0055c` (Windows and Linux syntax/Ruff).
+- **Skill recursion race:** recursion-depth tracking was process-global; independent concurrently executing skills could be incorrectly treated as nested/self-recursion when another worker was already at the maximum depth. Replaced with thread-local depth while preserving same-thread recursion limit and restoration.
+- **Regression:** a controlled concurrency test holds one recursive skill at maximum nesting and confirms a separate thread can execute an independent skill.
+- **Validation:** CI run **46672048247** passed on final code/test commit `851ae6bf947e42cb94fe013ac5fcaee811fe0270`: Windows mandatory checks **437 tests, 0 failures**; Linux syntax and Ruff passed. Diagnostics artifact `mike-ci-diagnostics` was downloaded and inspected; it reports `Тестов: 437, упало: 0; ИТОГ: всё в порядке`. Run: https://github.com/ChillKailh/Mikee/actions/runs/46672048247.
+- Main remains unchanged; no merge performed.
