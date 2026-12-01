@@ -456,3 +456,11 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Regression coverage expanded for `.envrc`/`.env.local` variants, OAuth/auth files, client-secret JSON, secret directories, service-account/default-credential files, Terraform state, private-key containers, and case variants.
 - An intermediate test-file edit produced syntax failures; logs identified the exact malformed test source. Restored `test_mike.py` from the previously green checkpoint and reapplied only the intended regression additions. Final CI run **46694906843 SUCCESS**: Windows **511 tests, 0 failures**; Linux syntax and Ruff passed; diagnostic artifact inspected (`checks.log`: 511 tests, 0 failures, all checks OK). https://github.com/ChillKailh/Mikee/actions/runs/46694906843
 - Validated code commit: `e4cee3cab501590c69753aa30574af3f530b88ed`. Current branch compare: **282 ahead, 0 behind**, 42 changed files; main remains `db0bac91034f3506c130e5150096a49a171a7ebe`. Work remains unmerged.
+
+
+## Phase 4 follow-up — broader identity/location MCP name guard (2026-12-01)
+
+- Extended the conservative MCP read-candidate name filter to refuse auto-approval for passport, SSN/social-security, national identity, birth-date, tax, location/geolocation/GPS and IP-address-related tool names (English and Russian fragments). This remains a name-only heuristic and does not replace explicit confirmations or the registry origin gate.
+- Added regression names for passport number, SSN, national ID, birthdate, tax records, location, GPS coordinates and IP address.
+- Changes committed to the work branch: policy commit d089732ab8534177c44a91ad982d55f259a7eb33; test commit e4363483a526fa7d1fadaaeb5dd89ffd03ec4504; token coverage follow-up c5f5dcc6f7215069ae2111dcca028e4bd55582fd.
+- **Validation pending:** GitHub combined-status query currently returns no checks for the new commit, and this session has no repository checkout to execute the Windows suite locally. Latest verified CI checkpoint remains run 46694906843 SUCCESS (511 Windows tests; syntax and Ruff passed). Do not treat this new regression set as CI-validated until checks run.
