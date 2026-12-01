@@ -152,9 +152,11 @@ class _PinnedHTTPHandler(urllib.request.HTTPHandler):
 class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
         _safe_url, addresses = _validate_url(req.full_url, resolve=True, return_addresses=True)
+        # The SSLContext already carries hostname verification settings. The
+        # HTTPSHandler has no _check_hostname attribute on supported Python versions.
         return self.do_open(
             _PinnedHTTPSConnection, req, pinned_ip=str(addresses[0]),
-            context=self._context, check_hostname=self._check_hostname)
+            context=self._context)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
