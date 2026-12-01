@@ -103,19 +103,20 @@ def start_generation_workers(targets, stop_event, existing_threads, *,
 
     factory = thread_factory or threading.Thread
     stop_event = threading.Event()
-    workers = [
-        factory(target=target, args=(stop_event,), name=name, daemon=True)
-        for target, name in targets
-    ]
+    workers = []
     started = []
     try:
+        # Construct the whole generation before starting it, but treat factory
+        # failures as startup failures too (no partially started generation).
+        workers = [
+            factory(target=target, args=(stop_event,), name=name, daemon=True)
+            for target, name in targets
+        ]
         for worker in workers:
             worker.start()
             started.append(worker)
     except Exception as exc:
         stop_event.set()
-        for worker in started:
-            worker.join(timeout=max(0.0, float(join_timeout)))
-        alive = [worker for worker in started if worker.is_alive()]
+        alive = join_threads_until_timeout(started, timeout=join_timeout)
         return False, stop_event, alive, exc
     return True, stop_event, workers, None

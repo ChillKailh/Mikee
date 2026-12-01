@@ -522,15 +522,55 @@ class TestServiceLifecycleStart(unittest.TestCase):
             (lambda _stop: None, name)
             for name in ("first", "broken", "never-started")
         )
-        started, event, alive, error = service_lifecycle.start_generation_workers(
-            targets, threading.Event(), [], thread_factory=FakeThread
-        )
+        join = service_lifecycle.join_threads_until_timeout
+        with mock.patch.object(service_lifecycle, "join_threads_until_timeout",
+                               wraps=join) as join_workers:
+            started, event, alive, error = service_lifecycle.start_generation_workers(
+                targets, threading.Event(), [], thread_factory=FakeThread,
+                join_timeout=0.25,
+            )
         self.assertFalse(started)
         self.assertIsInstance(error, RuntimeError)
         self.assertTrue(event.is_set())
         self.assertEqual(alive, [])
         self.assertEqual([worker.name for worker in created], ["first"])
         self.assertTrue(created[0].join_called)
+        join_workers.assert_called_once_with(created, timeout=0.25)
+
+    def test_generation_factory_failure_is_returned_without_starting_partial_workers(self):
+        constructed = []
+
+        class FakeThread:
+            def __init__(self, target, args, name, daemon):
+                self.name, self.started = name, False
+                constructed.append(self)
+
+            def start(self):
+                self.started = True
+
+            def is_alive(self):
+                return self.started
+
+        def factory(target, args, name, daemon):
+            if name == "broken-constructor":
+                raise RuntimeError("generation construction failed")
+            return FakeThread(target, args, name, daemon)
+
+        targets = (
+            (lambda _stop: None, "prepared"),
+            (lambda _stop: None, "broken-constructor"),
+            (lambda _stop: None, "never-prepared"),
+        )
+        started, event, workers, error = service_lifecycle.start_generation_workers(
+            targets, threading.Event(), [], thread_factory=factory
+        )
+        self.assertFalse(started)
+        self.assertTrue(event.is_set())
+        self.assertEqual(workers, [])
+        self.assertIsInstance(error, RuntimeError)
+        self.assertIn("construction failed", str(error))
+        self.assertEqual([worker.name for worker in constructed], ["prepared"])
+        self.assertFalse(any(worker.started for worker in constructed))
 
 
 class TestTelegramWorkerQueues(unittest.TestCase):
