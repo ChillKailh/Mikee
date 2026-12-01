@@ -110,3 +110,8 @@ Tool metadata title/description fields now reject control characters. Titles are
 ## Screen Agent sensitive-input guard update (2026-12-01)
 
 The typing refusal now recognizes additional credential/payment/security labels: passcode, credit card, bank account, security/access/authentication/backup codes, recovery phrase and private key, as well as password/PIN/CVV/OTP/2FA/seed. Tests include these labels and ordinary-text non-refusal. CI run 46688205663 passed 506 Windows tests with zero failures and Linux syntax/Ruff; diagnostics inspected. This remains a defensive text heuristic, not semantic guarantee or screen-wide secret detection.
+
+
+## Shared sensitive-text sanitizer extension (2026-12-01)
+
+The common sanitizer redacts more credential/security/payment field names when a value follows. Added unit coverage for PIN, Credit Card Number, Bank Account, Security Code, Recovery Phrase, Private Key and Backup Code, plus a normal-text preservation case. CI run 46688782566 passed 508 Windows tests with zero failures and Linux syntax/Ruff; diagnostic artifact inspected. It is still pattern-based and should not be treated as perfect secret detection.

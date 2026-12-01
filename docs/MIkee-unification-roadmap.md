@@ -395,3 +395,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Expanded the screen-agent input refusal patterns to cover passcode, credit card, bank account, security/access/authentication/backup codes, recovery phrases and private keys, alongside the prior password/PIN/CVV/OTP/2FA terms. The guard checks the user's task and proposed action context; ordinary text remains allowed.
 - Added regression coverage for common sensitive-field labels. The regex word-boundary for PIN was explicitly checked and corrected before CI.
 - CI run 46688205663 SUCCESS: Windows **506 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46688205663
+
+
+## Phase 1/4 follow-up — common sensitive-text sanitizer (2026-12-01)
+
+- Expanded the shared sensitive-text sanitizer to redact credential/payment/security field labels such as passcode, PIN, CVV/CVC, credit-card number, bank account, security/access/authentication/backup code, recovery phrase and seed phrase when followed by a value.
+- Added a dedicated regression test module covering seven named sensitive fields and ordinary non-sensitive text. The new cases were checked locally against the regex and then validated in CI.
+- CI run 46688782566 SUCCESS: Windows **508 tests, 0 failures**; Linux syntax and Ruff passed. Downloaded diagnostic artifact and inspected checks.log. Link: https://github.com/ChillKailh/Mikee/actions/runs/46688782566
