@@ -175,12 +175,12 @@ class TestIntegrationApprovalPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = os.path.join(temp, "integrations_allow.json")
             with open(path, "w", encoding="utf-8") as target:
-                json.dump(["safe", "bad\\nname"], target)
+                json.dump(["safe", "bad\nname"], target)
             self.assertEqual(integration_policy.load_integration_allowlist(path), set())
             with open(path, "w", encoding="utf-8") as target:
                 json.dump(["x" * 201], target)
             self.assertEqual(integration_policy.load_integration_allowlist(path), set())
-            self.assertFalse(integration_policy.add_integration_allowlist(path, "bad\\tname"))
+            self.assertFalse(integration_policy.add_integration_allowlist(path, "bad\tname"))
             self.assertFalse(integration_policy.add_integration_allowlist(path, "x" * 201))
 
     def test_allowlist_rejects_entry_count_over_limit(self):

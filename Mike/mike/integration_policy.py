@@ -16,6 +16,8 @@ _ALLOWLIST_MAX_NAME_LENGTH = 200
 def _valid_allowlist_name(item):
     return (isinstance(item, str) and 0 < len(item) <= _ALLOWLIST_MAX_NAME_LENGTH
             and not any(ord(char) < 32 or ord(char) == 127 for char in item))
+
+
 _READ_APPROVAL_REGISTRY = ToolRegistry()
 _READ_APPROVAL_REGISTRY.register(ToolDescriptor(
     "mcp.read_candidate", "mcp", "read", auto_approve=True
