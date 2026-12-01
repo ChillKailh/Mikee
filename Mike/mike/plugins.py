@@ -57,6 +57,19 @@ def _has_link_component(path):
     return False
 
 
+def _regex_trigger_is_safe(pattern: str) -> bool:
+    """Reject common catastrophic-backtracking forms before runtime matching."""
+    # Python's backtracking regex engine has no per-match timeout. Plugins are
+    # user-authored, so avoid nested repetition and quantified ambiguous groups.
+    nested_repeat = re.compile(
+        r"\\((?:[^()]|\\\\.)*(?:[+*]|\\{\\d+(?:,\\d*)?\\})(?:[^()]|\\\\.)*\\)(?:[+*]|\\{)"
+    )
+    quantified_alternation = re.compile(r"\\([^()]*(?:\\|)[^()]*\\)(?:[+*]|\\{)")
+    if re.search(r"\\\\[1-9]|\\(\\?[=!<]|\\(\\?P=", pattern):
+        return False
+    return not nested_repeat.search(pattern) and not quantified_alternation.search(pattern)
+
+
 def _load_py(path: str):
     """Read plugin metadata statically; do not execute plugin top-level code in Mike."""
     if os.path.getsize(path) > MAX_PLUGIN_BYTES:
@@ -89,6 +102,8 @@ def _load_py(path: str):
                 re.compile(trigger[3:])
             except re.error as exc:
                 raise ValueError("некорректное регулярное выражение в trigger") from exc
+            if not _regex_trigger_is_safe(trigger[3:]):
+                raise ValueError("небезопасное регулярное выражение в trigger")
     return {"triggers": triggers, "ps1": None, "path": path}
 
 def _safe_plugin_path(path):
@@ -147,6 +162,10 @@ def all_plugins() -> dict:
 
 def match(t: str, exclude=()):
     """Имя плагина для фразы или None. exclude — имена, которые не учитывать."""
+    # Bound regex matching cost on free-form messages; long texts are not
+    # treated as plugin commands.
+    if not isinstance(t, str) or len(t) > 512:
+        return None
     t = norm(t)
     if not t:
         return None
