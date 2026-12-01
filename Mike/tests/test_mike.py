@@ -58,12 +58,12 @@ class TestUIBridgeContract(unittest.TestCase):
             html_path = os.path.join(MIKE_DIR, filename)
             with open(html_path, encoding="utf-8") as source:
                 html.append(source.read())
-        javascript = "\\n".join(html)
+        javascript = "\n".join(html)
         javascript_methods = set(re.findall(
             r"\bapi\(\)\s*\.\s*([A-Za-z_]\w*)", javascript
         ))
         javascript_methods.update(re.findall(
-            r"window\\.pywebview\\.api\\.([A-Za-z_]\\w*)", javascript
+            r"window\.pywebview\.api\.([A-Za-z_]\w*)", javascript
         ))
         python_methods = {
             name for name in dir(ui.Api)
