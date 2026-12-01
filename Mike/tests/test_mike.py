@@ -6221,6 +6221,7 @@ class TestPlugins(unittest.TestCase):
     def test_plugin_rejects_nonstring_and_invalid_regex_triggers(self):
         bad_types = os.path.join(self.dir, "bad-types.py")
         bad_regex = os.path.join(self.dir, "bad-regex.py")
+        dangerous_regex = os.path.join(self.dir, "dangerous-regex.py")
         with open(bad_types, "w", encoding="utf-8") as f:
             f.write("TRIGGERS = [None]\ndef run(text):\n    return 'x'\n")
         with open(bad_regex, "w", encoding="utf-8") as f:
@@ -6228,8 +6229,10 @@ class TestPlugins(unittest.TestCase):
         loaded, errors = plugins.reload()
         self.assertNotIn("bad-types", loaded)
         self.assertNotIn("bad-regex", loaded)
+        self.assertNotIn("dangerous-regex", loaded)
         self.assertIn("bad-types", errors)
         self.assertIn("bad-regex", errors)
+        self.assertIn("dangerous-regex", errors)
 
     def test_plugin_directory_junction_is_rejected(self):
         with mock.patch.object(os.path, "isjunction", side_effect=lambda path: path == self.dir, create=True):
@@ -6249,6 +6252,9 @@ class TestPlugins(unittest.TestCase):
         self.assertIn("side-effect", loaded)
         self.assertNotIn("side-effect", errors)
         self.assertFalse(os.path.exists(marker))
+
+    def test_match_ignores_unbounded_free_form_text(self):
+        self.assertIsNone(plugins.match("a" * 513))
 
     def test_load_and_match(self):
         loaded, errors = plugins.reload()
