@@ -309,10 +309,13 @@ def handle(t: str, scheduler: Scheduler):
             h, mi = int(h), int(mi or 0)
             if h > 23 or mi > 59:
                 return "Время указано некорректно. Используйте часы от 0 до 23 и минуты от 00 до 59."
-            if part in ("дня", "вечера") and h < 12:
-                h += 12
-            elif part in ("утра", "ночи") and h == 12:
-                h = 0
+            if part:
+                if h < 1 or h > 12:
+                    return "Время с указанием утра, дня, вечера или ночи должно быть от 1 до 12."
+                if part in ("дня", "вечера"):
+                    h = h % 12 + 12
+                else:
+                    h = h % 12
             target = now.replace(hour=h, minute=mi, second=0, microsecond=0)
             if tomorrow or target <= now:
                 target += dt.timedelta(days=1)
