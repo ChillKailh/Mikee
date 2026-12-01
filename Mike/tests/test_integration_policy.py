@@ -40,6 +40,14 @@ class TestIntegrationAutoApproval(unittest.TestCase):
             "mcp__provider__list_contacts",
             "mcp__provider__get_email_address",
             "mcp__provider__find_personal_data",
+            "mcp__provider__get_passport_number",
+            "mcp__provider__search_ssn",
+            "mcp__provider__get_national_id",
+            "mcp__provider__get_birthdate",
+            "mcp__provider__get_tax_records",
+            "mcp__provider__get_location",
+            "mcp__provider__search_gps_coordinates",
+            "mcp__provider__get_ip_address",
         ):
             with self.subTest(name=name):
                 self.assertFalse(integration_policy.integration_auto_allowed(name))
