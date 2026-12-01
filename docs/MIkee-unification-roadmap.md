@@ -581,3 +581,16 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Branch comparison at audit start: `mikee-unification-work` was **331 commits ahead, 0 behind** `main`; base SHA remained `db0bac91034f3506c130e5150096a49a171a7ebe`. No changes were made to `main`.
 - Validation: documentation-only change. No application tests were run. The available commit-workflow lookup is PR-filtered and did not establish CI status for this direct branch commit; CI status is therefore **unconfirmed**.
 - Next priority: inspect Telegram pairing-code generation/verification and attempt throttling, then add focused tests before any behavior change. Separately review token-bearing URL handling and ensure diagnostics cannot emit request URLs.
+
+
+## Phase 5 security follow-up — Telegram pairing brute-force resistance (2026-12-01)
+
+- Confirmed in `Mike/mike/telegram_bot.py` that a six-digit pairing code previously had a 10-minute TTL but no failed-attempt ceiling. Telegram message handlers run concurrently, so code consumption and attempt accounting needed synchronization.
+- Added a five-failure limit per issued pairing code. The code is invalidated on the fifth wrong six-digit candidate; issuing a new code resets the counter. Pair verification, owner assignment and one-time code consumption are protected by a lock.
+- Pairing input now accepts only a bare six-digit code or Telegram's `/start 123456` payload. Unrelated text containing digits no longer gets normalized into a pairing candidate.
+- Added regression tests in `Mike/tests/test_mike.py`: lockout after five failures, strict input parsing, and concurrent attempts proving a code can be consumed only once.
+- Updated `Mike/README.md` to document the new pairing policy.
+- Commits on `mikee-unification-work`: implementation `eb11a708c73022b7de896f8db1d82c56e2a3489d`; tests `0d787074f06af8942186377444578e7e9e36ec83`; test formatting `a2d759248626723ac545479928e3e5b218012af2`; README `ce3725dd9e48832c23fec0ac02a758816a0820c1`.
+- Validation status: fetched and reviewed the resulting source and commit diffs. The repository's `Mike/tests/run_checks.py` runs syntax, Ruff and unittest, and the workflow defines Linux syntax/Ruff plus Windows tests. **Tests have not been executed in this environment**: no repository checkout/runtime is available, and a shallow clone attempt failed because the execution environment could not resolve `github.com`. GitHub combined commit-status lookup returned no status entries for the test commit at the time checked; CI is therefore **unconfirmed**, not green. Do not mark this task fully validated until the workflow result is checked.
+- Branch comparison after the changes: **337 commits ahead, 0 behind** `main`; base SHA remains `db0bac91034f3506c130e5150096a49a171a7ebe`. No merge or writes to `main`.
+- Next: verify CI for `0d787074f06af8942186377444578e7e9e36ec83` (or the latest branch commit), then continue the Telegram token-bearing URL/logging audit and add targeted tests only if a concrete gap is confirmed.
