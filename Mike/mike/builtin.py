@@ -299,32 +299,31 @@ _READ_COMMAND_REGISTRY.register(ToolDescriptor(
 ))
 
 
+def _read_tool_allowed(tool_name: str) -> bool:
+    descriptor = _READ_COMMAND_REGISTRY.get(tool_name)
+    decision = _READ_COMMAND_REGISTRY.evaluate(tool_name)
+    return bool(descriptor is not None and descriptor.origin == "builtin"
+                and descriptor.effect == "read" and decision.auto_allowed)
+
+
 def handle_read_command(t: str):
     """Dispatch only explicitly registered, side-effect-free built-in queries."""
     tool_name = next((name for name, pattern in _READ_COMMANDS if pattern.search(t)), None)
-    if tool_name is None:
+    if tool_name is not None:
+        if not _read_tool_allowed(tool_name):
+            return None
+        now = dt.datetime.now()
+        if tool_name == "builtin.current_time":
+            return f"Сейчас {now:%H:%M}."
+        if tool_name == "builtin.current_date":
+            return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
         return None
-    descriptor = _READ_COMMAND_REGISTRY.get(tool_name)
-    decision = _READ_COMMAND_REGISTRY.evaluate(tool_name)
-    if (descriptor is None or descriptor.origin != "builtin" or descriptor.effect != "read"
-            or not decision.auto_allowed):
-        return None
-
-    now = dt.datetime.now()
-    if tool_name == "builtin.current_time":
-        return f"Сейчас {now:%H:%M}."
-    if tool_name == "builtin.current_date":
-        return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
 
     # The existing calculator accepts only a bounded arithmetic AST; unrelated
     # natural-language text returns None and continues through the normal route.
-    descriptor = _READ_COMMAND_REGISTRY.get("builtin.calculate")
-    decision = _READ_COMMAND_REGISTRY.evaluate("builtin.calculate")
-    if (descriptor is None or descriptor.origin != "builtin" or descriptor.effect != "read"
-            or not decision.auto_allowed):
+    if not _read_tool_allowed("builtin.calculate"):
         return None
     return calc(t)
-
 
 def handle(t: str, scheduler: Scheduler):
     """t — нормализованный текст команды. Возвращает ответ или None, если это не встроенная команда."""
