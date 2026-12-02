@@ -288,6 +288,7 @@ class TestUIBridgeContract(unittest.TestCase):
         self.assertIn('ui_dictate, "ui-dictation"', code)
         self.assertIn('ui.on_quick = _quick_ask_tracked', code)
         self.assertIn('_LONG_TASKS.call(quick_ask, args=(text,), name="quick-ask")', code)
+        self.assertIn("ui.on_action = _ui_user_action", code)
         self.assertIn('_LONG_TASKS.wait(timeout=timeout, allow_current=True)', code)
 
     def test_voice_exit_hands_off_shutdown_and_stops_compound_commands(self):
@@ -378,6 +379,7 @@ class TestUIBridgeContract(unittest.TestCase):
             on_text=lambda value: calls.append(("text", value)),
             on_dictate=lambda: calls.append(("dictate",)),
             on_restart=lambda: calls.append(("restart",)),
+            on_action=lambda kind, arg: calls.append(("action", kind, arg)) or True,
             on_code_action=lambda kind, arg: calls.append((kind, arg)),
             on_code_info=lambda: {"busy": False},
         )
@@ -389,16 +391,27 @@ class TestUIBridgeContract(unittest.TestCase):
             self.assertEqual(api.code_action("send", "task"), {"busy": False})
             self.assertIsNone(api.code_action("approve", {"id": "42"}))
         self.assertEqual(calls, [
-            ("text", "123"), ("dictate",), ("restart",),
+            ("text", "123"), ("dictate",), ("action", "app_restart", None), ("restart",),
             ("send", "task"), ("approve", {"id": "42"}),
         ])
+        denied_restart = mock.Mock()
+        denied_api = ui.Api(SimpleNamespace(
+            on_action=lambda _kind, _arg: False, on_restart=denied_restart,
+        ))
+        self.assertFalse(denied_api.restart())
+        denied_restart.assert_not_called()
 
     def test_settings_errors_are_returned_without_breaking_bridge(self):
         import ui
         from types import SimpleNamespace
 
-        stub = SimpleNamespace(on_save_settings=lambda _changes: True)
+        save = mock.Mock(return_value=True)
+        stub = SimpleNamespace(on_save_settings=save, on_action=lambda _kind, _arg: False)
         api = ui.Api(stub)
+        self.assertFalse(api.save_settings({"theme": "dark"})["restart"])
+        self.assertEqual(save.call_count, 0)
+
+        stub.on_action = lambda kind, _arg: kind == "settings_save"
         self.assertEqual(api.save_settings({"theme": "dark"}), {"restart": True})
 
         def invalid(_changes):
@@ -415,12 +428,57 @@ class TestUIBridgeContract(unittest.TestCase):
         import ui
         from types import SimpleNamespace
 
-        api = ui.Api(SimpleNamespace())
+        action = mock.Mock(return_value=True)
+        api = ui.Api(SimpleNamespace(on_action=action))
         with mock.patch.object(ui.webbrowser, "open") as open_browser:
             self.assertTrue(api.open_url("javascript:alert(1)"))
             self.assertTrue(api.open_url("file:///C:/Windows/win.ini"))
             self.assertTrue(api.open_url("https://example.test/path"))
         open_browser.assert_called_once_with("https://example.test/path")
+        action.assert_called_once_with("open_url", "https://example.test/path")
+
+    def test_open_path_requires_permission_before_launch(self):
+        import ui
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "readme.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("test")
+            action = mock.Mock(return_value=False)
+            api = ui.Api(SimpleNamespace(on_action=action))
+            with mock.patch.object(ui.shutil, "which", return_value="code"), \
+                    mock.patch.object(ui.subprocess, "Popen") as launch:
+                self.assertFalse(api.open_path(path))
+                launch.assert_not_called()
+                action.assert_called_once_with("open_path", path)
+
+                action.return_value = True
+                self.assertTrue(api.open_path(path))
+                launch.assert_called_once_with(
+                    ["code", "-g", path], creationflags=ui.subprocess.CREATE_NO_WINDOW,
+                )
+
+    def test_clear_history_requires_permission_before_mutation(self):
+        import ui
+        from types import SimpleNamespace
+
+        cleared, notified = [], []
+        action = mock.Mock(return_value=False)
+        stub = SimpleNamespace(
+            on_action=action,
+            on_clear_history=lambda: notified.append(True),
+            clear_history=lambda: cleared.append(True),
+        )
+        api = ui.Api(stub)
+        self.assertFalse(api.clear_history())
+        self.assertEqual(cleared, [])
+        self.assertEqual(notified, [])
+
+        action.return_value = True
+        self.assertTrue(api.clear_history())
+        self.assertEqual(cleared, [True])
+        self.assertEqual(notified, [True])
 
 
 class TestCodeModuleImportContract(unittest.TestCase):

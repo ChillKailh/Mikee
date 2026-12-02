@@ -4270,6 +4270,21 @@ def ui_overview():
 
 
 _UI_ACTION_DESCRIPTORS = {
+    "clear_history": tool_registry.ToolDescriptor(
+        "memory.clear_history", "builtin", "destructive", title="Очистить историю диалога",
+    ),
+    "settings_save": tool_registry.ToolDescriptor(
+        "settings.write", "builtin", "write", title="Сохранить настройки", sensitive=True,
+    ),
+    "open_url": tool_registry.ToolDescriptor(
+        "desktop.open_url", "desktop", "system", title="Открыть ссылку в браузере",
+    ),
+    "open_path": tool_registry.ToolDescriptor(
+        "desktop.open_path", "desktop", "system", title="Открыть файл или папку",
+    ),
+    "app_restart": tool_registry.ToolDescriptor(
+        "desktop.restart", "desktop", "system", title="Перезапустить Mike",
+    ),
     "open_agent_skills": tool_registry.ToolDescriptor(
         "desktop.open_skill_folder", "desktop", "system", title="Открыть папку навыков",
     ),
@@ -4391,6 +4406,9 @@ def ui_action(kind: str, arg, explicit_consent=False):
         if kind in ("mcp_secret_save", "skill_save"):
             return {"ok": False, "error": "Действие требует явного разрешения пользователя."}
         return False
+    if kind in ("clear_history", "settings_save", "open_url", "open_path", "app_restart"):
+        # Api выполняет действие только после того, как прошёл этот общий permission callback.
+        return True
     if kind == "open_agent_skills":
         folder = agent_extensions.global_skill_dir()
         os.makedirs(folder, exist_ok=True)

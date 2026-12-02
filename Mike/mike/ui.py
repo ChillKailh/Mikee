@@ -66,6 +66,9 @@ class Api:
     def __init__(self, ui):
         self._ui = ui
 
+    def _authorize_action(self, kind, arg=None):
+        return bool(self._ui.on_action and self._ui.on_action(str(kind), arg))
+
     def send_text(self, text):
         if self._ui.on_text:
             threading.Thread(target=self._ui.on_text, args=(str(text),), daemon=True).start()
@@ -77,6 +80,8 @@ class Api:
         return True
 
     def clear_history(self):
+        if not self._authorize_action("clear_history"):
+            return False
         self._ui.clear_history()
         if self._ui.on_clear_history:
             self._ui.on_clear_history()
@@ -123,6 +128,8 @@ class Api:
         """Возвращает {"restart": bool} — нужен ли перезапуск для применения."""
         if not self._ui.on_save_settings or not isinstance(changes, dict):
             return {"restart": False}
+        if not self._authorize_action("settings_save", sorted(str(key) for key in changes)):
+            return {"restart": False, "error": "Настройки не сохранены: требуется разрешение пользователя."}
         try:
             result = self._ui.on_save_settings(changes)
         except (ValueError, TypeError) as exc:
@@ -151,12 +158,16 @@ class Api:
     def open_url(self, url):
         """Ссылка из ответа — в браузере (только http/https)."""
         if isinstance(url, str) and url.startswith(("http://", "https://")):
+            if not self._authorize_action("open_url", url):
+                return False
             webbrowser.open(url)
         return True
 
     def open_path(self, path):
         """Файл или папка проекта: в VS Code, если он установлен, иначе — программой Windows."""
         if not isinstance(path, str) or not os.path.exists(path):
+            return False
+        if not self._authorize_action("open_path", path):
             return False
         code_cli = shutil.which("code")
         # исполняемое не запускаем: окно только показывает файлы (защита, если в окно попадёт чужой код)
@@ -187,6 +198,8 @@ class Api:
         return self._ui.on_code_action(str(kind), arg)
 
     def restart(self):
+        if not self._authorize_action("app_restart"):
+            return False
         if self._ui.on_restart:
             threading.Thread(target=self._ui.on_restart, daemon=True).start()
         return True
