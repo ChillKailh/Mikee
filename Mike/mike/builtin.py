@@ -318,6 +318,8 @@ def handle(t: str, scheduler: Scheduler):
     if read_reply is not None:
         return read_reply
 
+    # Remaining built-ins may use the current time to calculate reminder deadlines.
+    now = dt.datetime.now()
     tn = words_to_numbers(t)
 
     # таймер
