@@ -2970,6 +2970,21 @@ class TestBuiltin(unittest.TestCase):
             self.assertTrue(builtin.handle_read_command("какое сегодня число").startswith("Сегодня"))
             self.assertIsNone(builtin.handle_read_command("поставь таймер на одну минуту"))
 
+    def test_calculator_is_dispatched_through_read_only_registry(self):
+        from tool_registry import ToolRegistry
+
+        descriptor = builtin._READ_COMMAND_REGISTRY.get("builtin.calculate")
+        self.assertIsNotNone(descriptor)
+        self.assertEqual(descriptor.origin, "builtin")
+        self.assertEqual(descriptor.effect, "read")
+        self.assertTrue(builtin._READ_COMMAND_REGISTRY.evaluate("builtin.calculate").auto_allowed)
+        self.assertEqual(builtin.handle("сколько будет 17*23?", self.s), "391")
+
+        limited_registry = ToolRegistry()
+        limited_registry.register(builtin._READ_COMMAND_REGISTRY.get("builtin.current_time"))
+        with mock.patch.object(builtin, "_READ_COMMAND_REGISTRY", limited_registry):
+            self.assertIsNone(builtin.handle_read_command("сколько будет 17*23?"))
+
     def test_timer(self):
         r = builtin.handle("поставь таймер на пять минут", self.s)
         self.assertIn("5 мин", r)
