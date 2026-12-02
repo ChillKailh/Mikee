@@ -291,6 +291,12 @@ for _name, _pattern in _READ_COMMANDS:
         description="Pure read-only built-in query.",
         auto_approve=True,
     ))
+_READ_COMMAND_REGISTRY.register(ToolDescriptor(
+    "builtin.calculate", "builtin", "read",
+    title="calculate",
+    description="Evaluate a bounded arithmetic AST without executing arbitrary code.",
+    auto_approve=True,
+))
 
 
 def handle_read_command(t: str):
@@ -309,7 +315,15 @@ def handle_read_command(t: str):
         return f"Сейчас {now:%H:%M}."
     if tool_name == "builtin.current_date":
         return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
-    return None
+
+    # The existing calculator accepts only a bounded arithmetic AST; unrelated
+    # natural-language text returns None and continues through the normal route.
+    descriptor = _READ_COMMAND_REGISTRY.get("builtin.calculate")
+    decision = _READ_COMMAND_REGISTRY.evaluate("builtin.calculate")
+    if (descriptor is None or descriptor.origin != "builtin" or descriptor.effect != "read"
+            or not decision.auto_allowed):
+        return None
+    return calc(t)
 
 
 def handle(t: str, scheduler: Scheduler):
