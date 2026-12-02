@@ -419,8 +419,9 @@ def _run(spec: dict, speak, show, command, ask, task) -> str:
                     show(answer)
                 reply = answer
         except Exception as e:
-            print(f"навык «{spec['name']}», шаг {t}: {e}")
-            return f"Шаг «{t}» не выполнился: {e}"
+            error_type = type(e).__name__
+            print(f"навык «{spec['name']}», шаг {t}: {error_type}")
+            return f"Шаг «{t}» не выполнился ({error_type})."
     if not spec.get("reply") and len(said) == 1:
         return said[0]        # навык из одной команды отвечает её словами («Сейчас 15:20»)
     return reply

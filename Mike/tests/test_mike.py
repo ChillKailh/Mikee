@@ -6485,6 +6485,23 @@ class TestSkillCommands(unittest.TestCase):
         self.assertEqual(spoken, [])
         self.assertEqual(failed.call_count, 1)
 
+    def test_powershell_timeout_does_not_leak_script(self):
+        secret = "API_TOKEN=do-not-log"
+        spec = {"name": "script", "triggers": ["script"],
+                "steps": [{"type": "powershell", "script": secret}]}
+
+        def timeout(command, **_kwargs):
+            raise skills.subprocess.TimeoutExpired(command, 60)
+
+        with (
+            mock.patch.object(skills.subprocess, "run", side_effect=timeout),
+            mock.patch("builtins.print") as logged,
+        ):
+            result = skills.run(spec, speak=lambda _text: None)
+        self.assertIn("TimeoutExpired", result)
+        self.assertNotIn(secret, result)
+        self.assertNotIn(secret, str(logged.call_args))
+
     def test_recursion_stops(self):
         spec = {"name": "петля", "triggers": ["петля"], "steps": [{"type": "command", "text": "петля"}]}
         calls = []
