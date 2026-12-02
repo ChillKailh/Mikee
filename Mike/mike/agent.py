@@ -219,14 +219,14 @@ class Agent:
             return True
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or keys in ("alt+f4", "delete", "shift+delete")
 
-    def _permission_decision(self, step: dict):
+    def _permission_decision(self, step: dict, explicit_consent=False):
         descriptor = tool_registry.ToolDescriptor(
             "screen_agent.action", "screen_agent", "write",
             title="Действие экранного агента",
             description="Управление интерфейсом по явной задаче пользователя.",
         )
         return tool_registry.PERMISSIONS.evaluate_descriptor(
-            descriptor, explicit_consent=not self.needs_confirm(step),
+            descriptor, explicit_consent=explicit_consent or not self.needs_confirm(step),
         )
 
     def run(self, goal: str, max_steps: int = 15) -> str:
@@ -269,6 +269,7 @@ class Agent:
                 if act == "type" and sensitive_input(goal, step):
                     return "Здесь нужен пароль или платёжные данные — их я не ввожу. Введите сами и дайте задачу снова."
                 permission = self._permission_decision(step)
+                explicit_consent = False
                 if permission.requires_confirmation:
                     title = f"Агент: {step.get('target') or act}"
                     detail = f"{note}\nДействие: {act}" + (f" «{step.get('text')}»" if step.get("text") else "") + \
@@ -277,8 +278,12 @@ class Agent:
                         if self.cancelled:
                             return "Остановлено по вашей команде."
                         return "Остановился: вы не разрешили это действие."
+                    explicit_consent = True
                 if self.cancelled:
                     return "Остановлено по вашей команде."
+                permission = self._permission_decision(step, explicit_consent=explicit_consent)
+                if not permission.authorized:
+                    return "Остановился: общий реестр не разрешил это действие."
                 result = self._do(step, scale, w, h)
                 history.append(f"{i}. {act} {step.get('name', '') or step.get('target', '') or step.get('keys', '') or ''} — {note}"
                                + (f" → {result}" if result else ""))

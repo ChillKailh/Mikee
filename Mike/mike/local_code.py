@@ -727,9 +727,10 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
             descriptor = permission_registry.get(name)
             if descriptor is None:
                 raise ProjectPathError("Инструмент не зарегистрирован для этого запроса.")
-            decision = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor)
-            if descriptor.effect == "read" and not decision.auto_allowed:
+            permission = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor)
+            if descriptor.effect == "read" and not permission.authorized:
                 raise ProjectPathError("Read-инструмент не получил разрешение по реестру.")
+            explicit_consent = False
             if approval_denied:
                 raise ProjectPathError("Операция остановлена после отказа в предыдущем подтверждении.")
             if cancel and cancel():
@@ -744,14 +745,15 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                     approval_denied = True
                     raise ProjectPathError("Нет окна Mike для подтверждения команды.")
                 approval_tool, approval_input = _approval_input(project, name, args)
-                decision = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
+                approval = approve({"tool_name": approval_tool, "input": approval_input, "_origin": "code"}) or {}
                 if cancel and cancel():
                     approval_denied = True
                     operation_cancelled = True
                     raise ProjectPathError("Операция отменена пользователем.")
-                if not decision.get("allow"):
+                if not approval.get("allow"):
                     approval_denied = True
-                    raise ProjectPathError(decision.get("message") or "Пользователь отклонил команду.")
+                    raise ProjectPathError(approval.get("message") or "Пользователь отклонил команду.")
+                explicit_consent = True
             if name in ("write_file", "edit_file", "remember_project", "write_skill"):
                 if not writable:
                     approval_denied = True
@@ -761,17 +763,27 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                         approval_denied = True
                         raise ProjectPathError("Нет подключённого окна для одобрения правки.")
                     tool_name, inp = _approval_input(project, name, args)
-                    decision = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
+                    approval = approve({"tool_name": tool_name, "input": inp, "_origin": "code"}) or {}
                     if cancel and cancel():
                         approval_denied = True
                         operation_cancelled = True
                         raise ProjectPathError("Операция отменена пользователем.")
-                    if not decision.get("allow"):
+                    if not approval.get("allow"):
                         approval_denied = True
-                        raise ProjectPathError(decision.get("message") or "Пользователь отклонил правку.")
+                        raise ProjectPathError(approval.get("message") or "Пользователь отклонил правку.")
+                    explicit_consent = True
+                else:
+                    # The user selected "accept edits" for this Code Agent request.
+                    explicit_consent = True
             if cancel and cancel():
                 approval_denied = True
                 raise ProjectPathError("Операция отменена пользователем.")
+            permission = tool_registry.PERMISSIONS.evaluate_descriptor(
+                descriptor, explicit_consent=explicit_consent,
+            )
+            if not permission.authorized:
+                approval_denied = True
+                raise ProjectPathError("Инструмент не получил разрешение по общему реестру.")
             result = _execute(project, name, args, cancel=cancel)
             if name in ("write_file", "edit_file"):
                 edited.add(safe_project_path(project, args.get("path", "")))

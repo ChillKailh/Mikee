@@ -2420,6 +2420,8 @@ class TestLocalCodeSafety(unittest.TestCase):
         execute.assert_not_called()
 
     def test_approved_command_runs_in_project_folder(self):
+        import tool_registry
+
         replies = [
             {"message": {"role": "assistant", "content": "", "tool_calls": [{
                 "function": {"name": "run_command", "arguments": {"command": ["python", "--version"]}}
@@ -2428,12 +2430,20 @@ class TestLocalCodeSafety(unittest.TestCase):
         ]
         approved = []
         with mock.patch.object(local_llm, "chat", side_effect=replies), \
-                mock.patch.object(local_code, "_run_command", return_value="Код выхода: 0.") as execute:
+                mock.patch.object(local_code, "_run_command", return_value="Код выхода: 0.") as execute, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate:
             result = local_code.run("проверь Python", self.project, "acceptEdits", [],
                                     approve=lambda payload: approved.append(payload) or {"allow": True})
         self.assertTrue(result["ok"])
         execute.assert_called_once_with(self.project, {"command": ["python", "--version"]}, cancel=None)
         self.assertEqual(approved[0]["input"]["working_dir"], os.path.realpath(self.project))
+        command_consent = [call.kwargs.get("explicit_consent", False)
+                           for call in evaluate.call_args_list
+                           if call.args and call.args[0].name == "run_command"]
+        self.assertEqual(command_consent, [False, True])
 
     def test_cancel_before_local_tool_prevents_file_write(self):
         def fake_chat(_messages, **kwargs):
@@ -2752,16 +2762,26 @@ class TestLocalCodeSafety(unittest.TestCase):
         self.assertIn("не получило подтверждение", result["text"])
 
     def test_accept_edits_writes_without_prompting(self):
+        import tool_registry
+
         replies = [
             {"message": {"role": "assistant", "content": "", "tool_calls": [{
                 "function": {"name": "write_file", "arguments": {"path": "result.txt", "content": "ok"}}
             }]}},
             {"message": {"role": "assistant", "content": "Файл создан."}},
         ]
-        with mock.patch.object(local_llm, "chat", side_effect=replies):
+        with mock.patch.object(local_llm, "chat", side_effect=replies), \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate:
             result = local_code.run("создай result.txt", self.project, "acceptEdits", [],
                                     approve=lambda _payload: self.fail("approval should not be requested"))
         self.assertTrue(result["ok"])
+        write_consent = [call.kwargs.get("explicit_consent", False)
+                         for call in evaluate.call_args_list
+                         if call.args and call.args[0].name == "write_file"]
+        self.assertEqual(write_consent, [False, True])
         with open(os.path.join(self.project, "result.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "ok")
 
@@ -5097,11 +5117,37 @@ class TestAgentAndDiary(unittest.TestCase):
         safe_decision = a._permission_decision(safe_step)
         self.assertFalse(safe_decision.requires_confirmation)
         self.assertTrue(safe_decision.authorized)
-        risky_decision = a._permission_decision({"action": "click", "target": "Отправить"})
+        risky_step = {"action": "click", "target": "Отправить"}
+        risky_decision = a._permission_decision(risky_step)
         self.assertTrue(risky_decision.requires_confirmation)
+        self.assertFalse(risky_decision.authorized)
+        self.assertTrue(a._permission_decision(risky_step, explicit_consent=True).authorized)
         self.assertTrue(agent.SECRET.search("поле Пароль"))
         with self.assertRaises(ValueError):
             a.parse('{"action": "format_disk"}')
+
+    def test_agent_rechecks_shared_policy_after_explicit_confirmation(self):
+        import agent
+        import tool_registry
+
+        a = agent.Agent(
+            lambda *_args: '{"action":"click","x":10,"y":20,"target":"Отправить"}',
+            lambda *_args: True, lambda *_args: None, lambda *_args: None,
+        )
+        a._shot = lambda: (100, 100, 1.0)
+        actions = []
+        a._do = lambda step, _scale, _width, _height: actions.append(step) or "нажал"
+        with mock.patch.object(
+            tool_registry.PERMISSIONS, "evaluate_descriptor",
+            wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+        ) as evaluate:
+            a.run("нажми Отправить", max_steps=1)
+
+        consent = [call.kwargs.get("explicit_consent", False)
+                   for call in evaluate.call_args_list
+                   if call.args and call.args[0].name == "screen_agent.action"]
+        self.assertEqual(consent, [False, True])
+        self.assertEqual(len(actions), 1)
 
     def test_agent_detects_preexisting_terminal_before_keyboard_input(self):
         import agent
