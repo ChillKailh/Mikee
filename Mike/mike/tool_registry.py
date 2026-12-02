@@ -52,6 +52,7 @@ class ToolDecision:
     auto_allowed: bool
     requires_confirmation: bool
     reason: str
+    authorized: bool = False
 
 
 class ToolRegistry:
@@ -86,12 +87,23 @@ class ToolRegistry:
         with self._lock:
             return tuple(self._tools[name] for name in sorted(self._tools))
 
-    def evaluate(self, name):
+    def evaluate_descriptor(self, descriptor, explicit_consent=False):
+        """Evaluate registered or per-call metadata through the same fail-closed policy."""
+        if not isinstance(descriptor, ToolDescriptor):
+            return ToolDecision(False, True, "unknown tool: fail closed")
+        if (descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive
+                and descriptor.origin in _AUTO_APPROVAL_ORIGINS):
+            return ToolDecision(True, False, "explicitly configured non-sensitive read", True)
+        if explicit_consent is True:
+            return ToolDecision(False, False, "explicit user consent", True)
+        return ToolDecision(False, True, "confirmation required")
+
+    def evaluate(self, name, explicit_consent=False):
         """Unknown tools and all unconfigured tools require explicit confirmation."""
         descriptor = self.get(name)
         if descriptor is None:
             return ToolDecision(False, True, "unknown tool: fail closed")
-        if (descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive
-                and descriptor.origin in _AUTO_APPROVAL_ORIGINS):
-            return ToolDecision(True, False, "explicitly configured non-sensitive read")
-        return ToolDecision(False, True, "confirmation required")
+        return self.evaluate_descriptor(descriptor, explicit_consent=explicit_consent)
+
+
+PERMISSIONS = ToolRegistry()

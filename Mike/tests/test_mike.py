@@ -3240,12 +3240,12 @@ class TestSkills(unittest.TestCase):
                 entered_deep.set()
                 release_deep.wait(timeout=3)
                 return "deep"
-            return skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command)
+            return skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command, explicit_consent=True)
 
         recursive_result = []
         worker = threading.Thread(
             target=lambda: recursive_result.append(
-                skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command)),
+                skills.run(recursive_spec, speak=lambda _t: None, command=recursive_command, explicit_consent=True)),
             daemon=True,
         )
         worker.start()
@@ -5092,7 +5092,13 @@ class TestAgentAndDiary(unittest.TestCase):
         self.assertTrue(a.needs_confirm({"action": "click", "target": "Delete file"}))
         self.assertTrue(a.needs_confirm({"action": "key", "keys": "alt+f4"}))
         self.assertTrue(a.needs_confirm({"action": "click", "target": "Войти в аккаунт"}))
-        self.assertFalse(a.needs_confirm({"action": "click", "target": "Поле поиска"}))
+        safe_step = {"action": "click", "target": "Поле поиска"}
+        self.assertFalse(a.needs_confirm(safe_step))
+        safe_decision = a._permission_decision(safe_step)
+        self.assertFalse(safe_decision.requires_confirmation)
+        self.assertTrue(safe_decision.authorized)
+        risky_decision = a._permission_decision({"action": "click", "target": "Отправить"})
+        self.assertTrue(risky_decision.requires_confirmation)
         self.assertTrue(agent.SECRET.search("поле Пароль"))
         with self.assertRaises(ValueError):
             a.parse('{"action": "format_disk"}')
@@ -5530,12 +5536,12 @@ class TestSelfBuild(unittest.TestCase):
         self.assertIn("```python", self.sb.describe(res))
         self.sb.install(res)
         self.assertEqual(self.p.match("брось кубик"), res["name"])
-        self.assertTrue(self.p.run(res["name"], "брось кубик").startswith("Выпало"))
+        self.assertTrue(self.p.run(res["name"], "брось кубик", explicit_consent=True).startswith("Выпало"))
         v2 = dict(res, code=self.GOOD.replace("Выпало", "Число"))
         self.sb.install(v2)
-        self.assertTrue(self.p.run(res["name"]).startswith("Число"))
+        self.assertTrue(self.p.run(res["name"], explicit_consent=True).startswith("Число"))
         self.assertIn("Вернул", self.sb.rollback("бросать кубик"))
-        self.assertTrue(self.p.run(res["name"]).startswith("Выпало"))
+        self.assertTrue(self.p.run(res["name"], explicit_consent=True).startswith("Выпало"))
         self.assertEqual(self.sb.find_installed("кубик"), res["name"])   # по одному слову из имени
         self.assertIn("Убрал", self.sb.remove("кубик"))
         self.assertIsNone(self.p.match("брось кубик"))
@@ -6430,6 +6436,90 @@ class TestSkillCommands(unittest.TestCase):
     def setUp(self):
         skills.SKILLS_DIR = tempfile.mkdtemp()
 
+    def test_protected_skill_save_grants_only_the_reviewed_plan(self):
+        spec = {"name": "Защищённый", "triggers": ["защищённый"],
+                "steps": [{"type": "powershell", "script": "Write-Output ok"}]}
+        with self.assertRaisesRegex(ValueError, "подтвердить разрешение"):
+            skills.save(spec)
+        skills.save(spec, authorize=True)
+        saved = skills.load_all()[0]
+        self.assertTrue(skills.has_execution_grant(saved))
+        changed = json.loads(json.dumps(saved))
+        changed["steps"][0]["script"] = "Write-Output changed"
+        self.assertFalse(skills.has_execution_grant(changed))
+        imported, error = skills.parse_import(json.dumps(saved, ensure_ascii=False))
+        self.assertIsNone(error)
+        self.assertNotIn("_execution_grant", imported)
+        self.assertFalse(skills.has_execution_grant(imported))
+
+    def test_save_confirmation_is_bound_to_the_reviewed_plan(self):
+        import mike
+
+        spec = {"name": "Изменённый", "triggers": ["изменённый"],
+                "steps": [{"type": "powershell", "script": "Write-Output ok"}]}
+        pending = {}
+        with (
+            mock.patch.object(mike, "set_pending", side_effect=lambda value: pending.update(value)),
+            mock.patch.object(mike.ui, "add"),
+            mock.patch.object(mike.ui, "show"),
+        ):
+            mike.ask_save_skill(spec)
+        self.assertEqual(pending["fingerprint"], skills.execution_fingerprint(spec))
+
+        pending["spec"]["steps"][0]["script"] = "Write-Output changed"
+        with mock.patch.object(skills, "save") as save:
+            result = mike.confirm_pending(pending)
+        self.assertIn("изменился после подтверждения", result)
+        save.assert_not_called()
+
+    def test_protected_skill_execution_fails_closed_before_side_effects(self):
+        calls = []
+        spec = {"name": "Требует разрешения", "triggers": ["разрешение"],
+                "steps": [{"type": "command", "text": "удали файл"}]}
+        denied = skills.run(spec, speak=lambda _text: None, command=lambda phrase: calls.append(phrase))
+        self.assertIn("не запущен", denied)
+        self.assertEqual(calls, [])
+        allowed = skills.run(
+            spec, speak=lambda _text: None, command=lambda phrase: calls.append(phrase) or "готово",
+            explicit_consent=True,
+        )
+        self.assertEqual(calls, ["удали файл"])
+        self.assertEqual(allowed, "готово")
+
+    def test_ui_and_background_paths_require_a_saved_grant(self):
+        import mike
+
+        spec = {"name": "UI protected", "triggers": ["UI protected"],
+                "steps": [{"type": "powershell", "script": "Write-Output ok"}]}
+        legacy = json.loads(json.dumps(spec))
+        with (
+            mock.patch.object(skills, "SKILLS_DIR", tempfile.mkdtemp()),
+            mock.patch.object(mike, "register_skill_hotkeys"),
+            mock.patch.object(mike.ui, "info"),
+        ):
+            rejected = mike.ui_action("skill_save", {"spec": spec})
+            self.assertFalse(rejected["ok"])
+            self.assertIn("подтвердить", rejected["error"])
+
+            with open(skills._path(spec["name"]), "w", encoding="utf-8") as f:
+                json.dump(legacy, f)
+            with mock.patch.object(mike, "run_skill_background") as background:
+                denied = mike.ui_action("skill_run", spec["name"])
+                self.assertFalse(denied["ok"])
+                background.assert_not_called()
+
+            with (
+                mock.patch.object(mike.ui, "add"),
+                mock.patch.object(mike.ui, "toast"),
+                mock.patch.object(mike._LONG_TASKS, "start") as start,
+            ):
+                self.assertFalse(mike.run_skill_background(legacy, "по расписанию"))
+                start.assert_not_called()
+
+            accepted = mike.ui_action("skill_save", {"spec": spec, "authorize": True})
+            self.assertTrue(accepted["ok"])
+            self.assertTrue(skills.has_execution_grant(skills.load_all()[0]))
+
     def test_skill_validation_limits_and_types(self):
         valid = {"name": "x", "triggers": ["x"], "steps": [{"type": "wait", "seconds": 2}]}
         self.assertTrue(skills.validate(valid)[0])
@@ -6464,14 +6554,14 @@ class TestSkillCommands(unittest.TestCase):
         spec = {"name": "двойной", "triggers": ["двойной"],
                 "steps": [{"type": "command", "text": "раз"}, {"type": "command", "text": "два"}]}
         self.assertTrue(skills.validate(spec)[0])
-        r = skills.run(spec, speak=lambda t: None, command=lambda p: done.append(p) or "")
+        r = skills.run(spec, speak=lambda t: None, command=lambda p: done.append(p) or "", explicit_consent=True)
         self.assertEqual(done, ["раз", "два"])
         self.assertEqual(r, "Готово.")
         # одна команда — навык отвечает её словами
         one = {"name": "время", "triggers": ["время"], "steps": [{"type": "command", "text": "который час"}]}
-        self.assertEqual(skills.run(one, speak=lambda t: None, command=lambda p: "Сейчас 15:20."), "Сейчас 15:20.")
+        self.assertEqual(skills.run(one, speak=lambda t: None, command=lambda p: "Сейчас 15:20.", explicit_consent=True), "Сейчас 15:20.")
         # непонятный шаг останавливает навык
-        self.assertIn("Не понял", skills.run(spec, speak=lambda t: None, command=lambda p: None))
+        self.assertIn("Не понял", skills.run(spec, speak=lambda t: None, command=lambda p: None, explicit_consent=True))
 
     def test_powershell_skill_stops_on_nonzero_exit(self):
         spec = {"name": "script", "triggers": ["script"],
@@ -6480,7 +6570,7 @@ class TestSkillCommands(unittest.TestCase):
         spoken = []
         failed = mock.Mock(return_value=mock.Mock(returncode=1))
         with mock.patch.object(skills.subprocess, "run", failed):
-            result = skills.run(spec, speak=spoken.append)
+            result = skills.run(spec, speak=spoken.append, explicit_consent=True)
         self.assertIn("завершился с кодом 1", result)
         self.assertEqual(spoken, [])
         self.assertEqual(failed.call_count, 1)
@@ -6497,7 +6587,7 @@ class TestSkillCommands(unittest.TestCase):
             mock.patch.object(skills.subprocess, "run", side_effect=timeout),
             mock.patch("builtins.print") as logged,
         ):
-            result = skills.run(spec, speak=lambda _text: None)
+            result = skills.run(spec, speak=lambda _text: None, explicit_consent=True)
         self.assertIn("TimeoutExpired", result)
         self.assertNotIn(secret, result)
         self.assertNotIn(secret, str(logged.call_args))
@@ -6508,9 +6598,9 @@ class TestSkillCommands(unittest.TestCase):
 
         def command(p):
             calls.append(p)
-            return skills.run(spec, speak=lambda t: None, command=command)
+            return skills.run(spec, speak=lambda t: None, command=command, explicit_consent=True)
 
-        r = skills.run(spec, speak=lambda t: None, command=command)
+        r = skills.run(spec, speak=lambda t: None, command=command, explicit_consent=True)
         self.assertIsInstance(r, str)
         self.assertLessEqual(len(calls), skills.MAX_DEPTH)
 
@@ -6533,7 +6623,7 @@ class TestPlugins(unittest.TestCase):
                 stdout = "[]"
             with mock.patch.object(plugins, "_safe_plugin_path", return_value="C:/plugins/demo.py"), \
                     mock.patch.object(plugins.subprocess, "run", return_value=Completed()):
-                result = plugins.run("demo")
+                result = plugins.run("demo", explicit_consent=True)
             self.assertIn("некорректный результат", result)
         finally:
             plugins._plugins = original
@@ -6551,7 +6641,7 @@ class TestPlugins(unittest.TestCase):
         with open(path, "wb") as target:
             target.write(b"x" * (plugins.MAX_PLUGIN_BYTES + 1))
         with mock.patch.object(plugins.subprocess, "run") as run:
-            result = plugins.run("почисти_temp", "почисти temp")
+            result = plugins.run("почисти_temp", "почисти temp", explicit_consent=True)
         self.assertIn("не сработал", result)
         run.assert_not_called()
 
@@ -6686,8 +6776,41 @@ class TestPlugins(unittest.TestCase):
         self.assertEqual(plugins.match("почисти temp"), "почисти_temp")
         self.assertIsNone(plugins.match("выключен"))
         self.assertIsNone(plugins.match("какая погода"))
-        self.assertEqual(plugins.run("привет", "скажи привет"), "Привет!")
+        self.assertEqual(plugins.run("привет", "скажи привет", explicit_consent=True), "Привет!")
         self.assertIn("Нет плагина", plugins.run("нет такого"))
+
+    def test_plugin_run_requires_explicit_consent(self):
+        plugin = os.path.join(self.dir, "consent.py")
+        with open(plugin, "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["consent"]\ndef run(text):\n    return "ran"\n')
+        plugins.reload()
+        with mock.patch.object(plugins.subprocess, "run") as worker:
+            result = plugins.run("consent", "consent")
+        self.assertIn("требуется подтверждение", result)
+        worker.assert_not_called()
+
+    def test_plugin_execution_fingerprint_invalidates_skill_grant(self):
+        plugin = os.path.join(self.dir, "versioned.py")
+        with open(plugin, "w", encoding="utf-8") as f:
+            f.write('TRIGGERS = ["versioned"]\ndef run(text):\n    return "first"\n')
+        plugins.reload()
+        spec = {"name": "Плагинный сценарий", "triggers": ["версия"],
+                "steps": [{"type": "plugin", "name": "versioned", "text": "versioned"}]}
+        with mock.patch.object(skills, "SKILLS_DIR", tempfile.mkdtemp()):
+            skills.save(spec, authorize=True)
+            saved = skills.load_all()[0]
+            self.assertTrue(skills.has_execution_grant(saved))
+            approved_code = plugins.execution_fingerprint("versioned")
+            with open(plugin, "w", encoding="utf-8") as f:
+                f.write('TRIGGERS = ["versioned"]\ndef run(text):\n    return "second"\n')
+            self.assertFalse(skills.has_execution_grant(saved))
+            with mock.patch.object(plugins.subprocess, "run") as worker:
+                result = plugins.run(
+                    "versioned", "versioned", explicit_consent=True,
+                    expected_fingerprint=approved_code,
+                )
+            self.assertIn("изменился после подтверждения", result)
+            worker.assert_not_called()
 
     def test_plugin_path_revalidated_before_execution(self):
         marker = os.path.join(self.dir, "executed.txt")
@@ -6701,7 +6824,7 @@ class TestPlugins(unittest.TestCase):
         except (OSError, NotImplementedError):
             self.skipTest("Создание символьных ссылок недоступно.")
         # Keep the cached plugin entry to simulate a path replaced after reload.
-        result = plugins.run("почисти_temp", "почисти temp")
+        result = plugins.run("почисти_temp", "почисти temp", explicit_consent=True)
         self.assertIn("не сработал", result)
         self.assertFalse(os.path.exists(marker))
 
@@ -6725,7 +6848,7 @@ class TestPlugins(unittest.TestCase):
         plugins.PLUGINS_DIR = os.path.join(os.path.dirname(plugins.__file__), "plugins")
         plugins.reload()
         self.assertEqual(plugins.match("подбрось монетку"), "монетка")
-        self.assertIn(plugins.run("монетка", "подбрось монетку"), ("Орёл.", "Решка."))
+        self.assertIn(plugins.run("монетка", "подбрось монетку", explicit_consent=True), ("Орёл.", "Решка."))
         self.assertIsNone(plugins.match("брось кубик"))          # монетка больше не перехватывает кубик
         self.assertEqual(plugins.match("кинь монетку"), "монетка")
 
@@ -6739,7 +6862,7 @@ class TestPlugins(unittest.TestCase):
         old, config.PLUGIN_TIMEOUT = getattr(config, "PLUGIN_TIMEOUT", 30), 1
         try:
             t0 = time.time()
-            self.assertIn("не ответил вовремя", plugins.run("долго", "подожди долго"))
+            self.assertIn("не ответил вовремя", plugins.run("долго", "подожди долго", explicit_consent=True))
             self.assertLess(time.time() - t0, 5)
         finally:
             config.PLUGIN_TIMEOUT = old
@@ -6750,7 +6873,7 @@ class TestPlugins(unittest.TestCase):
             f.write('import os\nTRIGGERS = ["pid"]\ndef run(text):\n    return str(os.getpid())\n')
         plugins.PLUGINS_DIR = d
         plugins.reload()
-        result = plugins.run("pid", "pid")
+        result = plugins.run("pid", "pid", explicit_consent=True)
         self.assertNotEqual(int(result), os.getpid())
 
     def test_python_plugin_stdout_does_not_break_worker_protocol(self):
@@ -6759,7 +6882,7 @@ class TestPlugins(unittest.TestCase):
             f.write('TRIGGERS = ["prints"]\ndef run(text):\n    print("plugin diagnostic")\n    return "clean reply"\n')
         plugins.PLUGINS_DIR = d
         plugins.reload()
-        self.assertEqual(plugins.run("prints", "prints"), "clean reply")
+        self.assertEqual(plugins.run("prints", "prints", explicit_consent=True), "clean reply")
 
     def test_match_exclude(self):
         d = tempfile.mkdtemp()

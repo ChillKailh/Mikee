@@ -9,6 +9,8 @@ import socket
 from contextlib import AsyncExitStack
 from urllib.parse import urlsplit
 
+import tool_registry
+
 MAX_SERVERS = 20
 MAX_TOOLS = 16
 MAX_RESULT_CHARS = 6000
@@ -18,6 +20,14 @@ _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _SECRET_REF = re.compile(r"^\$\{secret:(mcp_[a-z0-9_]{1,48})\}$")
 _SENSITIVE = re.compile(r"(?:secret|token|password|credential|private|access[-_]?key|"
                          r"api[-_]?key|authorization|cookie|auth)", re.I)
+
+
+def _mcp_tool_descriptor(readonly: bool):
+    return tool_registry.ToolDescriptor(
+        "mcp.invoke", "mcp", "read" if readonly else "write",
+        title="Вызов MCP",
+        description="Инструмент подключённого пользователем MCP-сервера.",
+    )
 
 
 class MCPError(RuntimeError):
@@ -793,16 +803,23 @@ class _Hub:
                                     except Exception as exc:
                                         output = f'Ошибка локального инструмента ({type(exc).__name__}).'
                             else:
-                                if not readonly:
+                                descriptor = _mcp_tool_descriptor(readonly)
+                                permission = tool_registry.PERMISSIONS.evaluate_descriptor(
+                                    descriptor, explicit_consent=readonly,
+                                )
+                                if permission.requires_confirmation:
                                     if not approve:
                                         output = 'Действие остановлено: нет окна Mike для подтверждения.'
                                         approval_denied = True
                                     else:
                                         payload = {'tool_name': f'mcp__{server["name"]}__{tool_name}',
                                                    'input': _safe_args(args), '_origin': 'mcp'}
-                                        decision = await asyncio.to_thread(approve, payload) or {}
-                                        if not decision.get('allow'):
-                                            output = decision.get('message') or 'Пользователь отклонил действие.'
+                                        approval = await asyncio.to_thread(approve, payload) or {}
+                                        permission = tool_registry.PERMISSIONS.evaluate_descriptor(
+                                            descriptor, explicit_consent=approval.get("allow") is True,
+                                        )
+                                        if not permission.authorized:
+                                            output = approval.get('message') or 'Пользователь отклонил действие.'
                                             approval_denied = True
                                 if not output:
                                     if cancel and cancel():

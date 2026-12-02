@@ -10,6 +10,7 @@ import time
 import agent_extensions
 import config
 import web_tools
+import tool_registry
 from tool_registry import ToolDescriptor, ToolRegistry
 from sensitive_text import SENSITIVE_TEXT, redact_sensitive_lines
 
@@ -726,7 +727,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
             descriptor = permission_registry.get(name)
             if descriptor is None:
                 raise ProjectPathError("Инструмент не зарегистрирован для этого запроса.")
-            decision = permission_registry.evaluate(name)
+            decision = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor)
             if descriptor.effect == "read" and not decision.auto_allowed:
                 raise ProjectPathError("Read-инструмент не получил разрешение по реестру.")
             if approval_denied:

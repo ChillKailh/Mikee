@@ -8,6 +8,22 @@ MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 sys.path.insert(0, MIKE_DIR)
 
 import mcp_connectors  # noqa: E402
+import tool_registry  # noqa: E402
+
+
+class TestMCPToolPermissions(unittest.TestCase):
+    def test_readonly_config_is_explicit_consent_through_registry(self):
+        descriptor = mcp_connectors._mcp_tool_descriptor(True)
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor, explicit_consent=True)
+        self.assertFalse(decision.auto_allowed)
+        self.assertFalse(decision.requires_confirmation)
+        self.assertTrue(decision.authorized)
+
+    def test_unconfigured_mcp_call_requires_confirmation(self):
+        descriptor = mcp_connectors._mcp_tool_descriptor(False)
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor)
+        self.assertTrue(decision.requires_confirmation)
+        self.assertFalse(decision.authorized)
 
 
 class TestMCPConfigValidation(unittest.TestCase):

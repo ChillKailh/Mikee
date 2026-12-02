@@ -18,6 +18,7 @@ import webbrowser
 
 import keyboard
 
+import tool_registry
 from tool_registry import ToolDescriptor, ToolRegistry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -301,7 +302,7 @@ _READ_COMMAND_REGISTRY.register(ToolDescriptor(
 
 def _read_tool_allowed(tool_name: str) -> bool:
     descriptor = _READ_COMMAND_REGISTRY.get(tool_name)
-    decision = _READ_COMMAND_REGISTRY.evaluate(tool_name)
+    decision = tool_registry.PERMISSIONS.evaluate_descriptor(descriptor)
     return bool(descriptor is not None and descriptor.origin == "builtin"
                 and descriptor.effect == "read" and decision.auto_allowed)
 

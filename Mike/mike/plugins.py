@@ -12,10 +12,11 @@
   Первая строка вывода скрипта — ответ Mike.
 
 Файлы, имя которых начинается с «_», не загружаются (так можно выключить плагин).
-Плагин выполняется с правами Mike — кладите только то, чему доверяете. При обновлении Python-плагинов TRIGGERS проверяется статически; код плагина выполняется в отдельном worker только при вызове. Верхнеуровневые побочные действия всё равно лучше не использовать.
+Плагин выполняется с правами Mike — кладите только то, чему доверяете. Каждый прямой запуск просит разовое подтверждение; запуск из навыка разрешён только после просмотра и сохранения конкретного плана. При обновлении Python-плагинов TRIGGERS проверяется статически; код плагина выполняется в отдельном worker только при вызове. Верхнеуровневые побочные действия всё равно лучше не использовать.
 """
 import difflib
 import ast
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import sys
 import threading
 
 import config
+import tool_registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGINS_DIR = getattr(config, "PLUGINS_DIR", os.path.join(HERE, "plugins"))
@@ -221,10 +223,40 @@ def match(t: str, exclude=()):
     return best if best_r >= MATCH_THRESHOLD else None
 
 
-def run(name: str, text: str = "") -> str:
+def execution_fingerprint(name: str):
+    """Текущий отпечаток файла плагина для привязки разрешения навыка к коду."""
+    p = all_plugins().get(name)
+    if not p:
+        return None
+    path = p.get("ps1") or p.get("path")
+    if not path:
+        return None
+    try:
+        path = _safe_plugin_path(path)
+        digest = hashlib.sha256()
+        with open(path, "rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+def run(name: str, text: str = "", explicit_consent=False, expected_fingerprint=None) -> str:
     p = all_plugins().get(name)
     if not p:
         return f"Нет плагина «{name}»."
+    descriptor = tool_registry.ToolDescriptor(
+        "plugin.execute", "plugin", "system", title="Запуск плагина",
+        description=f"Выполнить плагин «{str(name)[:80]}» с правами Mike.",
+    )
+    decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+        descriptor, explicit_consent=explicit_consent,
+    )
+    if not decision.authorized:
+        return f"Плагин «{name}» не запущен: требуется подтверждение."
+    if expected_fingerprint is not None and execution_fingerprint(name) != expected_fingerprint:
+        return f"Плагин «{name}» изменился после подтверждения — запросите запуск ещё раз."
     try:
         if p["ps1"]:
             script_path = _safe_plugin_path(p["ps1"])

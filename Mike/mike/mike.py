@@ -303,9 +303,29 @@ def wake_loop(stop_event=None):
 # ---------- Локальные команды (без нейросети) ----------
 def confirm_pending(pend: dict) -> str:
     if pend["kind"] == "save_skill":
-        skills.save(pend["spec"])
+        spec = pend["spec"]
+        if skills.requires_authorization(spec):
+            fingerprint = pend.get("fingerprint")
+            if not fingerprint or skills.execution_fingerprint(spec) != fingerprint:
+                return "Сценарий или его плагин изменился после подтверждения. Проверьте шаги и повторите сохранение."
+        skills.save(spec, authorize=skills.requires_authorization(spec))
         ui.info(skills=len(skills.load_all()))
-        return f"Сохранил навык «{pend['spec']['name']}». Теперь он работает без ИИ."
+        return f"Сохранил навык «{spec['name']}». Теперь он работает без ИИ."
+    if pend["kind"] == "run_skill":
+        spec = pend["spec"]
+        fingerprint = pend.get("fingerprint")
+        if not fingerprint or skills.execution_fingerprint(spec) != fingerprint:
+            return "Сценарий или его плагин изменился после подтверждения. Запросите запуск ещё раз."
+        return run_skill(spec, explicit_consent=True, expected_fingerprint=fingerprint)
+    if pend["kind"] == "run_plugin":
+        name = pend["name"]
+        fingerprint = pend.get("fingerprint")
+        if not fingerprint or plugins.execution_fingerprint(name) != fingerprint:
+            return "Плагин изменился или стал недоступен после подтверждения. Запросите запуск ещё раз."
+        return plugins.run(
+            name, pend.get("text", ""), explicit_consent=True,
+            expected_fingerprint=fingerprint,
+        )
     if pend["kind"] == "delete":
         skills.delete(pend["name"])
         ui.info(skills=len(skills.load_all()))
@@ -619,9 +639,13 @@ def text_after(text: str, pattern: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def run_skill(spec: dict) -> str:
-    return skills.run(spec, speak=speak, show=lambda txt: ui.add("mike", txt, state.get("last_model", "") or "сценарий"),
-                      command=run_phrase, ask=lambda p: ask_local_model(p, text_mode=True), task=ask_task)
+def run_skill(spec: dict, explicit_consent=False, expected_fingerprint=None) -> str:
+    return skills.run(
+        spec, speak=speak,
+        show=lambda txt: ui.add("mike", txt, state.get("last_model", "") or "сценарий"),
+        command=run_phrase, ask=lambda p: ask_local_model(p, text_mode=True), task=ask_task,
+        explicit_consent=explicit_consent, expected_fingerprint=expected_fingerprint,
+    )
 
 
 def run_phrase(phrase: str):
@@ -650,6 +674,12 @@ def ask_task(prompt: str) -> str:
 def run_skill_background(spec: dict, why: str):
     """Сценарий по клавише или расписанию: в фоне. Результат — куда указано в spec["deliver"]
     (по умолчанию в окно и голосом). Задачи ИИ не занимают Mike: можно разговаривать, пока они работают."""
+    if skills.requires_authorization(spec) and not skills.has_execution_grant(spec):
+        message = f"Навык «{spec['name']}» требует проверки шагов и разрешения в редакторе перед фоновым запуском."
+        print(f"[сценарий «{spec['name']}» ({why}) пропущен: нет разрешения]")
+        ui.add("mike", message, "разрешение", why)
+        ui.toast(message)
+        return False
     deliver = spec.get("deliver") or ["window", "voice"]
     exclusive = any(st["type"] not in skills.QUIET_STEPS for st in spec["steps"])
 
@@ -676,7 +706,7 @@ def run_skill_background(spec: dict, why: str):
         finally:
             if exclusive:
                 busy.release()
-    _LONG_TASKS.start(go, name="skill-run")
+    return _LONG_TASKS.start(go, name="skill-run")
 
 
 # ---------- регулярные задачи: «кeturn days, f"{hh:02d}:{mm:02d}", body, reminder
@@ -791,16 +821,21 @@ def compose_skill(desc: str) -> tuple:
     return spec, None
 
 
+def _queue_skill_save(spec: dict):
+    fingerprint = skills.execution_fingerprint(spec) if skills.requires_authorization(spec) else None
+    set_pending({"kind": "save_skill", "spec": spec, "fingerprint": fingerprint})
+
+
 def start_teach(desc: str) -> str:
     """ИИ один раз составляет навык по описанию. Сохранение — только после «да»."""
     spec, err = compose_skill(desc)
     if err:
         return err
-    set_pending({"kind": "save_skill", "spec": spec})
+    _queue_skill_save(spec)
     ui.add("mike", skills.describe(spec), "новый навык")
     ui.show()
     state["skip_ui"] = True
-    warn = " Внимание: он выполняет скрипт или нажимает клавиши, проверьте шаги в окне." if skills.has_script(spec) else ""
+    warn = " Проверьте шаги в окне: подтверждение разрешит их автоматическое выполнение." if skills.requires_authorization(spec) else ""
     return f"Навык «{spec['name']}» готов.{warn} Сохранить? Скажите да или нет."
 
 
@@ -860,11 +895,14 @@ def ask_save_skill(spec: dict) -> str:
         return f"Не получился навык: {err}."
     old = skills.find_by_name(spec["name"])
     ui.add("mike", skills.describe(spec), "без ИИ", "новый навык")
+    if skills.requires_authorization(spec):
+        ui.show()
     state["skip_ui"] = True
-    set_pending({"kind": "save_skill", "spec": spec})
+    _queue_skill_save(spec)
     steps = "; ".join(macros.step_text(st) for st in spec["steps"])
     again = " Такой уже есть — заменю." if old and old["name"].lower() == spec["name"].lower() else ""
-    return f"Навык «{spec['name']}»: {steps}.{again} Сохранить? Скажите да или нет."
+    warn = " Проверьте каждый шаг в окне: «да» разрешит автоматический запуск действий." if skills.requires_authorization(spec) else ""
+    return f"Навык «{spec['name']}»: {steps}.{again}{warn} Сохранить? Скажите да или нет."
 
 
 def macro_command(t: str, text: str):
@@ -1109,13 +1147,29 @@ def try_local_command(text: str, voice: bool = False):
     skill = skills.match(t)
     if skill:
         print(f"[навык: {skill['name']}]")
+        if skills.requires_authorization(skill) and not skills.has_execution_grant(skill):
+            set_pending({
+                "kind": "run_skill", "spec": skill,
+                "fingerprint": skills.execution_fingerprint(skill),
+            })
+            ui.add("mike", skills.describe(skill), "подтверждение навыка", "разовый запуск")
+            ui.show()
+            state["skip_ui"] = True
+            return f"Навык «{skill['name']}» содержит действия без сохранённого разрешения. Шаги показал в окне. Запустить один раз? Скажите да или нет."
         return run_skill(skill)
 
     # --- плагины из папки plugins/ ---
     hit = plugins.match(t)
     if hit:
         print(f"[плагин: {hit}]")
-        return plugins.run(hit, text)
+        fingerprint = plugins.execution_fingerprint(hit)
+        if not fingerprint:
+            return f"Плагин «{hit}» недоступен. Обновите список плагинов и повторите."
+        set_pending({"kind": "run_plugin", "name": hit, "text": text, "fingerprint": fingerprint})
+        ui.add("mike", f"Плагин «{hit}» выполняется с правами Mike. Разрешить один запуск?", "подтверждение плагина", text)
+        ui.show()
+        state["skip_ui"] = True
+        return f"Запустить плагин «{hit}»? Скажите да или нет."
 
     # --- встроенные команды: время, таймеры, напоминания, громкость, музыка, поиск, сайты ---
     tb = re.sub(r"[^\w\s:.]", " ", text.lower().replace("ё", "е"))   # двоеточие нужно для «в 18:30»
@@ -4184,17 +4238,26 @@ def ui_action(kind: str, arg):
         ok, err = skills.validate(spec)
         if not ok:
             return {"ok": False, "error": err}
+        authorize = arg.get("authorize") is True
+        if skills.requires_authorization(spec) and not authorize:
+            return {"ok": False, "error": "Для такого сценария нужно подтвердить выполнение проверенных шагов."}
+        try:
+            skills.save(spec, authorize=authorize)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
         if old and old != spec["name"]:
             skills.delete(old)
-        skills.save(spec)
         register_skill_hotkeys()
         ui.info(skills=len(skills.load_all()))
         return {"ok": True}
     if kind == "skill_run" and arg:
         spec = next((s for s in skills.load_all() if s["name"] == str(arg)), None)
-        if spec:
-            run_skill_background(spec, "из окна")
-        return bool(spec)
+        if not spec:
+            return {"ok": False, "error": "Сценарий не найден."}
+        if skills.requires_authorization(spec) and not skills.has_execution_grant(spec):
+            return {"ok": False, "error": "Сначала проверьте шаги и сохраните разрешение в редакторе."}
+        started = run_skill_background(spec, "из окна")
+        return {"ok": bool(started), "error": "" if started else "Не удалось запустить сценарий."}
     if kind == "skill_export" and arg:
         spec = next((s for s in skills.load_all() if s["name"] == str(arg)), None)
         path = ui.pick_file(save=True, filename=re.sub(r"[^\w\- ]+", "_", str(arg)) + ".json") if spec else ""

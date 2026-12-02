@@ -17,6 +17,7 @@ import threading
 import time
 
 import desktop
+import tool_registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHOT_DIR = os.path.join(HERE, "cache")
@@ -218,6 +219,16 @@ class Agent:
             return True
         return bool(step.get("risky")) or bool(RISKY.search(blob)) or keys in ("alt+f4", "delete", "shift+delete")
 
+    def _permission_decision(self, step: dict):
+        descriptor = tool_registry.ToolDescriptor(
+            "screen_agent.action", "screen_agent", "write",
+            title="Действие экранного агента",
+            description="Управление интерфейсом по явной задаче пользователя.",
+        )
+        return tool_registry.PERMISSIONS.evaluate_descriptor(
+            descriptor, explicit_consent=not self.needs_confirm(step),
+        )
+
     def run(self, goal: str, max_steps: int = 15) -> str:
         with self._state_lock:
             if not self.running:
@@ -257,7 +268,8 @@ class Agent:
                     return "Нужна ваша помощь: " + (step.get("message") or "агент не смог продолжить.")
                 if act == "type" and sensitive_input(goal, step):
                     return "Здесь нужен пароль или платёжные данные — их я не ввожу. Введите сами и дайте задачу снова."
-                if self.needs_confirm(step):
+                permission = self._permission_decision(step)
+                if permission.requires_confirmation:
                     title = f"Агент: {step.get('target') or act}"
                     detail = f"{note}\nДействие: {act}" + (f" «{step.get('text')}»" if step.get("text") else "") + \
                              (f" {step.get('keys')}" if step.get("keys") else "")

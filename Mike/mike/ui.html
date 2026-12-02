@@ -849,7 +849,7 @@ function renderSkills(body) {
   bar.querySelector('#skImp').onclick = async () => {
     const r = await api().action('skill_import'); if (!r) return;
     if (r.error) return toast('Не получилось: ' + r.error);
-    skEdit = { spec: r.spec, old: '', warn: r.script ? 'Сценарий из файла выполняет скрипт или нажимает клавиши — проверьте каждый шаг перед сохранением.' : '' };
+    skEdit = { spec: r.spec, old: '', warn: r.script ? 'В сценарии есть автоматические действия — проверьте каждый шаг перед сохранением.' : '' };
     renderCaps();
   };
   bar.querySelector('#skAi').onkeydown = async e => {
@@ -866,7 +866,7 @@ function renderSkills(body) {
     if (s.schedule) when.push(s.schedule.days.map(d => DAYS[d]).join(',') + ' ' + s.schedule.time);
     const r = item(s.name, when.join(' · ') + ' · шагов: ' + s.steps, '', null);
     const acts = document.createElement('div'); acts.className = 'sk-acts';
-    [['▶', 'Запустить', async () => { await api().action('skill_run', s.name); toast('Запускаю «' + s.name + '»'); }],
+    [['▶', 'Запустить', async () => { const r = await api().action('skill_run', s.name); if (!r || !r.ok) return toast(r ? r.error : 'Не удалось запустить сценарий'); toast('Запускаю «' + s.name + '»'); }],
      ['Изменить', '', async () => { const spec = await api().action('skill_get', s.name); if (spec) { skEdit = { spec, old: s.name }; renderCaps(); } }],
      ['Экспорт', 'Сохранить в файл, чтобы поделиться', async () => { if (await api().action('skill_export', s.name)) toast('Сохранено'); }],
      ['Удалить', '', async () => { await api().action('delete_skill', s.name); toast('Сценарий удалён'); loadCaps(); }]].forEach(([t, title, fn]) => {
@@ -941,7 +941,10 @@ function renderSkillEditor(body) {
     if (q('skSchOn').checked) spec.schedule = { days: [...days].sort(), time: q('skTime').value || '09:00' };
     spec.deliver = [...ed.querySelectorAll('[data-dl]')].filter(c => c.checked).map(c => c.dataset.dl);
     if (!spec.deliver.length) spec.deliver = ['window'];
-    const r = await api().action('skill_save', { spec, old: skEdit.old });
+    const guarded = steps.some(st => ['open', 'url', 'keys', 'text', 'volume', 'command', 'plugin', 'powershell'].includes(st.type));
+    const authorize = guarded && window.confirm('Сохранение разрешит автоматическое выполнение этих шагов по фразе, клавише и расписанию. Проверьте каждый шаг, включая PowerShell и плагины. Продолжить?');
+    if (guarded && !authorize) return;
+    const r = await api().action('skill_save', { spec, old: skEdit.old, authorize });
     if (!r || !r.ok) return toast('Не сохранено: ' + (r ? r.error : 'ошибка'));
     toast('Сценарий сохранён'); skEdit = null; loadCaps();
   };

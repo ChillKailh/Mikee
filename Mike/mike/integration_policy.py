@@ -5,7 +5,7 @@ import re
 import tempfile
 import threading
 
-from tool_registry import ToolDescriptor, ToolRegistry
+from tool_registry import PERMISSIONS, ToolDescriptor
 
 
 _ALLOWLIST_LOCK = threading.RLock()
@@ -19,10 +19,9 @@ def _valid_allowlist_name(item):
             and not any(ord(char) < 32 or ord(char) == 127 for char in item))
 
 
-_READ_APPROVAL_REGISTRY = ToolRegistry()
-_READ_APPROVAL_REGISTRY.register(ToolDescriptor(
-    "mcp.read_candidate", "mcp", "read", auto_approve=True
-))
+_READ_APPROVAL_DESCRIPTOR = ToolDescriptor(
+    "mcp.read_candidate", "mcp", "read", auto_approve=True,
+)
 
 
 _SENSITIVE_NAME_FRAGMENTS = (
@@ -97,7 +96,7 @@ def integration_auto_allowed(tool):
     # Name heuristic only identifies a candidate. The explicit descriptor policy
     # remains the final gate; this adapter does not change confirmation defaults.
     return bool(tokens and tokens[0] in _READ_VERBS) and \
-        _READ_APPROVAL_REGISTRY.evaluate("mcp.read_candidate").auto_allowed
+        PERMISSIONS.evaluate_descriptor(_READ_APPROVAL_DESCRIPTOR).auto_allowed
 
 
 def load_integration_allowlist(path):

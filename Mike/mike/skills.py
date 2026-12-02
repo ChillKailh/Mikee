@@ -1,7 +1,8 @@
 """Навыки Mike: фраза-триггер -> набор шагов. Выполняются локально, без ИИ.
 
 ИИ участвует только при ОБУЧЕНИИ (один раз составляет навык) и в шаге "ask",
-если навык по смыслу требует ответа нейросети.
+если навык по смыслу требует ответа нейросети. Действия требуют разрешения после
+просмотра плана; его изменение отзывает сохранённый grant.
 """
 import copy
 import hashlib
@@ -18,6 +19,7 @@ import webbrowser
 import keyboard
 
 import config
+import tool_registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS_DIR = getattr(config, "SKILLS_DIR", os.path.join(HERE, "skills"))
@@ -29,6 +31,11 @@ DELIVER = ("window", "telegram", "voice")   # куда отдавать резу
 QUIET_STEPS = {"task", "say", "wait", "url", "ask"}   # не трогают клавиатуру — можно параллельно с разговором
 WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 MATCH_THRESHOLD = 0.86
+PROTECTED_STEP_EFFECTS = {
+    "open": "write", "url": "write", "keys": "write", "text": "write",
+    "volume": "write", "command": "system", "plugin": "system", "powershell": "system",
+}
+_PERMISSION_PLAN_FIELDS = ("name", "triggers", "steps", "reply", "hotkey", "schedule", "deliver")
 
 
 def norm(s: str) -> str:
@@ -81,6 +88,59 @@ def _path(name: str) -> str:
 _cache = {"key": None, "skills": []}
 
 
+def requires_authorization(spec: dict) -> bool:
+    steps = spec.get("steps", []) if isinstance(spec, dict) else []
+    return any(isinstance(step, dict) and step.get("type") in PROTECTED_STEP_EFFECTS for step in steps)
+
+
+def _permission_plan_fingerprint(spec: dict) -> str:
+    plan = {key: copy.deepcopy(spec[key]) for key in _PERMISSION_PLAN_FIELDS if key in spec}
+    dependencies = []
+    for step in spec.get("steps", []):
+        if not isinstance(step, dict) or step.get("type") != "plugin":
+            continue
+        try:
+            import plugins
+            digest = plugins.execution_fingerprint(str(step.get("name", "")))
+        except Exception:
+            digest = None
+        dependencies.append([step.get("name"), digest])
+    payload = json.dumps(
+        {"plan": plan, "plugin_dependencies": dependencies},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def has_execution_grant(spec: dict) -> bool:
+    if not isinstance(spec, dict) or not requires_authorization(spec):
+        return False
+    grant = spec.get("_execution_grant")
+    if not isinstance(grant, dict) or grant.get("version") != 1:
+        return False
+    fingerprint = grant.get("fingerprint")
+    return isinstance(fingerprint, str) and fingerprint == _permission_plan_fingerprint(spec)
+
+
+def execution_fingerprint(spec: dict) -> str:
+    """Отпечаток плана и файлов плагинов для одноразового подтверждения."""
+    return _permission_plan_fingerprint(spec)
+
+
+def _step_decision(step_type: str, explicit_consent: bool):
+    descriptor = tool_registry.ToolDescriptor(
+        "skill.execute", "skill", PROTECTED_STEP_EFFECTS[step_type],
+        title=f"Шаг навыка: {step_type}", description="Действие из сохранённого сценария.",
+    )
+    return tool_registry.PERMISSIONS.evaluate_descriptor(
+        descriptor, explicit_consent=explicit_consent,
+    )
+
+
+def _permission_message(spec: dict) -> str:
+    return f"Навык «{spec.get('name', 'без названия')}» не запущен: требуется подтвердить шаги и сохранить разрешение."
+
+
 def _folder_key():
     """Fingerprint regular skill files only; exclude symlinks/junctions."""
     directory = _safe_skill_dir(create=True)
@@ -127,10 +187,19 @@ def load_all() -> list:
     return copy.deepcopy(_cache["skills"])
 
 
-def save(spec: dict):
+def save(spec: dict, authorize: bool = False):
     ok, reason = validate(spec)
     if not ok:
         raise ValueError(f"некорректный навык: {reason}")
+    spec = copy.deepcopy(spec)
+    spec.pop("_execution_grant", None)
+    if requires_authorization(spec) and authorize is not True:
+        raise ValueError("Для такого сценария нужно явно подтвердить разрешение при сохранении.")
+    if requires_authorization(spec):
+        spec["_execution_grant"] = {
+            "version": 1,
+            "fingerprint": _permission_plan_fingerprint(spec),
+        }
     serialized = json.dumps(spec, ensure_ascii=False, indent=2)
     if len(serialized.encode("utf-8")) > MAX_SKILL_FILE_BYTES:
         raise ValueError(f"Навык превышает лимит файла {MAX_SKILL_FILE_BYTES} байт.")
@@ -277,7 +346,7 @@ def parse_import(raw: str) -> tuple:
 
 
 def has_script(spec: dict) -> bool:
-    return any(s["type"] in ("powershell", "keys", "text", "plugin") for s in spec["steps"])
+    return requires_authorization(spec)
 
 
 def describe(spec: dict) -> str:
@@ -305,7 +374,8 @@ def describe(spec: dict) -> str:
         elif t == "command":
             lines.append(f"{i}. команда «{st.get('text', '')}»")
         elif t == "plugin":
-            lines.append(f"{i}. плагин `{st.get('name', '')}`")
+            detail = f" с текстом «{st['text']}»" if st.get("text") else ""
+            lines.append(f"{i}. плагин `{st.get('name', '')}`{detail}")
         elif t == "task":
             lines.append(f"{i}. задача для ИИ: «{st.get('prompt', '')}» (тратит лимит)")
     if spec.get("hotkey"):
@@ -353,26 +423,44 @@ def set_volume(level: int):
 _depth = threading.local()
 
 
-def run(spec: dict, speak, show=None, command=None, ask=None, task=None) -> str:
+def run(
+    spec: dict, speak, show=None, command=None, ask=None, task=None,
+    explicit_consent=False, expected_fingerprint=None,
+) -> str:
     """Выполнить навык. speak(text), show(text) — колбэки Mike; command(phrase) — выполнить фразу как
     голосовую команду Mike (шаг «command»); ask(prompt)->str и task(prompt)->str — ИИ (шаги «ask», «task»).
     Возвращает фразу для озвучки (для задач ИИ — их результат)."""
     depth = getattr(_depth, "value", 0)
     if depth >= MAX_DEPTH:
         return f"Навык «{spec['name']}» зовёт сам себя — остановил."
+    authorized = explicit_consent is True or has_execution_grant(spec)
+    fingerprint = _permission_plan_fingerprint(spec)
+    if expected_fingerprint is not None and expected_fingerprint != fingerprint:
+        return _permission_message(spec)
+    if requires_authorization(spec):
+        for step in spec["steps"]:
+            step_type = step["type"]
+            if step_type in PROTECTED_STEP_EFFECTS and not _step_decision(step_type, authorized).authorized:
+                return _permission_message(spec)
     _depth.value = depth + 1
     try:
-        return _run(spec, speak, show, command, ask, task)
+        return _run(spec, speak, show, command, ask, task, explicit_consent is True, fingerprint)
     finally:
         _depth.value = depth
 
 
-def _run(spec: dict, speak, show, command, ask, task) -> str:
+def _run(spec: dict, speak, show, command, ask, task, explicit_consent=False, expected_fingerprint=None) -> str:
     reply = spec.get("reply") or "Готово."
     said = []
     for st in spec["steps"]:
         t = st["type"]
         try:
+            step_consent = explicit_consent is True or has_execution_grant(spec)
+            if t in PROTECTED_STEP_EFFECTS:
+                if expected_fingerprint != _permission_plan_fingerprint(spec):
+                    return _permission_message(spec)
+                if not _step_decision(t, step_consent).authorized:
+                    return _permission_message(spec)
             if t == "open":
                 _open(str(st.get("target", "")))
             elif t == "url":
@@ -400,7 +488,15 @@ def _run(spec: dict, speak, show, command, ask, task) -> str:
                 time.sleep(0.3)   # окну нужно время открыться перед следующим шагом
             elif t == "plugin":
                 import plugins
-                r = plugins.run(str(st.get("name", "")), str(st.get("text", "")))
+                plugin_name = str(st.get("name", ""))
+                plugin_fingerprint = plugins.execution_fingerprint(plugin_name)
+                if not plugin_fingerprint:
+                    return f"Плагин «{plugin_name}» недоступен или изменился."
+                r = plugins.run(
+                    plugin_name, str(st.get("text", "")),
+                    explicit_consent=step_consent,
+                    expected_fingerprint=plugin_fingerprint,
+                )
                 if r:
                     said.append(r)
             elif t == "powershell":

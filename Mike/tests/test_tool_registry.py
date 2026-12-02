@@ -20,6 +20,23 @@ class TestToolDescriptor(unittest.TestCase):
         self.assertFalse(decision.auto_allowed)
         self.assertTrue(decision.requires_confirmation)
 
+    def test_dynamic_skill_and_plugin_descriptors_require_explicit_consent(self):
+        registry = tool_registry.ToolRegistry()
+        for origin, effect in (("skill", "system"), ("plugin", "system")):
+            descriptor = tool_registry.ToolDescriptor("local.execute", origin, effect)
+            denied = registry.evaluate_descriptor(descriptor)
+            self.assertTrue(denied.requires_confirmation)
+            self.assertFalse(denied.authorized)
+            allowed = registry.evaluate_descriptor(descriptor, explicit_consent=True)
+            self.assertFalse(allowed.auto_allowed)
+            self.assertFalse(allowed.requires_confirmation)
+            self.assertTrue(allowed.authorized)
+
+    def test_unknown_tool_stays_denied_even_with_consent(self):
+        decision = tool_registry.ToolRegistry().evaluate("missing.tool", explicit_consent=True)
+        self.assertTrue(decision.requires_confirmation)
+        self.assertFalse(decision.authorized)
+
     def test_explicit_mcp_read_can_be_auto_approved(self):
         registry = tool_registry.ToolRegistry()
         registry.register(tool_registry.ToolDescriptor(
