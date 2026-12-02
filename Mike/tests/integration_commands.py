@@ -63,7 +63,7 @@ desktop.apply_layout = lambda name, launch=True: (log.append(("layout", name)), 
 
 _clip = {"text": "Привет, как дела? Давно не виделись."}
 features.get_clipboard = lambda: _clip["text"]                # не трогаем ваш буфер обмена
-features.set_clipboard = lambda t: _clip.__setitem__("text", t)
+features.set_clipboard = lambda t: (_clip.__setitem__("text", t), True)[1]
 mike.ui.add = lambda *a, **k: None                            # и вашу историю
 mike.ui.toast = lambda *a, **k: None
 features.send_keys = lambda k, explicit_consent=False: (log.append(("key", k)), True)[1]
