@@ -2951,6 +2951,25 @@ class TestBuiltin(unittest.TestCase):
         self.assertTrue(builtin.handle("который час", self.s).startswith("Сейчас"))
         self.assertTrue(builtin.handle("какое сегодня число", self.s).startswith("Сегодня"))
 
+    def test_read_only_builtin_queries_use_registry_and_fail_closed(self):
+        from tool_registry import ToolDescriptor, ToolRegistry
+
+        for name in ("builtin.current_time", "builtin.current_date"):
+            with self.subTest(name=name):
+                descriptor = builtin._READ_COMMAND_REGISTRY.get(name)
+                self.assertIsNotNone(descriptor)
+                self.assertEqual(descriptor.origin, "builtin")
+                self.assertEqual(descriptor.effect, "read")
+                self.assertTrue(builtin._READ_COMMAND_REGISTRY.evaluate(name).auto_allowed)
+
+        limited_registry = ToolRegistry()
+        limited_registry.register(ToolDescriptor(
+            "builtin.current_date", "builtin", "read", auto_approve=True))
+        with mock.patch.object(builtin, "_READ_COMMAND_REGISTRY", limited_registry):
+            self.assertIsNone(builtin.handle_read_command("который час"))
+            self.assertTrue(builtin.handle_read_command("какое сегодня число").startswith("Сегодня"))
+            self.assertIsNone(builtin.handle_read_command("поставь таймер на одну минуту"))
+
     def test_timer(self):
         r = builtin.handle("поставь таймер на пять минут", self.s)
         self.assertIn("5 мин", r)
