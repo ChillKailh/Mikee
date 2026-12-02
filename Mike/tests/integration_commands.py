@@ -66,7 +66,7 @@ features.get_clipboard = lambda: _clip["text"]                # не трога�
 features.set_clipboard = lambda t: _clip.__setitem__("text", t)
 mike.ui.add = lambda *a, **k: None                            # и вашу историю
 mike.ui.toast = lambda *a, **k: None
-mike.keyboard.send = lambda k: log.append(("key", k))
+features.send_keys = lambda k, explicit_consent=False: (log.append(("key", k)), True)[1]
 mike.ask_vision = lambda q, text_mode=False: (log.append(("vision", q)), "Вижу окно редактора кода.")[1]
 mike.claude_oneshot = lambda prompt, system, model, tools="", cwd=None, **k: (log.append(("claude_oneshot", prompt[:40])), "Hi, how are you?")[1]
 
@@ -74,7 +74,6 @@ log = []
 mike.speak = lambda t: None
 mike.os.startfile = lambda t: log.append(("startfile", t))
 mike.subprocess.Popen = lambda *a, **k: log.append(("popen", a[0]))
-builtin.keyboard.send = lambda k: log.append(("key", k))
 builtin.webbrowser.open = lambda u: log.append(("browser", u))
 # звук: заглушки — настоящая громкость вашего ПК в тестах не меняется
 _vol = {"v": 40, "mute": False}
@@ -366,7 +365,14 @@ pc.kill = lambda pid: log.append(("kill", pid)) or True
 desktop.windows = lambda include_own=False: [{"hwnd": 5, "minimized": False, "exe": "a", "pid": 1, "title": "a"},
                                              {"hwnd": 6, "minimized": False, "exe": "b", "pid": 2, "title": "b"}]
 _sel = {"text": "Пример выделенного текста"}
-mike.keyboard.send = lambda k: (log.append(("key", k)), k == "ctrl+insert" and _clip.__setitem__("text", _sel["text"]))
+def _fake_send_keys(k, explicit_consent=False):
+    log.append(("key", k))
+    if k == "ctrl+insert":
+        _clip["text"] = _sel["text"]
+    return True
+
+
+features.send_keys = _fake_send_keys
 mike.state["voice"] = True
 
 
