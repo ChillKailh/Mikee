@@ -323,8 +323,9 @@ class Agent:
         elif act == "type":
             self.type_text(step["text"])
         elif act == "key":
-            import keyboard
             keys = step["keys"].lower().replace("win+", "windows+")
-            keyboard.send(keys)
+            import features
+            if not features.send_keys(keys, explicit_consent=True):
+                raise RuntimeError("действие с клавиатурой отклонено общими разрешениями")
         elif act == "scroll":
             desktop.scroll(x, y, step["amount"])

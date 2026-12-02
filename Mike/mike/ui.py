@@ -75,6 +75,8 @@ class Api:
         return True
 
     def dictate(self):
+        if not self._authorize_action("voice_dictate"):
+            return False
         if self._ui.on_dictate:
             threading.Thread(target=self._ui.on_dictate, daemon=True).start()
         return True

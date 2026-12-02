@@ -391,13 +391,16 @@ class TestUIBridgeContract(unittest.TestCase):
             self.assertEqual(api.code_action("send", "task"), {"busy": False})
             self.assertIsNone(api.code_action("approve", {"id": "42"}))
         self.assertEqual(calls, [
-            ("text", "123"), ("dictate",), ("action", "app_restart", None), ("restart",),
+            ("text", "123"), ("action", "voice_dictate", None), ("dictate",),
+            ("action", "app_restart", None), ("restart",),
             ("send", "task"), ("approve", {"id": "42"}),
         ])
         denied_restart = mock.Mock()
         denied_api = ui.Api(SimpleNamespace(
             on_action=lambda _kind, _arg: False, on_restart=denied_restart,
+            on_dictate=denied_restart,
         ))
+        self.assertFalse(denied_api.dictate())
         self.assertFalse(denied_api.restart())
         denied_restart.assert_not_called()
 
@@ -4557,6 +4560,39 @@ class TestFeatures(unittest.TestCase):
             self.assertEqual(self.f.get_clipboard(), "Проверка буфера ✓")
         finally:
             self.f.set_clipboard(old)
+
+    def test_keyboard_actions_fail_closed_without_side_effects(self):
+        with mock.patch.object(self.f, "_keyboard_action_allowed", return_value=False), \
+                mock.patch.object(self.f, "get_clipboard") as get_clipboard, \
+                mock.patch.object(self.f, "set_clipboard") as set_clipboard, \
+                mock.patch.object(self.f.keyboard, "send") as send:
+            self.assertFalse(self.f.type_text("не вставлять"))
+            self.assertFalse(self.f.send_keys("ctrl+v"))
+        get_clipboard.assert_not_called()
+        set_clipboard.assert_not_called()
+        send.assert_not_called()
+
+    def test_type_text_restores_clipboard_when_keyboard_paste_fails(self):
+        clipboard_writes = []
+        with mock.patch.object(self.f, "_keyboard_action_allowed", return_value=True), \
+                mock.patch.object(self.f, "get_clipboard", return_value="исходное"), \
+                mock.patch.object(self.f, "set_clipboard", side_effect=lambda value: clipboard_writes.append(value) or True), \
+                mock.patch.object(self.f, "send_keys", side_effect=RuntimeError("keyboard unavailable")), \
+                mock.patch.object(self.f.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "keyboard unavailable"):
+                self.f.type_text("новый текст", explicit_consent=True)
+        self.assertEqual(clipboard_writes, ["новый текст", "исходное"])
+
+    def test_type_text_restores_clipboard_after_success(self):
+        clipboard_writes = []
+        with mock.patch.object(self.f, "_keyboard_action_allowed", return_value=True), \
+                mock.patch.object(self.f, "get_clipboard", return_value="исходное"), \
+                mock.patch.object(self.f, "set_clipboard", side_effect=lambda value: clipboard_writes.append(value) or True), \
+                mock.patch.object(self.f, "send_keys", return_value=True) as send_keys, \
+                mock.patch.object(self.f.time, "sleep"):
+            self.assertTrue(self.f.type_text("привет", explicit_consent=True))
+        self.assertEqual(clipboard_writes, ["привет", "исходное"])
+        send_keys.assert_called_once_with("ctrl+v", explicit_consent=True)
 
 
 class TestUIState(unittest.TestCase):

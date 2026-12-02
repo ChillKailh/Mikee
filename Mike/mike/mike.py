@@ -476,7 +476,7 @@ def clipboard_command(t: str):
     return "Готово, результат в буфере обмена и в окне. Скажите «вставь» или нажмите Ctrl+V."
 
 
-def dictation() -> str:
+def dictation(explicit_consent=False) -> str:
     """Голосовой набор: всё сказанное печатается в активное окно, пока не скажете «конец диктовки»
     (или F9 / кнопка «стоп»)."""
     if not state.get("voice", True):
@@ -506,9 +506,9 @@ def dictation() -> str:
             if re.search(r"(конец|стоп|закончи|заверши|хватит)\s*(диктовк|печат)|^стоп$|^хватит$", low):
                 break
             if low in ("новая строка", "с новой строки", "абзац"):
-                keyboard.send("enter")
+                features.send_keys("enter", explicit_consent=explicit_consent)
                 continue
-            features.type_text(text + " ")
+            features.type_text(text + " ", explicit_consent=explicit_consent)
             typed += 1
     finally:
         state["dictation"] = False
@@ -555,7 +555,7 @@ def maybe_morning_briefing():
     return True
 
 
-def feature_command(t: str, text: str):
+def feature_command(t: str, text: str, explicit_consent=False):
     """Команды «как у Джарвиса». Возвращает ответ или None."""
     # погода
     if re.search(r"\bпогод|\bгради\w* на улице|\bхолодно ли|\bтепло ли", t):
@@ -632,7 +632,7 @@ def feature_command(t: str, text: str):
     if reply is not None:
         return reply
     if re.fullmatch(r"(вставь|вставь текст|вставь результат)", t):
-        keyboard.send("ctrl+v")
+        features.send_keys("ctrl+v", explicit_consent=explicit_consent)
         return ""
     # Последний ответ можно повторно проверить локальной моделью Mike.
     if re.search(r"(проверь|оцени|улучши|перепроверь) (это|ответ|последний ответ|результат)", t):
@@ -640,7 +640,7 @@ def feature_command(t: str, text: str):
         return ask_ollama("Проверь последний ответ и предложи улучшения: " + last, text_mode=True) if last else "Пока нечего проверять."
     # голосовой набор
     if re.fullmatch(r"(диктовка|начни диктовку|режим диктовки|печатай под диктовку|печатай за мной|голосовой ввод)", t):
-        return dictation()
+        return dictation(explicit_consent=explicit_consent)
     return None
 
 
@@ -916,7 +916,7 @@ def ask_save_skill(spec: dict) -> str:
     return f"Навык «{spec['name']}»: {steps}.{again}{warn} Сохранить? Скажите да или нет."
 
 
-def macro_command(t: str, text: str):
+def macro_command(t: str, text: str, explicit_consent=False):
     """Создание навыков голосом, клавиши и печать голосом. Возвращает ответ или None."""
     m = macros.RE_START.match(t)
     if m:
@@ -949,13 +949,13 @@ def macro_command(t: str, text: str):
         k = macros.parse_keys(m.group(1))
         if k:
             for _ in range(k[1]):
-                keyboard.send(k[0])
+                features.send_keys(k[0], explicit_consent=explicit_consent)
                 time.sleep(0.05)
             return ""
     # «напечатай …» — в активное окно
     m = re.match(r"^\s*(?:майк[\s,]+)?(?:напечатай|введи)\s+(?:текст\s+)?(.+)$", text, re.I)
     if m:
-        features.type_text(m.group(1).strip(" «»\""))
+        features.type_text(m.group(1).strip(" «»\""), explicit_consent=explicit_consent)
         return ""
     return None
 
@@ -1150,7 +1150,7 @@ def try_local_command(text: str, voice: bool = False):
         return f"Удалить навык «{s['name']}»? Скажите да или нет."
 
     # --- навыки голосом: «запиши навык …», «когда я говорю «…», …», клавиши, печать ---
-    reply = macro_command(t, text)
+    reply = macro_command(t, text, explicit_consent=True)
     if reply is not None:
         return reply
 
@@ -1196,7 +1196,7 @@ def try_local_command(text: str, voice: bool = False):
 
     # --- возможности «как у Джарвиса»: погода, сводка, экран, буфер, диктовка, заметки, память, ПК ---
     try:
-        reply = feature_command(t, text)
+        reply = feature_command(t, text, explicit_consent=True)
     except Exception as e:
         print("команда:", type(e).__name__, e)
         reply = "Не получилось выполнить команду."
@@ -2240,7 +2240,7 @@ SEL_WORDS = r"(выделенн\w*|выделение\w*|что я выдели�
 REPLACE_IN_PLACE = r"исправ|перепиш|улучш|оформ"
 
 
-def get_selection() -> tuple:
+def get_selection(explicit_consent=False) -> tuple:
     """(текст, окно) — выделенное в активном окне. Копируем Ctrl+Insert: в терминале Ctrl+C прервал бы программу.
     Прежнее содержимое буфера обмена возвращаем."""
     fg = desktop.foreground()
@@ -2253,7 +2253,9 @@ def get_selection() -> tuple:
         if keys == "ctrl+c" and re.search(r"(terminal|cmd|powershell|pwsh|conhost|wezterm|alacritty|mintty)",
                                           os.path.basename(fg["exe"]).lower()):
             break
-        keyboard.send(keys)
+        if not features.send_keys(keys, explicit_consent=explicit_consent):
+            features.set_clipboard(old)
+            return "", fg
         for _ in range(8):
             time.sleep(0.05)
             sel = features.get_clipboard()
@@ -2265,13 +2267,13 @@ def get_selection() -> tuple:
     return sel.strip(), fg
 
 
-def selection_command(t: str, text: str):
+def selection_command(t: str, text: str, explicit_consent=False):
     if not re.search(SEL_WORDS, t) and not re.fullmatch(r"(прочитай|озвучь) (вслух|это вслух)", t):
         return None
     if state.get("origin") == "tg":
         return "Выделенный текст я вижу только на компьютере."
     note = ""
-    sel, fg = ("", {}) if not state.get("voice", True) else get_selection()
+    sel, fg = ("", {}) if not state.get("voice", True) else get_selection(explicit_consent=explicit_consent)
     if not sel:     # из окна Mike выделение в другой программе не достать — берём скопированное
         sel = features.get_clipboard().strip()
         if not sel:
@@ -2305,7 +2307,7 @@ def selection_command(t: str, text: str):
         state["skip_ui"] = True
         same = fg.get("hwnd") and desktop.foreground()["hwnd"] == fg["hwnd"]
         if re.search(REPLACE_IN_PLACE, t) and same:
-            features.type_text(result)      # вставка поверх выделения; буфер обмена остаётся прежним
+            features.type_text(result, explicit_consent=explicit_consent)  # вставка поверх выделения
             return "Готово, заменил выделенный текст. Ctrl+Z — вернуть как было."
         features.set_clipboard(result)
         return ("Готово, результат в окне и в буфере обмена" + note + "."
@@ -2535,8 +2537,10 @@ def ui_send_text(text: str):
             ui.status("idle")
 
 
-def ui_dictate():
+def ui_dictate(explicit_consent=False):
     """Кнопка «надиктовать»: слушаем фразу до паузы, отвечаем голосом."""
+    if not _permission_allows(_UI_ACTION_DESCRIPTORS["voice_dictate"], explicit_consent):
+        return
     if not busy.acquire(blocking=False):
         ui.toast("Mike занят предыдущим запросом")
         return
@@ -2659,7 +2663,7 @@ def on_dictate_press(_):
         return
     if busy.acquire(blocking=False):
         try:
-            if not _LONG_TASKS.start(hotkey_dictation, name="hotkey-dictation"):
+            if not _LONG_TASKS.start(hotkey_dictation, args=(True,), name="hotkey-dictation"):
                 busy.release()
         except Exception as exc:
             busy.release()
@@ -2697,7 +2701,7 @@ def on_window_key(e):
     return False
 
 
-def hotkey_dictation():
+def hotkey_dictation(explicit_consent=False):
     try:
         stop_speaking()
         begin_listening()
@@ -2708,7 +2712,7 @@ def hotkey_dictation():
         ui.status("thinking")
         text = transcribe(audio, hint=False).strip()
         if text and not looks_like_loop(text):
-            features.type_text(text + " ")
+            features.type_text(text + " ", explicit_consent=explicit_consent)
             print(f"[диктовка {config.DICTATE_HOTKEY.upper()}] напечатано {len(text)} символов")
     except Exception as e:
         print("диктовка:", type(e).__name__, e)
@@ -2881,7 +2885,7 @@ def _restore_background_services():
     ui.start_level_worker()
     home.resume_refreshes()
     try:
-        desktop.start_snippets(features.type_text)
+        desktop.start_snippets(lambda value: features.type_text(value, explicit_consent=True))
     except Exception as exc:
         print(f"[быстрые вставки] восстановление не удалось: {type(exc).__name__}: {exc}")
     tts.start_warm_cache()
@@ -3847,10 +3851,13 @@ def tools_command(t: str, text: str, explicit_consent=False):
         reply = fn(t, **kwargs)
         if reply is not None:
             return reply
-    for fn in (condition_command, selfbuild_command, expert_command, lecture_command, research_command, selection_command):
+    for fn in (condition_command, selfbuild_command, expert_command, lecture_command, research_command):
         reply = fn(t, text)
         if reply is not None:
             return reply
+    reply = selection_command(t, text, explicit_consent=explicit_consent)
+    if reply is not None:
+        return reply
     reply = file_command(t, text, explicit_consent=explicit_consent)
     if reply is not None:
         return reply
@@ -3966,7 +3973,7 @@ def tools_command(t: str, text: str, explicit_consent=False):
     if m and desktop.snippets():
         name = _pick(m.group(1), desktop.snippets())
         if name:
-            features.type_text(desktop.snippets()[name])
+            features.type_text(desktop.snippets()[name], explicit_consent=explicit_consent)
             return ""
 
     # --- команды по активному окну: «полный экран» на YouTube, «дальше» в презентации, «новая вкладка»… ---
@@ -3975,7 +3982,7 @@ def tools_command(t: str, text: str, explicit_consent=False):
         where = f"{desktop.app_name(fg['exe'])} {fg['title']}".lower()
         for win_re, phrase_re, keys, reply in config.CONTEXT_COMMANDS:
             if re.search(win_re, where) and re.fullmatch(phrase_re, t):
-                keyboard.send(keys)
+                features.send_keys(keys, explicit_consent=explicit_consent)
                 return reply
 
     # --- дневник ---
@@ -4152,7 +4159,8 @@ def _agent_open(name: str) -> str:
     return f"запущена программа {name}"
 
 
-screen_agent = agent.Agent(_agent_think, _agent_confirm, _agent_progress, features.type_text,
+screen_agent = agent.Agent(_agent_think, _agent_confirm, _agent_progress,
+                           lambda value: features.type_text(value, explicit_consent=True),
                            _agent_before_shot, _agent_after_shot, open_app=_agent_open)
 
 
@@ -4270,6 +4278,9 @@ def ui_overview():
 
 
 _UI_ACTION_DESCRIPTORS = {
+    "voice_dictate": tool_registry.ToolDescriptor(
+        "desktop.voice_dictate", "desktop", "system", title="Распознать голосовую команду",
+    ),
     "clear_history": tool_registry.ToolDescriptor(
         "memory.clear_history", "builtin", "destructive", title="Очистить историю диалога",
     ),
@@ -4406,7 +4417,7 @@ def ui_action(kind: str, arg, explicit_consent=False):
         if kind in ("mcp_secret_save", "skill_save"):
             return {"ok": False, "error": "Действие требует явного разрешения пользователя."}
         return False
-    if kind in ("clear_history", "settings_save", "open_url", "open_path", "app_restart"):
+    if kind in ("clear_history", "settings_save", "open_url", "open_path", "app_restart", "voice_dictate"):
         # Api выполняет действие только после того, как прошёл этот общий permission callback.
         return True
     if kind == "open_agent_skills":
@@ -4731,7 +4742,7 @@ def mike_main():
         ui_send_text, "ui-text-request", text
     )
     ui.on_dictate = lambda: _start_background_task(
-        ui_dictate, "ui-dictation"
+        ui_dictate, "ui-dictation", True
     )
     ui.on_mode = set_model_mode
     ui.on_effort = set_assist_effort
@@ -4768,7 +4779,7 @@ def mike_main():
     if not _start_app_services():
         print("[голосовые службы] не удалось запустить рабочие потоки.")
     try:
-        desktop.start_snippets(features.type_text)                       # «;почта» + пробел → текст
+        desktop.start_snippets(lambda value: features.type_text(value, explicit_consent=True))  # «;почта» + пробел
     except Exception as e:
         print("быстрые вставки:", e)
     ui.on_quick = _quick_ask_tracked

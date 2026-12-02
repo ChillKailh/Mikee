@@ -35,6 +35,13 @@ Work branch: `mikee-unification-work`
 
 This is a logical target, not a proposal to immediately rename or move all folders.
 
+## Working checkpoint (2026-12-02)
+
+- The user requested a usable checkpoint and explicitly authorized sending it to `main`.
+- Local `python tests/run_checks.py` passed: syntax, Ruff, **555 tests, 0 failures**.
+- Direct keyboard typing, key dispatch, selection, dictation, snippets and Screen Agent actions now go through the shared ToolRegistry; the pywebview dictation action is permission checked. Clipboard contents are restored even if paste fails.
+- Live microphone/UI behavior, installer, Ollama and external integrations have not been validated in this checkpoint. Continue the broader architecture mission after the user confirms their local run works.
+
 ## Work phases
 
 ### Phase 0 — Baseline and safety

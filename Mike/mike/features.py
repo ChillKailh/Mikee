@@ -13,6 +13,7 @@ from ctypes import wintypes
 import keyboard
 
 import config
+import tool_registry
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
@@ -71,15 +72,53 @@ def set_clipboard(text: str) -> bool:
         _u32.CloseClipboard()
 
 
-def type_text(text: str):
+_TYPE_TEXT_DESCRIPTOR = tool_registry.ToolDescriptor(
+    "desktop.type_text", "desktop", "write", title="Вставить текст в активное окно",
+)
+_SEND_KEYS_DESCRIPTOR = tool_registry.ToolDescriptor(
+    "desktop.send_keys", "desktop", "write", title="Отправить клавиши в активное окно",
+)
+
+
+def _keyboard_action_allowed(descriptor, explicit_consent=False):
+    try:
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+            descriptor, explicit_consent=explicit_consent,
+        )
+    except Exception as exc:
+        print("разрешение клавиатуры:", type(exc).__name__)
+        return False
+    return bool(decision.authorized)
+
+
+def send_keys(keys: str, explicit_consent=False) -> bool:
+    """Отправить клавиши только после проверки общего разрешения."""
+    if not isinstance(keys, str) or not keys or len(keys) > 120:
+        return False
+    if not _keyboard_action_allowed(_SEND_KEYS_DESCRIPTOR, explicit_consent):
+        return False
+    keyboard.send(keys)
+    return True
+
+
+def type_text(text: str, explicit_consent=False) -> bool:
     """Напечатать текст в активное окно через буфер обмена (надёжно для русского),
     затем вернуть прежнее содержимое буфера."""
+    if not isinstance(text, str) or not text:
+        return False
+    if not _keyboard_action_allowed(_TYPE_TEXT_DESCRIPTOR, explicit_consent):
+        return False
     old = get_clipboard()
-    set_clipboard(text)
-    time.sleep(0.05)
-    keyboard.send("ctrl+v")
-    time.sleep(0.15)
-    set_clipboard(old)
+    try:
+        if not set_clipboard(text):
+            return False
+        time.sleep(0.05)
+        if not send_keys("ctrl+v", explicit_consent=explicit_consent):
+            return False
+        time.sleep(0.15)
+        return True
+    finally:
+        set_clipboard(old)
 
 
 # ---------- снимок экрана ----------

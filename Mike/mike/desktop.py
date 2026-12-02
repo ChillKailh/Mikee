@@ -510,7 +510,9 @@ class Expander:
             if not self._accepting:
                 return
             for _ in range(erase):
-                keyboard.send("backspace")
+                import features
+                if not features.send_keys("backspace", explicit_consent=True):
+                    return
             text = snippets().get(name, "")
             callback = self.on_expand
             if text and callback:
