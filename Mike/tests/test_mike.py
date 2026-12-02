@@ -3106,13 +3106,59 @@ class TestBuiltin(unittest.TestCase):
                     tool_registry.PERMISSIONS, "evaluate_descriptor",
                     wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
                 ) as evaluate:
-            self.assertTrue(mike.home_action("media", "volume up"))
+            self.assertFalse(mike.home_action("media", "volume up"))
+            send.assert_not_called()
+            self.assertTrue(mike._ui_user_action("media", "volume up"))
 
         send.assert_called_once_with("volume up")
         calls = [call.kwargs.get("explicit_consent", False)
                  for call in evaluate.call_args_list
                  if call.args and call.args[0].name == "desktop.media_control"]
-        self.assertEqual(calls, [True])
+        self.assertEqual(calls, [False, True])
+
+    def test_ui_memory_action_fails_closed_without_user_event(self):
+        import mike
+        import tool_registry
+        import ui
+
+        class StubUI:
+            def __init__(self):
+                self.on_action = mike._ui_user_action
+
+        with mock.patch.object(mike.features, "forget") as forget, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate:
+            self.assertFalse(mike.ui_action("forget", "private fact"))
+            forget.assert_not_called()
+            self.assertTrue(ui.Api(StubUI()).action("forget", "private fact"))
+
+        forget.assert_called_once_with("private fact")
+        consent = [call.kwargs.get("explicit_consent", False)
+                   for call in evaluate.call_args_list
+                   if call.args and call.args[0].name == "memory.forget"]
+        self.assertEqual(consent, [False, True])
+
+    def test_ui_action_descriptors_fail_closed_when_called_directly(self):
+        import mike
+        import tool_registry
+
+        for kind, descriptor in mike._UI_ACTION_DESCRIPTORS.items():
+            with self.subTest(kind=kind), mock.patch.object(
+                tool_registry.PERMISSIONS, "evaluate_descriptor",
+                wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+            ) as evaluate:
+                result = mike.ui_action(kind, None)
+                evaluate.assert_called_once_with(descriptor, explicit_consent=False)
+                if kind in ("mcp_secret_save", "skill_save"):
+                    self.assertFalse(result["ok"])
+                else:
+                    self.assertFalse(result)
+
+        self.assertEqual(mike._UI_ACTION_DESCRIPTORS["skill_save"].effect, "destructive")
+        self.assertEqual(mike._UI_ACTION_DESCRIPTORS["hn_scan"].effect, "write")
+        self.assertEqual(mike._UI_ACTION_DESCRIPTORS["diary_open"].effect, "write")
 
     def test_not_builtin(self):
         self.assertIsNone(builtin.handle("расскажи анекдот", self.s))
@@ -6767,14 +6813,14 @@ class TestSkillCommands(unittest.TestCase):
             mock.patch.object(mike, "register_skill_hotkeys"),
             mock.patch.object(mike.ui, "info"),
         ):
-            rejected = mike.ui_action("skill_save", {"spec": spec})
+            rejected = mike.ui_action("skill_save", {"spec": spec}, explicit_consent=True)
             self.assertFalse(rejected["ok"])
             self.assertIn("подтвердить", rejected["error"])
 
             with open(skills._path(spec["name"]), "w", encoding="utf-8") as f:
                 json.dump(legacy, f)
             with mock.patch.object(mike, "run_skill_background") as background:
-                denied = mike.ui_action("skill_run", spec["name"])
+                denied = mike.ui_action("skill_run", spec["name"], explicit_consent=True)
                 self.assertFalse(denied["ok"])
                 background.assert_not_called()
 
@@ -6786,7 +6832,7 @@ class TestSkillCommands(unittest.TestCase):
                 self.assertFalse(mike.run_skill_background(legacy, "по расписанию"))
                 start.assert_not_called()
 
-            accepted = mike.ui_action("skill_save", {"spec": spec, "authorize": True})
+            accepted = mike.ui_action("skill_save", {"spec": spec, "authorize": True}, explicit_consent=True)
             self.assertTrue(accepted["ok"])
             self.assertTrue(skills.has_execution_grant(skills.load_all()[0]))
 

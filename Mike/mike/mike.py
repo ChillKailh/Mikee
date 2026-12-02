@@ -4269,7 +4269,128 @@ def ui_overview():
     }
 
 
-def ui_action(kind: str, arg):
+_UI_ACTION_DESCRIPTORS = {
+    "open_agent_skills": tool_registry.ToolDescriptor(
+        "desktop.open_skill_folder", "desktop", "system", title="Открыть папку навыков",
+    ),
+    "mcp_secret_save": tool_registry.ToolDescriptor(
+        "mcp.secret_store", "mcp", "secret", title="Сохранить секрет MCP", sensitive=True,
+    ),
+    "delete_skill": tool_registry.ToolDescriptor(
+        "skill.delete", "skill", "destructive", title="Удалить навык",
+    ),
+    "skill_save": tool_registry.ToolDescriptor(
+        "skill.save", "skill", "destructive", title="Сохранить навык",
+    ),
+    "skill_run": tool_registry.ToolDescriptor(
+        "skill.execute", "skill", "system", title="Запустить навык",
+    ),
+    "skill_export": tool_registry.ToolDescriptor(
+        "skill.export", "skill", "write", title="Экспортировать навык",
+    ),
+    "skill_import": tool_registry.ToolDescriptor(
+        "skill.import", "skill", "read", title="Импортировать навык", sensitive=True,
+    ),
+    "skill_ai": tool_registry.ToolDescriptor(
+        "skill.compose", "skill", "write", title="Создать черновик навыка",
+    ),
+    "cancel_reminder": tool_registry.ToolDescriptor(
+        "builtin.scheduler_cancel", "builtin", "write", title="Отменить напоминание",
+    ),
+    "forget": tool_registry.ToolDescriptor(
+        "memory.forget", "builtin", "destructive", title="Удалить факт из памяти",
+    ),
+    "say": tool_registry.ToolDescriptor(
+        "desktop.ui_command", "desktop", "system", title="Выполнить команду из окна",
+    ),
+    "hn_pick_folder": tool_registry.ToolDescriptor(
+        "desktop.handnotes_folder", "desktop", "write", title="Выбрать папку конспектов",
+    ),
+    "hn_set_folder": tool_registry.ToolDescriptor(
+        "desktop.handnotes_folder", "desktop", "write", title="Изменить папку конспектов",
+    ),
+    "hn_scan": tool_registry.ToolDescriptor(
+        "desktop.handnotes_scan", "desktop", "write", title="Проверить файлы конспектов", sensitive=True,
+    ),
+    "hn_open": tool_registry.ToolDescriptor(
+        "desktop.handnotes_open", "desktop", "system", title="Открыть конспекты",
+    ),
+    "snippet_save": tool_registry.ToolDescriptor(
+        "desktop.snippet_save", "desktop", "write", title="Сохранить быструю вставку",
+    ),
+    "snippet_delete": tool_registry.ToolDescriptor(
+        "desktop.snippet_delete", "desktop", "destructive", title="Удалить быструю вставку",
+    ),
+    "layout_save": tool_registry.ToolDescriptor(
+        "desktop.layout_save", "desktop", "write", title="Сохранить раскладку окон",
+    ),
+    "layout_apply": tool_registry.ToolDescriptor(
+        "desktop.layout_apply", "desktop", "system", title="Применить раскладку окон",
+    ),
+    "layout_delete": tool_registry.ToolDescriptor(
+        "desktop.layout_delete", "desktop", "destructive", title="Удалить раскладку окон",
+    ),
+    "diary_open": tool_registry.ToolDescriptor(
+        "memory.diary_open", "builtin", "write", title="Открыть дневник",
+    ),
+    "diary_add": tool_registry.ToolDescriptor(
+        "memory.diary_add", "builtin", "write", title="Добавить запись в дневник",
+    ),
+    "review": tool_registry.ToolDescriptor(
+        "builtin.weekly_review", "builtin", "write", title="Составить недельную сводку",
+    ),
+    "agent_start": tool_registry.ToolDescriptor(
+        "desktop.agent_start", "desktop", "system", title="Запустить экранного агента",
+    ),
+    "agent_stop": tool_registry.ToolDescriptor(
+        "desktop.agent_stop", "desktop", "write", title="Остановить экранного агента",
+    ),
+    "kb_add": tool_registry.ToolDescriptor(
+        "knowledge.add", "builtin", "write", title="Добавить в базу знаний",
+    ),
+    "kb_sync": tool_registry.ToolDescriptor(
+        "knowledge.sync", "builtin", "write", title="Обновить базу знаний",
+    ),
+    "kb_remove_folder": tool_registry.ToolDescriptor(
+        "knowledge.remove_folder", "builtin", "write", title="Убрать папку из базы знаний",
+    ),
+    "kb_add_folder": tool_registry.ToolDescriptor(
+        "knowledge.add_folder", "builtin", "write", title="Добавить папку в базу знаний",
+    ),
+}
+_HOME_ACTION_DESCRIPTORS = {
+    "home_layout": tool_registry.ToolDescriptor(
+        "desktop.home_layout", "desktop", "write", title="Изменить расположение главного экрана",
+    ),
+    "home_refresh": tool_registry.ToolDescriptor(
+        "desktop.home_refresh", "desktop", "write", title="Обновить главный экран",
+    ),
+    "todoist_close": tool_registry.ToolDescriptor(
+        "integration.todoist_close", "mcp", "write", title="Завершить задачу Todoist",
+    ),
+    "note_add": tool_registry.ToolDescriptor(
+        "memory.note_add", "builtin", "write", title="Добавить заметку",
+    ),
+}
+
+
+def _permission_allows(descriptor, explicit_consent=False) -> bool:
+    try:
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+            descriptor, explicit_consent=explicit_consent,
+        )
+    except Exception as exc:
+        print("разрешение действия:", type(exc).__name__, exc)
+        return False
+    return bool(decision.authorized)
+
+
+def ui_action(kind: str, arg, explicit_consent=False):
+    descriptor = _UI_ACTION_DESCRIPTORS.get(kind)
+    if descriptor is not None and not _permission_allows(descriptor, explicit_consent):
+        if kind in ("mcp_secret_save", "skill_save"):
+            return {"ok": False, "error": "Действие требует явного разрешения пользователя."}
+        return False
     if kind == "open_agent_skills":
         folder = agent_extensions.global_skill_dir()
         os.makedirs(folder, exist_ok=True)
@@ -4351,7 +4472,7 @@ def ui_action(kind: str, arg):
         return _start_background_task(ui_send_text, "say-command", str(arg))
     # главный экран
     if kind.startswith("home_") or kind in ("todoist_close", "media", "note_add"):
-        return home_action(kind, arg)
+        return home_action(kind, arg, explicit_consent=explicit_consent)
     # конспекты с планшета
     if kind == "hn_pick_folder":
         def pick():
@@ -4431,6 +4552,11 @@ def ui_action(kind: str, arg):
                 ui.toast(f"Папка «{os.path.basename(path)}» добавлена — индексирую в фоне")
         return _start_background_task(pick, "knowledge-folder-picker")
     return False
+
+
+def _ui_user_action(kind: str, arg):
+    """Adapter for the pywebview action callback; each call comes from a user UI event."""
+    return ui_action(kind, arg, explicit_consent=True)
 
 
 def ui_get_settings():
@@ -4526,7 +4652,10 @@ def ui_home() -> dict:
     return data
 
 
-def home_action(kind: str, arg):
+def home_action(kind: str, arg, explicit_consent=False):
+    descriptor = _HOME_ACTION_DESCRIPTORS.get(kind)
+    if descriptor is not None and not _permission_allows(descriptor, explicit_consent):
+        return False
     if kind == "home_layout" and isinstance(arg, dict):
         layout = {"order": [w for w in arg.get("order", []) if w in HOME_WIDGETS],
                   "hidden": [w for w in arg.get("hidden", []) if w in HOME_WIDGETS]}
@@ -4547,7 +4676,7 @@ def home_action(kind: str, arg):
         return True
     if kind == "media" and arg in ("play/pause media", "next track", "previous track", "volume up", "volume down",
                                    "volume mute"):
-        return builtin.media_action(arg, explicit_consent=True)
+        return builtin.media_action(arg, explicit_consent=explicit_consent)
     return None
 
 
@@ -4594,7 +4723,7 @@ def mike_main():
     ui.on_restart = restart_mike
     ui.on_overview = ui_overview
     ui.on_home = ui_home
-    ui.on_action = ui_action
+    ui.on_action = _ui_user_action
     ui.on_code_info = ui_code_info
     ui.on_code_action = _tracked_ui_code_action
     tray_icon = tray.Tray(

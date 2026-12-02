@@ -300,7 +300,7 @@ print(f"[{'OK ' if ok else 'ОШИБКА'}] «отмена» на плашке: 
 # главный экран: все виджеты собираются, порядок сохраняется
 mike.HOME_LAYOUT_FILE = os.path.join(_tmp, "home_layout.json")
 data = mike.ui_home()
-mike.home_action("home_layout", {"order": ["rates", "hello"], "hidden": ["music"]})
+mike.home_action("home_layout", {"order": ["rates", "hello"], "hidden": ["music"]}, explicit_consent=True)
 data2 = mike.ui_home()
 ok = (all(k in data for k in mike.HOME_WIDGETS if k not in ("music", "actions")) and data2["layout"]["order"][:2] == ["rates", "hello"]
       and data2["layout"]["hidden"] == ["music"] and len(data2["layout"]["order"]) == len(mike.HOME_WIDGETS))
