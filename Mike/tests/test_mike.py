@@ -3006,12 +3006,12 @@ class TestBuiltin(unittest.TestCase):
             self.assertIsNone(builtin.handle_read_command("сколько будет 17*23?"))
 
     def test_timer(self):
-        r = builtin.handle("поставь таймер на пять минут", self.s)
+        r = builtin.handle("поставь таймер на пять минут", self.s, explicit_consent=True)
         self.assertIn("5 мин", r)
         self.assertAlmostEqual(self.s.items[0][0], time.time() + 300, delta=3)
 
     def test_reminder_relative(self):
-        r = builtin.handle("напомни через десять минут позвонить маме", self.s)
+        r = builtin.handle("напомни через десять минут позвонить маме", self.s, explicit_consent=True)
         self.assertIn("позвонить маме", r)
         self.assertAlmostEqual(self.s.items[0][0], time.time() + 600, delta=3)
 
@@ -3020,18 +3020,18 @@ class TestBuiltin(unittest.TestCase):
                             ("напомни мне через 1 час и 15 минут про созвон", 4500),
                             ("напомните через пять минут о чайнике", 300)):
             self.s.items.clear()
-            builtin.handle(phrase, self.s)
+            builtin.handle(phrase, self.s, explicit_consent=True)
             self.assertAlmostEqual(self.s.items[0][0], time.time() + sec, delta=3, msg=phrase)
             self.assertNotIn("через", self.s.items[0][1], msg=phrase)
 
     def test_reminder_absolute(self):
-        builtin.handle("напомни в 18:30 выключить плиту", self.s)
+        builtin.handle("напомни в 18:30 выключить плиту", self.s, explicit_consent=True)
         when = time.localtime(self.s.items[0][0])
         self.assertEqual((when.tm_hour, when.tm_min), (18, 30))
         self.assertIn("выключить плиту", self.s.items[0][1])
 
     def test_reminder_tomorrow_words(self):
-        builtin.handle("напомни мне завтра в девять утра позвонить в банк", self.s)
+        builtin.handle("напомни мне завтра в девять утра позвонить в банк", self.s, explicit_consent=True)
         when = time.localtime(self.s.items[0][0])
         self.assertEqual(when.tm_hour, 9)
         self.assertGreater(self.s.items[0][0], time.time() + 3600)
@@ -3054,7 +3054,7 @@ class TestBuiltin(unittest.TestCase):
                                      ("напомни в 1 ночи проверить", 1)):
             with self.subTest(phrase=phrase):
                 self.s.items.clear()
-                builtin.handle(phrase, self.s)
+                builtin.handle(phrase, self.s, explicit_consent=True)
                 self.assertEqual(time.localtime(self.s.items[0][0]).tm_hour, expected_hour)
 
     def test_reminder_suffix_rejects_24_hour_values(self):
@@ -3067,6 +3067,52 @@ class TestBuiltin(unittest.TestCase):
 
     def test_reminder_without_time_asks(self):
         self.assertIn("Когда", builtin.handle("напомни позвонить маме", self.s))
+
+    def test_side_effecting_builtin_fails_closed_without_explicit_consent(self):
+        with mock.patch.object(builtin.keyboard, "send") as send:
+            self.assertEqual(builtin.handle("громче", self.s), builtin._ACTION_DENIED)
+            send.assert_not_called()
+            self.assertEqual(builtin.handle("громче", self.s, explicit_consent=True), "Громче.")
+            self.assertEqual(send.call_count, 5)
+            self.assertEqual(send.call_args_list[0].args, ("volume up",))
+
+        self.assertEqual(
+            builtin.handle("поставь таймер на одну минуту", self.s),
+            builtin._ACTION_DENIED,
+        )
+        self.assertEqual(self.s.items, [])
+        builtin.handle("поставь таймер на одну минуту", self.s, explicit_consent=True)
+        self.assertEqual(len(self.s.items), 1)
+
+    def test_local_command_dispatch_passes_user_consent_to_builtin_action(self):
+        import mike
+
+        scheduler = FakeScheduler()
+        with mock.patch.object(mike, "scheduler", scheduler), \
+                mock.patch.dict(mike.state, {"pending": None, "voice": False}, clear=False), \
+                mock.patch.object(builtin, "handle", wraps=builtin.handle) as handle:
+            reply = mike.try_local_command("поставь таймер на минуту", voice=False)
+
+        self.assertIn("запущен", reply)
+        self.assertEqual(len(scheduler.items), 1)
+        self.assertIs(handle.call_args.kwargs.get("explicit_consent"), True)
+
+    def test_home_media_action_uses_shared_permission_gate(self):
+        import mike
+        import tool_registry
+
+        with mock.patch.object(builtin.keyboard, "send") as send, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate:
+            self.assertTrue(mike.home_action("media", "volume up"))
+
+        send.assert_called_once_with("volume up")
+        calls = [call.kwargs.get("explicit_consent", False)
+                 for call in evaluate.call_args_list
+                 if call.args and call.args[0].name == "desktop.media_control"]
+        self.assertEqual(calls, [True])
 
     def test_not_builtin(self):
         self.assertIsNone(builtin.handle("расскажи анекдот", self.s))
@@ -4955,6 +5001,119 @@ class TestPCFileOpenSafety(unittest.TestCase):
                 result = commands_pc.open_found(link)
             self.assertIn("не открыл", result.lower())
             startfile.assert_not_called()
+
+    def test_open_found_requires_shared_explicit_consent_at_execution(self):
+        import commands_pc
+        import tool_registry
+
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "notes.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("notes")
+            with mock.patch.object(commands_pc.os, "startfile", create=True) as startfile, \
+                    mock.patch.object(
+                        tool_registry.PERMISSIONS, "evaluate_descriptor",
+                        wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                    ) as evaluate:
+                denied = commands_pc.open_found(path)
+                self.assertIn("явного разрешения", denied.lower())
+                startfile.assert_not_called()
+
+                opened = commands_pc.open_found(path, explicit_consent=True)
+                self.assertIn("Открываю notes.txt", opened)
+                startfile.assert_called_once_with(path)
+
+            file_consents = [call.kwargs.get("explicit_consent", False)
+                             for call in evaluate.call_args_list
+                             if call.args and call.args[0].name == "desktop.file_open"]
+            self.assertEqual(file_consents, [False, True])
+
+    def test_user_file_command_passes_consent_to_final_open(self):
+        import commands_pc
+        import mike
+        import tool_registry
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(commands_pc.pc, "known_folder", return_value=folder), \
+                mock.patch.object(commands_pc.os, "startfile", create=True) as startfile, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate, \
+                mock.patch.dict(mike.state, {"pending": None, "voice": False}, clear=False):
+            result = mike.try_local_command("открой загрузки", voice=False)
+
+        self.assertEqual(result, "Открываю загрузки.")
+        startfile.assert_called_once_with(folder)
+        file_consents = [call.kwargs.get("explicit_consent", False)
+                         for call in evaluate.call_args_list
+                         if call.args and call.args[0].name == "desktop.file_open"]
+        self.assertEqual(file_consents, [True])
+
+    def test_numeric_volume_command_passes_shared_permission_gate(self):
+        import commands_pc
+        import mike
+        import tool_registry
+
+        with mock.patch.object(commands_pc.sound, "set_volume", return_value=30) as set_volume, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate, \
+                mock.patch.dict(mike.state, {"pending": None, "voice": False}, clear=False):
+            denied = mike.tools_command("громкость 30", "")
+            self.assertIn("явного разрешения", denied.lower())
+            set_volume.assert_not_called()
+
+            result = mike.try_local_command("громкость 30", voice=False)
+
+        self.assertEqual(result, "Громкость 30%.")
+        set_volume.assert_called_once_with(30)
+        sound_consents = [call.kwargs.get("explicit_consent", False)
+                          for call in evaluate.call_args_list
+                          if call.args and call.args[0].name == "desktop.sound_settings_write"]
+        self.assertEqual(sound_consents, [False, True])
+
+
+class TestDocumentWritePermissions(unittest.TestCase):
+    def test_document_command_without_consent_does_not_generate_or_write(self):
+        import mike
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(mike, "NOTES_DIR", folder), \
+                mock.patch.object(mike, "local_oneshot") as generate:
+            result = mike.tools_command("напиши письмо в блокнот", "напиши письмо в блокнот")
+            files = os.listdir(folder)
+
+        self.assertIn("явного разрешения", result.lower())
+        generate.assert_not_called()
+        self.assertEqual(files, [])
+
+    def test_user_document_command_checks_before_save_and_editor_launch(self):
+        import mike
+        import tool_registry
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(mike, "NOTES_DIR", folder), \
+                mock.patch.object(mike, "local_oneshot", return_value="Вежливое письмо."), \
+                mock.patch.object(mike.subprocess, "Popen") as launch, \
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate, \
+                mock.patch.dict(mike.state, {"pending": None, "voice": False}, clear=False):
+            result = mike.try_local_command("напиши письмо благодарность учителю в блокнот", voice=False)
+            files = os.listdir(folder)
+
+        self.assertIn("открыт в Блокноте", result)
+        self.assertEqual(len(files), 1)
+        launch.assert_called_once()
+        document_consents = {
+            call.args[0].name: call.kwargs.get("explicit_consent", False)
+            for call in evaluate.call_args_list
+            if call.args and call.args[0].name in ("desktop.document_write", "desktop.document_open")
+        }
+        self.assertEqual(document_consents, {"desktop.document_write": True, "desktop.document_open": True})
 
 
 class TestVoiceMicLifecycle(unittest.TestCase):

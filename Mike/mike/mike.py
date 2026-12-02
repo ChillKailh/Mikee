@@ -1117,7 +1117,7 @@ def try_local_command(text: str, voice: bool = False):
 
     # --- окна, раскладки, вставки, команды по активному окну, дневник, агент ---
     try:
-        reply = tools_command(t, text)
+        reply = tools_command(t, text, explicit_consent=True)
     except Exception as e:
         print("команда окон/инструментов:", type(e).__name__, e)
         reply = "Не получилось выполнить команду."
@@ -1187,7 +1187,7 @@ def try_local_command(text: str, voice: bool = False):
     tb = re.sub(r"(?<!\w)\.|\.(?![a-zа-я])", " ", tb)                 # точка остаётся только в адресах: habr.com
     tb = re.sub(r"\s+", " ", re.sub(r"^\s*(майк|mike)\s+", "", tb)).strip()
     try:
-        reply = builtin.handle(tb, scheduler)
+        reply = builtin.handle(tb, scheduler, explicit_consent=True)
     except Exception as e:
         print("встроенная команда:", e)
         reply = None
@@ -1476,13 +1476,35 @@ CODE_EXT = [(r"пайтон\w*|питон\w*|python", "py"), (r"javascript|дж�
             (r"css", "css"), (r"c\+\+|си плюс плюс", "cpp"), (r"\bc#|си шарп", "cs"), (r"java\b|джав\w", "java"),
             (r"sql|эскуэль", "sql"), (r"bash|баш\b|powershell|пауэршелл", "ps1"), (r"json", "json")]
 NOTES_DIR = paths.docs_mike()
+_DOCUMENT_ACTIONS = {
+    "write": tool_registry.ToolDescriptor(
+        "desktop.document_write", "desktop", "write", title="Создать документ",
+    ),
+    "open": tool_registry.ToolDescriptor(
+        "desktop.document_open", "desktop", "system", title="Открыть документ в редакторе",
+    ),
+}
+
+
+def _document_action_allowed(action: str, explicit_consent=False) -> bool:
+    descriptor = _DOCUMENT_ACTIONS.get(action)
+    try:
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+            descriptor, explicit_consent=explicit_consent,
+        )
+    except Exception as exc:
+        print("разрешение документа:", type(exc).__name__, exc)
+        return False
+    return bool(decision.authorized)
 
 
 def _target_app(t: str) -> str:
     return "word" if re.search(r"\b(ворд\w*|word|документ\w*)", t) else "notepad"
 
 
-def _save_and_open(content: str, ext: str, app: str, title: str) -> str:
+def _save_and_open(content: str, ext: str, app: str, title: str, explicit_consent=False) -> tuple:
+    if not _document_action_allowed("write", explicit_consent):
+        return None, False
     os.makedirs(NOTES_DIR, exist_ok=True)
     stem = re.sub(r"[^\w\- ]+", "", title).strip()[:40] or "Mike"
     stem = f"{stem} {datetime.datetime.now():%d.%m %H-%M}"
@@ -1493,13 +1515,17 @@ def _save_and_open(content: str, ext: str, app: str, title: str) -> str:
         for para in content.split("\n"):
             doc.add_paragraph(para)
         doc.save(path)
+        if not _document_action_allowed("open", explicit_consent):
+            return path, False
         os.startfile(path)
     else:
         path = os.path.join(NOTES_DIR, f"{stem}.{ext}")
         with open(path, "w", encoding="utf-8") as f:
             f.write(content.rstrip() + "\n")
+        if not _document_action_allowed("open", explicit_consent):
+            return path, False
         subprocess.Popen(["notepad.exe", path])   # всегда Блокнот: .py по двойному клику запустился бы
-    return path
+    return path, True
 
 
 def _strip_fences(s: str) -> str:
@@ -1507,10 +1533,12 @@ def _strip_fences(s: str) -> str:
     return (m.group(1) if m else s).strip()
 
 
-def write_to_app_command(t: str, text: str):
+def write_to_app_command(t: str, text: str, explicit_consent=False):
     # «вставь это / код / ответ в блокнот» — последний ответ Mike
     if re.match(r"^(вставь|запиши|сохрани|перенеси|скопируй|положи)\s+(это|его|ее|её|ответ|последний ответ|код|"
                 r"текст|результат|туда)?\s*(в|во) (блокнот\w*|ворд\w*|word|документ\w*|файл\w*)", t):
+        if not _document_action_allowed("write", explicit_consent):
+            return "Не сохранено: действие требует явного разрешения пользователя."
         last = next((m["text"] for m in reversed(ui.history) if m["role"] == "mike" and m.get("model") not in
                      ("без ИИ", "лимит", "напоминание", "сценарий")), "")
         if not last:
@@ -1519,12 +1547,18 @@ def write_to_app_command(t: str, text: str):
         content = _strip_fences(last) if has_code else last
         ext = next((e for p, e in CODE_EXT if re.search(p, last.lower())), "py") if has_code else "txt"
         app = _target_app(t)
-        path = _save_and_open(content, ext, app, "ответ Mike")
+        path, opened = _save_and_open(content, ext, app, "ответ Mike", explicit_consent=explicit_consent)
+        if path is None:
+            return "Не сохранено: действие требует явного разрешения пользователя."
+        if not opened:
+            return f"Сохранил файл, но не открыл его: Документы\\Mike\\{os.path.basename(path)}."
         return f"Готово, открыл в {'Word' if app == 'word' else 'Блокноте'}. Файл — Документы\\Mike\\{os.path.basename(path)}."
     # «напиши код факториала на пайтон и вставь в блокнот», «составь письмо … в ворд»
     m = WRITE_TO_APP.search(t)
     if not (m and re.match(r"^(напиши|составь|сгенерируй|создай|придумай|подготовь|набросай)\b", t)):
         return None
+    if not _document_action_allowed("write", explicit_consent):
+        return "Не сохранено: действие требует явного разрешения пользователя."
     app = _target_app(t)
     want = re.sub(r"\b(и )?(потом |затем )?(вставь|запиши|сохрани|помести|открой|положи)\b.*$", "", text, flags=re.I)
     want = WRITE_TO_APP.sub("", want).strip(" ,.") or text
@@ -1541,7 +1575,11 @@ def write_to_app_command(t: str, text: str):
     except Exception as e:
         return f"Не получилось написать: {e}"
     title = re.sub(r"^(напиши|составь|сгенерируй|создай|придумай|подготовь|набросай)\s+(мне\s+)?", "", want, flags=re.I)
-    path = _save_and_open(content, ext, app, title)
+    path, opened = _save_and_open(content, ext, app, title, explicit_consent=explicit_consent)
+    if path is None:
+        return "Не сохранено: действие требует явного разрешения пользователя."
+    if not opened:
+        return f"Сохранил файл, но не открыл его: Документы\\Mike\\{os.path.basename(path)}."
     ui.add("mike", f"```{ext if is_code else ''}\n{content}\n```" if is_code else content, config.MODELS["default"],
            "написано и открыто в " + ("Word" if app == "word" else "Блокноте"))
     state["skip_ui"] = True
@@ -3793,20 +3831,29 @@ NO_AI_SUMMARY = (
     "создание навыков.")
 
 
-def tools_command(t: str, text: str):
+def tools_command(t: str, text: str, explicit_consent=False):
     # --- «напиши … в блокнот», «вставь это в ворд» ---
-    reply = write_to_app_command(t, text)
+    reply = write_to_app_command(t, text, explicit_consent=explicit_consent)
     if reply is not None:
         return reply
     # --- повтор, ответ в Телеграм/буфер, выделенный текст, файлы, нагрузка, фокус ---
-    for fn in (repeat_command, sound_command, answer_command, pc_command, focus_command):
-        reply = fn(t)
+    for fn, kwargs in (
+        (repeat_command, {}),
+        (sound_command, {"explicit_consent": explicit_consent}),
+        (answer_command, {}),
+        (pc_command, {"explicit_consent": explicit_consent}),
+        (focus_command, {}),
+    ):
+        reply = fn(t, **kwargs)
         if reply is not None:
             return reply
-    for fn in (condition_command, selfbuild_command, expert_command, lecture_command, research_command, selection_command, file_command):
+    for fn in (condition_command, selfbuild_command, expert_command, lecture_command, research_command, selection_command):
         reply = fn(t, text)
         if reply is not None:
             return reply
+    reply = file_command(t, text, explicit_consent=explicit_consent)
+    if reply is not None:
+        return reply
     # --- «что ты умеешь» — по справочнику, без ИИ ---
     caps_q = re.search(r"(что ты (умеешь|можешь)|твои возможности|своих возможност|какие (у тебя )?(есть )?команды)", t)
     access_q = re.search(r"(дать|выдать|предоставить|дам|открыть) (тебе )?доступ|доступ к (экрану|файлам|окнам|компьютеру)", t)
@@ -4500,8 +4547,7 @@ def home_action(kind: str, arg):
         return True
     if kind == "media" and arg in ("play/pause media", "next track", "previous track", "volume up", "volume down",
                                    "volume mute"):
-        keyboard.send(arg)
-        return True
+        return builtin.media_action(arg, explicit_consent=True)
     return None
 
 

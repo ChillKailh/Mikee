@@ -1,7 +1,8 @@
-"""Встроенные команды Mike — выполняются мгновенно, без ИИ и без расхода лимита.
+"""Встроенные команды Mike — выполняются без ИИ и без расхода лимита.
 
 Время и дата, таймеры, напоминания (переживают перезапуск), громкость, музыка,
-поиск в интернете, сайты, блокировка экрана, снимок экрана.
+поиск в интернете, сайты, блокировка экрана, снимок экрана. Действия проходят
+общую проверку разрешений непосредственно перед выполнением.
 """
 import ctypes
 import datetime as dt
@@ -244,10 +245,19 @@ class Scheduler:
 
 
 # ---------- система ----------
-def _press(key: str, times: int = 1):
+_MEDIA_ACTION_KEYS = frozenset({
+    "play/pause media", "next track", "previous track", "volume up", "volume down", "volume mute",
+})
+
+
+def media_action(key: str, times: int = 1, explicit_consent=False) -> bool:
+    if (key not in _MEDIA_ACTION_KEYS or not isinstance(times, int) or isinstance(times, bool)
+            or times < 1 or times > 10 or not _action_allowed("media.write", explicit_consent)):
+        return False
     for _ in range(times):
         keyboard.send(key)
         time.sleep(0.02)
+    return True
 
 
 SITES = {"ютуб": "https://www.youtube.com", "youtube": "https://www.youtube.com", "гугл": "https://www.google.com",
@@ -278,8 +288,8 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
           "октября", "ноября", "декабря"]
 
 
-# Pure read-only built-ins are registered centrally. Side-effecting commands below
-# (timers, reminders, system actions) deliberately remain on their existing paths.
+# Pure read-only built-ins are registered centrally. Side-effecting commands keep
+# their existing handler and UX, with a shared permission check immediately before execution.
 _READ_COMMANDS = (
     ("builtin.current_time", re.compile(r"\b(который час|сколько времени|сколько сейчас времени|какое время)\b")),
     ("builtin.current_date", re.compile(r"\b(какое сегодня число|какой сегодня день|какая сегодня дата|какое число)\b")),
@@ -298,6 +308,40 @@ _READ_COMMAND_REGISTRY.register(ToolDescriptor(
     description="Evaluate a bounded arithmetic AST without executing arbitrary code.",
     auto_approve=True,
 ))
+
+_ACTION_DESCRIPTORS = {
+    "scheduler.read": ToolDescriptor(
+        "builtin.scheduler_read", "builtin", "read", title="Просмотреть напоминания", sensitive=True,
+    ),
+    "scheduler.write": ToolDescriptor(
+        "builtin.scheduler_write", "builtin", "write", title="Изменить таймеры и напоминания",
+    ),
+    "media.write": ToolDescriptor(
+        "desktop.media_control", "desktop", "write", title="Изменить звук или управлять музыкой",
+    ),
+    "browser.open": ToolDescriptor(
+        "desktop.open_url", "desktop", "system", title="Открыть сайт или поиск",
+    ),
+    "desktop.lock": ToolDescriptor(
+        "desktop.lock_screen", "desktop", "system", title="Заблокировать экран",
+    ),
+    "desktop.capture": ToolDescriptor(
+        "desktop.capture_screen", "desktop", "system", title="Открыть инструмент снимка экрана",
+    ),
+}
+_ACTION_DENIED = "Действие не выполнено: требуется явное разрешение пользователя."
+
+
+def _action_allowed(name: str, explicit_consent=False) -> bool:
+    descriptor = _ACTION_DESCRIPTORS.get(name)
+    try:
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+            descriptor, explicit_consent=explicit_consent,
+        )
+    except Exception as exc:
+        logging.error("Проверка разрешения %s завершилась ошибкой: %s", name, type(exc).__name__)
+        return False
+    return bool(decision.authorized)
 
 
 def _read_tool_allowed(tool_name: str) -> bool:
@@ -326,7 +370,7 @@ def handle_read_command(t: str):
         return None
     return calc(t)
 
-def handle(t: str, scheduler: Scheduler):
+def handle(t: str, scheduler: Scheduler, explicit_consent=False):
     """t — нормализованный текст команды. Возвращает ответ или None, если это не встроенная команда."""
     read_reply = handle_read_command(t)
     if read_reply is not None:
@@ -339,6 +383,8 @@ def handle(t: str, scheduler: Scheduler):
     # таймер
     m = re.search(r"\b(?:поставь |заведи |запусти )?таймер(?: на)? (.+)", tn)
     if m and parse_duration(m.group(1)):
+        if not _action_allowed("scheduler.write", explicit_consent):
+            return _ACTION_DENIED
         sec = parse_duration(m.group(1))
         scheduler.add(time.time() + sec, f"Таймер на {fmt_duration(sec)} закончился.", "timer")
         return f"Таймер на {fmt_duration(sec)} запущен."
@@ -371,42 +417,64 @@ def handle(t: str, scheduler: Scheduler):
             when = target.timestamp()
         if not when:
             return "Когда напомнить? Скажите, например: «напомни через 10 минут…» или «напомни в 18:30…»."
+        if not _action_allowed("scheduler.write", explicit_consent):
+            return _ACTION_DENIED
         what = re.sub(r"^(что|чтобы|про|о|об) ", "", what).strip()
         scheduler.add(when, f"Напоминаю: {what}.", "reminder")
         return f"Хорошо, напомню {dt.datetime.fromtimestamp(when):%d.%m в %H:%M}: {what}."
 
     if re.search(r"\b(какие|покажи|список).*(напоминани|таймер)", t):
+        if not _action_allowed("scheduler.read", explicit_consent):
+            return _ACTION_DENIED
         items = scheduler.upcoming()
         if not items:
             return "Напоминаний и таймеров нет."
         return "Запланировано: " + "; ".join(
             f"{dt.datetime.fromtimestamp(i['when']):%H:%M} — {i['text'].replace('Напоминаю: ', '')}" for i in items[:5])
     if re.search(r"\b(отмени|удали|сбрось).*(напоминани|таймер)", t):
+        if not _action_allowed("scheduler.write", explicit_consent):
+            return _ACTION_DENIED
         n = scheduler.cancel_all("timer" if "таймер" in t and "напомин" not in t else None)
         return f"Отменено: {n}." if n else "Отменять нечего."
 
     # громкость и музыка
     if re.fullmatch(r"(сделай )?(громче|погромче|прибавь звук|добавь звук)", t):
-        _press("volume up", 5); return "Громче."
+        if not media_action("volume up", 5, explicit_consent):
+            return _ACTION_DENIED
+        return "Громче."
     if re.fullmatch(r"(сделай )?(тише|потише|убавь звук)", t):
-        _press("volume down", 5); return "Тише."
+        if not media_action("volume down", 5, explicit_consent):
+            return _ACTION_DENIED
+        return "Тише."
     if re.fullmatch(r"(выключи звук|без звука|включи звук|отключи звук)", t):
-        _press("volume mute"); return "Готово."
+        if not media_action("volume mute", explicit_consent=explicit_consent):
+            return _ACTION_DENIED
+        return "Готово."
     if re.fullmatch(r"(пауза|поставь на паузу|продолжи|продолжай музыку|включи музыку|играй|воспроизведи)", t):
-        _press("play/pause media"); return ""
+        if not media_action("play/pause media", explicit_consent=explicit_consent):
+            return _ACTION_DENIED
+        return ""
     if re.fullmatch(r"(следующий трек|следующая песня|дальше трек|переключи трек)", t):
-        _press("next track"); return ""
+        if not media_action("next track", explicit_consent=explicit_consent):
+            return _ACTION_DENIED
+        return ""
     if re.fullmatch(r"(предыдущий трек|предыдущая песня|верни трек)", t):
-        _press("previous track"); return ""
+        if not media_action("previous track", explicit_consent=explicit_consent):
+            return _ACTION_DENIED
+        return ""
 
     # интернет
     m = re.match(r"(?:найди в интернете|найди в гугле|загугли|поищи в интернете|найди в яндексе) (.+)", t)
     if m:
+        if not _action_allowed("browser.open", explicit_consent):
+            return _ACTION_DENIED
         webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(m.group(1)))
         return f"Ищу: {m.group(1)}."
     # поиск прямо на YouTube: «найди на ютубе лекции по физике», «включи на ютубе …»
     m = re.match(r"(?:найди|поищи|включи|открой|покажи) (?:на|в) (?:ютубе|youtube)\s+(.+)", t)
     if m:
+        if not _action_allowed("browser.open", explicit_consent):
+            return _ACTION_DENIED
         webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(m.group(1)))
         return f"Ищу на YouTube: {m.group(1)}."
     # сайты в любой форме: «зайди на страницу ютуба», «перейди на гитхаб в браузере», «открой сайт example.com»
@@ -416,12 +484,18 @@ def handle(t: str, scheduler: Scheduler):
         name = re.sub(r"^(в нем|в нём|там|в браузере)\s+", "", m.group(1).strip())
         url = site_url(name)
         if url:
+            if not _action_allowed("browser.open", explicit_consent):
+                return _ACTION_DENIED
             webbrowser.open(url)
             return f"Открываю {name}."
 
     # система
     if re.fullmatch(r"(заблокируй (компьютер|экран|пк)|блокировка)", t):
+        if not _action_allowed("desktop.lock", explicit_consent):
+            return _ACTION_DENIED
         ctypes.windll.user32.LockWorkStation(); return "Блокирую."
     if re.fullmatch(r"(сделай )?(скриншот|снимок экрана)", t):
+        if not _action_allowed("desktop.capture", explicit_consent):
+            return _ACTION_DENIED
         os.startfile("ms-screenclip:"); return ""   # «Ножницы» без Win+Shift+S: синтетический Win сбоил при русской раскладке
     return None
