@@ -18,6 +18,8 @@ import webbrowser
 
 import keyboard
 
+from tool_registry import ToolDescriptor, ToolRegistry
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REMINDERS_FILE = os.path.join(HERE, "reminders.json")
 
@@ -275,15 +277,46 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
           "октября", "ноября", "декабря"]
 
 
+# Pure read-only built-ins are registered centrally. Side-effecting commands below
+# (timers, reminders, system actions) deliberately remain on their existing paths.
+_READ_COMMANDS = (
+    ("builtin.current_time", re.compile(r"\b(который час|сколько времени|сколько сейчас времени|какое время)\b")),
+    ("builtin.current_date", re.compile(r"\b(какое сегодня число|какой сегодня день|какая сегодня дата|какое число)\b")),
+)
+_READ_COMMAND_REGISTRY = ToolRegistry()
+for _name, _pattern in _READ_COMMANDS:
+    _READ_COMMAND_REGISTRY.register(ToolDescriptor(
+        _name, "builtin", "read",
+        title=_name.rsplit(".", 1)[-1],
+        description="Pure read-only built-in query.",
+        auto_approve=True,
+    ))
+
+
+def handle_read_command(t: str):
+    """Dispatch only explicitly registered, side-effect-free built-in queries."""
+    tool_name = next((name for name, pattern in _READ_COMMANDS if pattern.search(t)), None)
+    if tool_name is None:
+        return None
+    descriptor = _READ_COMMAND_REGISTRY.get(tool_name)
+    decision = _READ_COMMAND_REGISTRY.evaluate(tool_name)
+    if (descriptor is None or descriptor.origin != "builtin" or descriptor.effect != "read"
+            or not decision.auto_allowed):
+        return None
+
+    now = dt.datetime.now()
+    if tool_name == "builtin.current_time":
+        return f"Сейчас {now:%H:%M}."
+    if tool_name == "builtin.current_date":
+        return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
+    return None
+
+
 def handle(t: str, scheduler: Scheduler):
     """t — нормализованный текст команды. Возвращает ответ или None, если это не встроенная команда."""
-    now = dt.datetime.now()
-
-    # время и дата
-    if re.search(r"\b(который час|сколько времени|сколько сейчас времени|какое время)\b", t):
-        return f"Сейчас {now:%H:%M}."
-    if re.search(r"\b(какое сегодня число|какой сегодня день|какая сегодня дата|какое число)\b", t):
-        return f"Сегодня {WEEKDAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}."
+    read_reply = handle_read_command(t)
+    if read_reply is not None:
+        return read_reply
 
     tn = words_to_numbers(t)
 
