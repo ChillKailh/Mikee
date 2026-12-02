@@ -17,8 +17,6 @@ import time
 import urllib.parse
 import webbrowser
 
-import keyboard
-
 import tool_registry
 from tool_registry import ToolDescriptor, ToolRegistry
 
@@ -254,8 +252,10 @@ def media_action(key: str, times: int = 1, explicit_consent=False) -> bool:
     if (key not in _MEDIA_ACTION_KEYS or not isinstance(times, int) or isinstance(times, bool)
             or times < 1 or times > 10 or not _action_allowed("media.write", explicit_consent)):
         return False
+    import features
     for _ in range(times):
-        keyboard.send(key)
+        if not features.send_keys(key, explicit_consent=explicit_consent):
+            return False
         time.sleep(0.02)
     return True
 

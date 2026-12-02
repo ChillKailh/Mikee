@@ -16,8 +16,6 @@ import threading
 import time
 import webbrowser
 
-import keyboard
-
 import config
 import tool_registry
 
@@ -411,13 +409,18 @@ def _open(target: str):
     os.startfile(target)   # без оболочки: «&» или кавычки в имени не выполнят лишнего
 
 
-def set_volume(level: int):
-    """Громкость в процентах без сторонних библиотек: в ноль, затем вверх (каждое нажатие — 2%)."""
+def set_volume(level: int, explicit_consent=False) -> bool:
+    """Изменить громкость через общий permission-aware keyboard adapter."""
+    import features
+
     level = max(0, min(100, level))
     for _ in range(50):
-        keyboard.send("volume down")
+        if not features.send_keys("volume down", explicit_consent=explicit_consent):
+            return False
     for _ in range(round(level / 2)):
-        keyboard.send("volume up")
+        if not features.send_keys("volume up", explicit_consent=explicit_consent):
+            return False
+    return True
 
 
 _depth = threading.local()
@@ -466,17 +469,22 @@ def _run(spec: dict, speak, show, command, ask, task, explicit_consent=False, ex
             elif t == "url":
                 webbrowser.open(str(st.get("url", "")))
             elif t == "keys":
+                import features
                 for _ in range(max(1, min(int(st.get("times", 1)), 20))):
-                    keyboard.send(str(st.get("keys", "")))
+                    if not features.send_keys(str(st.get("keys", "")), explicit_consent=step_consent):
+                        return f"Навык «{spec['name']}»: отправка клавиш не выполнена."
                     time.sleep(0.05)
             elif t == "text":
-                keyboard.write(str(st.get("text", "")), delay=0.01)
+                import features
+                if not features.type_text(str(st.get("text", "")), explicit_consent=step_consent):
+                    return f"Навык «{spec['name']}»: ввод текста не выполнен."
             elif t == "wait":
                 time.sleep(min(float(st.get("seconds", 1)), 10))
             elif t == "say":
                 speak(str(st.get("text", "")))
             elif t == "volume":
-                set_volume(int(st.get("level", 50)))
+                if not set_volume(int(st.get("level", 50)), explicit_consent=step_consent):
+                    return f"Навык «{spec['name']}»: изменение громкости не выполнено."
             elif t == "command":
                 if command is None:
                     return "Шаг «команда» здесь не поддерживается."
