@@ -37,6 +37,19 @@ class TestToolDescriptor(unittest.TestCase):
         self.assertTrue(decision.requires_confirmation)
         self.assertFalse(decision.authorized)
 
+    def test_pending_system_actions_require_explicit_consent(self):
+        for kind in ("shutdown", "forget_all", "empty_bin", "memory_cleanup"):
+            with self.subTest(kind=kind):
+                denied = tool_registry.evaluate_pending_action(kind)
+                self.assertTrue(denied.requires_confirmation)
+                self.assertFalse(denied.authorized)
+                allowed = tool_registry.evaluate_pending_action(kind, explicit_consent=True)
+                self.assertFalse(allowed.requires_confirmation)
+                self.assertTrue(allowed.authorized)
+        unknown = tool_registry.evaluate_pending_action("unknown", explicit_consent=True)
+        self.assertTrue(unknown.requires_confirmation)
+        self.assertFalse(unknown.authorized)
+
     def test_explicit_mcp_read_can_be_auto_approved(self):
         registry = tool_registry.ToolRegistry()
         registry.register(tool_registry.ToolDescriptor(

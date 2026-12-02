@@ -1,10 +1,11 @@
-"""Metadata-only tool registry contract for incremental permission unification.
+"""Metadata-only shared permission policy for incremental tool migration.
 
-This module does not execute tools. Its descriptor policy is used by the MCP
-read-candidate check and Code Agent request-local dispatch adapter. Unmigrated
-subsystems continue to use their existing permission paths. Default is fail-closed:
-tools require confirmation unless their descriptor explicitly opts into narrowly
-scoped read-only auto-approval.
+Adapters use it for read-only built-ins, MCP calls, request-local Code Agent tools,
+Screen Agent actions, Skills, Plugins and voice-confirmed pending desktop actions.
+This module never executes tools; each owning subsystem keeps its existing handler
+and confirmation UX. Unknown names and pending-action kinds fail closed. Tools
+require explicit consent unless their descriptor opts into narrowly scoped,
+non-sensitive read-only auto-approval.
 """
 from dataclasses import dataclass
 import re
@@ -107,3 +108,29 @@ class ToolRegistry:
 
 
 PERMISSIONS = ToolRegistry()
+
+_PENDING_ACTION_DESCRIPTORS = {
+    "save_skill": ToolDescriptor("skill.save", "skill", "write", title="Сохранить навык"),
+    "run_skill": ToolDescriptor("skill.execute", "skill", "system", title="Запустить навык"),
+    "run_plugin": ToolDescriptor("plugin.execute", "plugin", "system", title="Запустить плагин"),
+    "delete": ToolDescriptor("skill.delete", "skill", "write", title="Удалить навык"),
+    "shutdown": ToolDescriptor("desktop.shutdown", "desktop", "system", title="Выключить компьютер"),
+    "reboot": ToolDescriptor("desktop.reboot", "desktop", "system", title="Перезагрузить компьютер"),
+    "sleep": ToolDescriptor("desktop.sleep", "desktop", "system", title="Перевести компьютер в сон"),
+    "forget_all": ToolDescriptor("memory.forget_all", "builtin", "destructive", title="Удалить память Mike"),
+    "kill": ToolDescriptor("desktop.kill_process", "desktop", "system", title="Завершить процессы"),
+    "selfbuild": ToolDescriptor("plugin.install", "plugin", "system", title="Установить расширение"),
+    "close_windows": ToolDescriptor("desktop.close_windows", "desktop", "write", title="Закрыть окна"),
+    "empty_bin": ToolDescriptor("desktop.empty_recycle_bin", "desktop", "destructive", title="Очистить корзину"),
+    "expert_delete": ToolDescriptor("knowledge.delete_expert", "builtin", "destructive", title="Удалить эксперта"),
+    "close_all": ToolDescriptor("desktop.close_all_windows", "desktop", "write", title="Закрыть окна"),
+    "memory_cleanup": ToolDescriptor("memory.cleanup", "builtin", "write", title="Изменить память Mike"),
+}
+
+
+def evaluate_pending_action(kind, explicit_consent=False):
+    """Evaluate a user-confirmed built-in/Desktop action through the common policy."""
+    descriptor = _PENDING_ACTION_DESCRIPTORS.get(kind) if isinstance(kind, str) else None
+    if descriptor is None:
+        return ToolDecision(False, True, "unknown pending action: fail closed")
+    return PERMISSIONS.evaluate_descriptor(descriptor, explicit_consent=explicit_consent)

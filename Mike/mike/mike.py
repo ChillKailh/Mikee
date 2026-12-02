@@ -19,6 +19,7 @@ import recurrence
 import text_utils
 import command_parser
 import integration_policy
+import tool_registry
 
 RECUR_DAYS = recurrence.RECUR_DAYS
 parse_recurring = recurrence.parse_recurring
@@ -301,7 +302,17 @@ def wake_loop(stop_event=None):
 
 
 # ---------- Локальные команды (без нейросети) ----------
-def confirm_pending(pend: dict) -> str:
+def confirm_pending(pend: dict, *, explicit_consent=False) -> str:
+    if not isinstance(pend, dict):
+        return "Не понял, что подтверждать."
+    kind = pend.get("kind")
+    permission = tool_registry.evaluate_pending_action(
+        kind, explicit_consent=explicit_consent is True,
+    )
+    if not permission.authorized:
+        if permission.reason.startswith("unknown pending action"):
+            return "Не понял, что подтверждать."
+        return "Операция остановлена: нет явного подтверждения разрешения."
     if pend["kind"] == "save_skill":
         spec = pend["spec"]
         if skills.requires_authorization(spec):
@@ -1097,7 +1108,7 @@ def try_local_command(text: str, voice: bool = False):
         if pend["kind"] == "teach_desc":
             return start_teach(text)
         if is_yes(t):
-            return confirm_pending(pend)
+            return confirm_pending(pend, explicit_consent=True)
 
     # --- цепочка: «открой хром и потом новая вкладка» — каждая часть как отдельная команда ---
     reply = chain_command(text, voice=voice)

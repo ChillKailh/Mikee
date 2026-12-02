@@ -6514,9 +6514,74 @@ class TestSkillCommands(unittest.TestCase):
 
         pending["spec"]["steps"][0]["script"] = "Write-Output changed"
         with mock.patch.object(skills, "save") as save:
-            result = mike.confirm_pending(pending)
+            result = mike.confirm_pending(pending, explicit_consent=True)
         self.assertIn("изменился после подтверждения", result)
         save.assert_not_called()
+
+    def test_confirm_pending_requires_consent_and_uses_shared_policy(self):
+        import mike
+        import tool_registry
+
+        pending = {"kind": "memory_cleanup", "items": ["оставить"], "before": 2}
+        with (
+            mock.patch.object(mike.features, "_memory_save") as save,
+            mock.patch.object(
+                tool_registry.PERMISSIONS, "evaluate_descriptor",
+                wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+            ) as evaluate,
+        ):
+            denied = mike.confirm_pending(pending)
+            self.assertIn("явного подтверждения", denied)
+            save.assert_not_called()
+
+            accepted = mike.confirm_pending(pending, explicit_consent=True)
+            self.assertIn("теперь 1 фактов", accepted)
+            save.assert_called_once_with(["оставить"])
+
+        consent = [call.kwargs.get("explicit_consent", False)
+                   for call in evaluate.call_args_list
+                   if call.args and call.args[0].name == "memory.cleanup"]
+        self.assertEqual(consent, [False, True])
+
+    def test_yes_answer_passes_explicit_consent_to_pending_dispatch(self):
+        import mike
+        import tool_registry
+
+        previous = mike.state.get("pending")
+        mike.set_pending({"kind": "memory_cleanup", "items": ["оставить"], "before": 2})
+        try:
+            with (
+                mock.patch.object(mike, "recording_command", return_value=None),
+                mock.patch.object(mike, "code_voice_command", return_value=None),
+                mock.patch.object(mike, "kb_command", return_value=None),
+                mock.patch.object(mike, "tg_command", return_value=None),
+                mock.patch.object(mike, "recurring_command", return_value=None),
+                mock.patch.object(mike, "learning_command", return_value=None),
+                mock.patch.object(mike.features, "_memory_save") as save,
+                mock.patch.object(
+                    tool_registry.PERMISSIONS, "evaluate_descriptor",
+                    wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
+                ) as evaluate,
+            ):
+                result = mike.try_local_command("да")
+            self.assertIn("теперь 1 фактов", result)
+            save.assert_called_once_with(["оставить"])
+            self.assertTrue(any(
+                call.args[0].name == "memory.cleanup" and call.kwargs.get("explicit_consent") is True
+                for call in evaluate.call_args_list if call.args
+            ))
+        finally:
+            if previous is None:
+                mike.state.pop("pending", None)
+            else:
+                mike.state["pending"] = previous
+
+    def test_unknown_pending_action_stays_denied_even_with_consent(self):
+        import mike
+
+        self.assertIn(
+            "Не понял", mike.confirm_pending({"kind": ["shutdown"]}, explicit_consent=True),
+        )
 
     def test_protected_skill_execution_fails_closed_before_side_effects(self):
         calls = []
