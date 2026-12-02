@@ -3130,12 +3130,15 @@ class TestBuiltin(unittest.TestCase):
         self.assertIn("Когда", builtin.handle("напомни позвонить маме", self.s))
 
     def test_side_effecting_builtin_fails_closed_without_explicit_consent(self):
-        with mock.patch.object(builtin.keyboard, "send") as send:
+        import features
+
+        with mock.patch.object(features, "send_keys") as send:
             self.assertEqual(builtin.handle("громче", self.s), builtin._ACTION_DENIED)
             send.assert_not_called()
             self.assertEqual(builtin.handle("громче", self.s, explicit_consent=True), "Громче.")
             self.assertEqual(send.call_count, 5)
             self.assertEqual(send.call_args_list[0].args, ("volume up",))
+            self.assertIs(send.call_args_list[0].kwargs.get("explicit_consent"), True)
 
         self.assertEqual(
             builtin.handle("поставь таймер на одну минуту", self.s),
@@ -3162,7 +3165,7 @@ class TestBuiltin(unittest.TestCase):
         import mike
         import tool_registry
 
-        with mock.patch.object(builtin.keyboard, "send") as send, \
+        with mock.patch.object(mike.features, "send_keys") as send, \
                 mock.patch.object(
                     tool_registry.PERMISSIONS, "evaluate_descriptor",
                     wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
@@ -3171,7 +3174,7 @@ class TestBuiltin(unittest.TestCase):
             send.assert_not_called()
             self.assertTrue(mike._ui_user_action("media", "volume up"))
 
-        send.assert_called_once_with("volume up")
+        send.assert_called_once_with("volume up", explicit_consent=True)
         calls = [call.kwargs.get("explicit_consent", False)
                  for call in evaluate.call_args_list
                  if call.args and call.args[0].name == "desktop.media_control"]

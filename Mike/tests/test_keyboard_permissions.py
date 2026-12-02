@@ -12,6 +12,16 @@ import features  # noqa: E402
 import skills  # noqa: E402
 
 
+class TestSharedKeyboardAdapter(unittest.TestCase):
+    def test_send_keys_requires_consent_at_the_final_dispatch_boundary(self):
+        with mock.patch.object(features.keyboard, "send") as send:
+            self.assertFalse(features.send_keys("ctrl+a"))
+            send.assert_not_called()
+
+            self.assertTrue(features.send_keys("ctrl+a", explicit_consent=True))
+        send.assert_called_once_with("ctrl+a")
+
+
 class TestSkillKeyboardPermissions(unittest.TestCase):
     def _spec(self, step):
         return {"name": "keyboard-regression", "steps": [step], "reply": "Готово."}
