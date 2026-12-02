@@ -5618,9 +5618,15 @@ class TestSecretStoreNames(unittest.TestCase):
             with mock.patch.object(secret_store, "HERE", temp):
                 self.assertEqual(secret_store.read("legacy"), "legacy-secret-value")
                 self.assertEqual(secret_store.read_encrypted(encrypted), "legacy-secret-value")
+                with open(encrypted, encoding="ascii") as stored_file:
+                    stored_value = stored_file.read().strip()
+                self.assertTrue(stored_value.startswith(secret_store.PREFIX))
+                self.assertNotIn("legacy-secret-value", stored_value)
                 self.assertFalse(os.path.exists(plain))
                 secret_store.write("roundtrip", "roundtrip-secret-value")
                 self.assertEqual(secret_store.read("roundtrip"), "roundtrip-secret-value")
+                with open(os.path.join(temp, "roundtrip.secret"), encoding="ascii") as stored_file:
+                    self.assertTrue(stored_file.read().strip().startswith(secret_store.PREFIX))
 
     def test_legacy_secret_remains_readable_when_dpapi_migration_fails(self):
         import secret_store
