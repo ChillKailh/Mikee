@@ -743,3 +743,10 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - CI evidence remains the successful run 46895967168 for code commit `27fc3b29b6905e56de17f7a47a3e4a247ed3ff2d` (Windows 562 tests, Linux syntax/Ruff). The later roadmap-only commit `7b461f5cdac52baee0a5491680747b32af7696d9` was not shown as tested by that run; no CI result for the documentation head is claimed. Combined status lookup for `27fc3b29` returned no status entries, so the workflow run is the evidence used.
 - Next priority: trace each remaining direct `mike.py` process/open/browser/system call from its external entry point through the final permission decision, starting with pending-action confirmation and direct application/document opening. Add focused denial/no-side-effect tests before migrating any call site. Live Windows behavior remains unvalidated here.
 - Main remains unchanged; no merge was performed.
+
+## Проверка актуальности ветки — 2026-12-03 (05:04 МСК)
+
+- Повторный live compare `main...mikee-unification-work`: **8 коммитов впереди, 0 позади**; merge base `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`. Текущий head на момент проверки: `542b67bbf17164883cb2923cbdb3699ec87b170e`. Это уточняет более раннюю запись о 6 коммитах впереди; `main` не изменялась.
+- Последние два коммита (`9eb0ab6` и `542b67b`) меняли только этот roadmap. Последний подтверждённый CI для кода — run [46895967168](https://github.com/ChillKailh/Mikee/actions/runs/46895967168) на `27fc3b29`: Windows — 562 теста, 0 падений; Linux syntax и Ruff прошли. Это не CI на текущем документационном head.
+- В этом проходе повторно подтверждён приоритет трассировки оставшихся прямых OS/process/browser dispatch путей; безопасный изолированный дефект без полного call-path trace не установлен. Код не менялся, чтобы не ослабить permission boundary догадкой.
+- Следующий конкретный шаг: проследить один узкий сценарий pending-action confirmation от внешнего ввода до финального системного вызова и добавить тест отказа без побочного эффекта до изменения реализации. Живые Windows UI/устройства и системные действия всё ещё не проверены.
