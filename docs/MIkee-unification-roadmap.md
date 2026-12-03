@@ -1,7 +1,7 @@
 # MIkee Unification Roadmap
 
 Status: initial planning commit, 2026-12-01  
-Base: `main` at `db0bac91034f3506c130e5150096a49a171a7ebe`  
+Base: `main` at `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`  
 Work branch: `mikee-unification-work`
 
 ## Goals
@@ -724,3 +724,12 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - Реальные клавиатура, микрофон, UI и системные мультимедиа, а также установщик/обновление и внешние интеграции остаются за пределами CI.
 
 - На контрольной точке `27fc3b29` рабочая ветка содержала **4 коммита поверх `main`**; после неё добавлен отдельный коммит документации. `main` не изменялась и слияния не выполнялось.
+
+
+## Architecture audit — 2026-12-03
+
+- Rechecked the live branch comparison: `mikee-unification-work` is 6 commits ahead and 0 behind `main`; merge base is `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`. The roadmap's recorded base was stale and has been aligned with the current merge base. No source-code change was needed in this pass.
+- Latest observed work-branch head before this documentation update: `7b461f5cdac52baee0a5491680747b32af7696d9`. Recent commits consolidate keyboard dispatch through the shared permission-checked adapter and add focused regression coverage.
+- Latest observed Actions run `46895967168` completed successfully for commit `27fc3b29b6905e56de17f7a47a3e4a247ed3ff2d`. This does not by itself prove the subsequent documentation-only head was tested; no claim of a run on the current head is made here.
+- Architectural priority remains the gradual completion of the shared ToolRegistry across built-in, Skills, Plugin, MCP and desktop actions. The recent keyboard path is a focused step, not evidence that registry unification is complete. Live Windows UI, keyboard behavior and device-level validation remain outstanding.
+- Review: documentation-only correction; no application behavior, user data or secrets changed. Main was not modified and no merge was performed.
