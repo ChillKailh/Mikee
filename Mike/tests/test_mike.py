@@ -7658,7 +7658,7 @@ class TestVoiceAppOpenPermissions(unittest.TestCase):
             result = mike.try_local_command("открой Example", voice=False)
 
         self.assertEqual(result, "Открываю Example.")
-        dispatch.assert_called_once_with("Example", "example.exe", explicit_consent=True)
+        dispatch.assert_called_once_with("example", "example.exe", explicit_consent=True)
 
 if __name__ == "__main__":
     unittest.main()
