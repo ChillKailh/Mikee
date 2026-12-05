@@ -902,3 +902,13 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - No code change was made in this pass because the available evidence identifies a Windows test failure but not its cause. Guessing at a fix would risk masking a real regression. No local test command was available in this GitHub-only environment. The diagnostics artifact is available from the run page; inspect it or obtain the Windows job log, identify the exact failure, fix only that cause, and rerun the full workflow.
 - No source/test changes in this checkpoint. This entry is documentation-only; no new code CI run is expected from the path-filtered workflow. Main remains unchanged; no PR or merge was created.
 - Next priority: retrieve and inspect the diagnostic artifact / Windows test output for run 47473229750, fix the proven failure, then verify both Windows and Linux jobs on the corrected HEAD before migrating another open route.
+
+
+## Scheduled CI diagnosis and regression correction — 2026-12-05
+
+- Inspected failed Windows job for Actions run [47473229750](https://github.com/ChillKailh/Mikee/actions/runs/47473229750) and downloaded its diagnostic artifact. The suite ran 564 tests; exactly one failed: `test_direct_voice_app_command_uses_permission_aware_dispatch`. Linux syntax/Ruff job passed.
+- The failure was an incorrect test expectation, not a launch-policy failure: `try_local_command("открой Example", voice=False)` normalizes the extracted app name to lowercase `"example"` before dispatch. The mock recorded `open_app_target("example", "example.exe", explicit_consent=True)`; the test expected title-case `"Example"`. The adapter-only predecessor CI was green, and the diagnostic confirms the implementation's explicit-consent argument was forwarded.
+- Corrected only the assertion in `Mike/tests/test_mike.py` to expect the established normalized value. No production behavior was changed. The updated assertion was re-fetched and confirmed on the work branch.
+- Correction commit: `6ef8c8da3fa8866d0eda506e35babc31c6e3acb8`. CI for this commit is pending at the time of this entry; no test pass is claimed. No local Windows test environment was available in this GitHub-connector run.
+- Next priority: verify the Windows and Linux jobs for the correction commit. If green, continue one direct open route at a time; if red, diagnose the exact failure before further implementation.
+- All changes remain on `mikee-unification-work`; `main` was not modified, and no PR or merge was created.
