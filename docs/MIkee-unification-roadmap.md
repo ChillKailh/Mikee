@@ -875,3 +875,6 @@ This is a logical target, not a proposal to immediately rename or move all folde
 - No local tests were run in this GitHub-connector-only pass. The push workflow is path-filtered to application/workflow paths, so this roadmap-only update does not trigger a new code CI run. Live Windows UI, microphone, Jarvis playback, Ollama, installer, and real OS open-action behavior remain unvalidated on the user's machine.
 - Next priority remains a written, narrow consent contract for direct voice app/site opening, followed by a dedicated adapter and denial/no-side-effect plus authorized-dispatch regressions. Preserve existing app matching and supported URI/settings behavior; keep Screen Agent's task-scoped policy separate until its contract is reviewed.
 - No source/test change was justified in this pass. No merge or PR was created; all changes remain on `mikee-unification-work`.
+
+
+- Post-commit verification for this entry: roadmap commit `10d6b294d571f0294c103681ee719e7181645b6f` is now the branch HEAD. A fresh compare after the commit reports **21 commits ahead, 0 behind**; merge base remains `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`. The 20-ahead figure above is the pre-update snapshot, not the post-commit count. The new commit diff contains only this roadmap entry.
