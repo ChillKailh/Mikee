@@ -7624,16 +7624,12 @@ class TestLocalCommandValidation(unittest.TestCase):
         args = ["python", "-c", "print('ok'); print('literal | and &')"]
         self.assertEqual(local_code._command_argv({"command": args}), args)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
 class TestVoiceAppOpenPermissions(unittest.TestCase):
     def test_app_open_requires_shared_explicit_consent_before_startfile(self):
         import mike
         import tool_registry
 
-        with mock.patch.object(mike.os, "startfile", create=True) as startfile, \\
+        with mock.patch.object(mike.os, "startfile", create=True) as startfile, \
                 mock.patch.object(
                     tool_registry.PERMISSIONS, "evaluate_descriptor",
                     wraps=tool_registry.PERMISSIONS.evaluate_descriptor,
@@ -7656,11 +7652,13 @@ class TestVoiceAppOpenPermissions(unittest.TestCase):
     def test_direct_voice_app_command_uses_permission_aware_dispatch(self):
         import mike
 
-        with mock.patch.object(mike, "app_window_command", return_value=None), \\
-                mock.patch.object(mike, "app_match", return_value="example.exe"), \\
+        with mock.patch.object(mike, "app_window_command", return_value=None), \
+                mock.patch.object(mike, "app_match", return_value="example.exe"), \
                 mock.patch.object(mike, "open_app_target", return_value="Открываю Example.") as dispatch:
             result = mike.try_local_command("открой Example", voice=False)
 
         self.assertEqual(result, "Открываю Example.")
         dispatch.assert_called_once_with("Example", "example.exe", explicit_consent=True)
 
+if __name__ == "__main__":
+    unittest.main()
