@@ -878,3 +878,16 @@ This is a logical target, not a proposal to immediately rename or move all folde
 
 
 - Post-commit verification for this entry: roadmap commit `10d6b294d571f0294c103681ee719e7181645b6f` is now the branch HEAD. A fresh compare after the commit reports **21 commits ahead, 0 behind**; merge base remains `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`. The 20-ahead figure above is the pre-update snapshot, not the post-commit count. The new commit diff contains only this roadmap entry.
+
+## Scheduled implementation checkpoint — 2026-12-05 (voice application launch permission gate)
+
+- Re-read the current roadmap and re-fetched the live source/test files before editing. The branch was 22 commits ahead of main before this implementation; main remains at the documented base commit.
+- Implemented open_app_target() in Mike/mike/mike.py. It evaluates a desktop.app_open system-effect descriptor through tool_registry.PERMISSIONS immediately before os.startfile; denial returns without launching. Existing app_match() resolution and ShellExecute behavior for application paths and supported ms-settings: targets are preserved.
+- Routed the direct imperative voice command branch (открой/запусти/включи <name>) through that adapter with explicit consent. This treats the current direct user command as the authorization event; it does not grant blanket consent to unrelated background or agent actions.
+- Added two regressions in Mike/tests/test_mike.py: (1) the adapter denies by default without calling os.startfile, then dispatches only with explicit consent; (2) the direct imperative command uses the adapter and passes the explicit-consent flag.
+- The first test-file update was immediately corrected after diff inspection revealed an escaped line-continuation issue. The current test file was re-fetched and the final diff confirms single Python continuation characters and the test class before the module's __main__ guard.
+- Current code/test commits: 7855f125f25978c72ce8a5f206700c0539c0cdd3 (adapter) and b489153305194d6f790b214c9f5aed60a41ee1ab (final test syntax/order correction). The final branch head at this checkpoint is b489153305194d6f790b214c9f5aed60a41ee1ab.
+- CI for final test commit is running: Actions run https://github.com/ChillKailh/Mikee/actions/runs/47473229750. At the time of this entry, both Windows unittest/Ruff and Linux syntax/Ruff jobs were in progress; no pass is claimed. Two earlier push runs were also triggered for intermediate commits; the final run is the one relevant to the corrected test file.
+- No local tests were run in this GitHub-connector-only environment. Windows desktop launch behavior has not been exercised on the user's machine.
+- Next priority: inspect the final run's Windows and Linux job results and logs. If green, proceed to classify and migrate one remaining direct open route at a time (notes/expert knowledge/diary/handnotes), keeping Screen Agent's task-scoped callback separate. If CI fails, fix the failure before further migration.
+- No PR or merge was created; all changes remain on mikee-unification-work.
