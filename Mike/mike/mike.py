@@ -864,6 +864,24 @@ def app_match(name: str):
     return None
 
 
+def open_app_target(name: str, target: str, *, explicit_consent=False) -> str:
+    """Open a resolved application only after the shared permission decision."""
+    descriptor = tool_registry.ToolDescriptor(
+        "desktop.app_open", "desktop", "system", title="Открыть приложение",
+    )
+    decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+        descriptor, explicit_consent=explicit_consent,
+    )
+    if not decision.authorized:
+        return "Необходимо явное разрешение, чтобы открыть приложение."
+    try:
+        # Keep ShellExecute semantics for paths, installed apps and ms-settings: URIs.
+        os.startfile(target)
+        return f"Открываю {name}."
+    except Exception as exc:
+        return f"Не получилось открыть {name}: {exc}"
+
+
 def reminder_alert(text: str):
     """Сработал таймер или напоминание."""
     print(f"[напоминание] {text}")
@@ -1270,13 +1288,8 @@ def try_local_command(text: str, voice: bool = False):
         target = app_match(name)
         if target is None:
             return f"Не нашёл программу «{name}» среди установленных."
-        try:
-            # без командной строки: «start» через оболочку выполнил бы лишнее, попади в имя «&» или кавычки.
-            # os.startfile — тот же ShellExecute: понимает и пути, и имена программ, и адреса «ms-settings:»
-            os.startfile(target)
-            return f"Открываю {name}."
-        except Exception as e:
-            return f"Не получилось открыть {name}: {e}"
+        # The imperative voice command is the user's explicit authorization for this launch.
+        return open_app_target(name, target, explicit_consent=True)
 
     if t in ("сбрось контекст", "забудь разговор", "новый разговор"):
         state.pop("qwen_history", None)
