@@ -1,6 +1,6 @@
 """Isolated subprocess worker for Mike Python plugins.
 
-Input/output protocol is one JSON object on stdin/stdout. Plugin stdout/stderr are
+Input/output protocol is one UTF-8 JSON object on stdin/stdout. Plugin stdout/stderr are
 captured so they cannot corrupt the protocol or leak into the main application's logs.
 """
 import contextlib
@@ -25,9 +25,21 @@ class LimitedBuffer(io.StringIO):
         return len(value)
 
 
+def _read_request():
+    """Read the protocol as UTF-8 regardless of the host's default text encoding."""
+    return json.loads(sys.stdin.buffer.read().decode("utf-8"))
+
+
+def _write_response(response):
+    """Write exactly one UTF-8 JSON line; never depend on stdout's locale encoding."""
+    payload = json.dumps(response, ensure_ascii=False) + "\n"
+    sys.stdout.buffer.write(payload.encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
 def main():
     try:
-        payload = json.load(sys.stdin)
+        payload = _read_request()
         path = os.path.abspath(str(payload["path"]))
         text = str(payload.get("text", ""))
         plugins_dir = os.path.realpath(str(payload["root"]))
@@ -48,10 +60,15 @@ def main():
             spec.loader.exec_module(module)
             value = module.run(text)
         result = "" if value is None else str(value)[:4000]
-        print(json.dumps({"ok": True, "result": result}, ensure_ascii=False))
+        _write_response({"ok": True, "result": result})
     except BaseException as exc:
-        print(json.dumps({"ok": False, "error": type(exc).__name__}, ensure_ascii=False))
+        try:
+            _write_response({"ok": False, "error": type(exc).__name__})
+        except BaseException:
+            # There is no safe secondary channel if the protocol stream itself is broken.
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
