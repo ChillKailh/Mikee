@@ -453,12 +453,28 @@ def _has_link_component(path: str) -> bool:
     return False
 
 
-def folders() -> list:
-    data = _load_json(FOLDERS_FILE, [])
+def load_folders_config(path: str = FOLDERS_FILE):
+    """Return configured roots, or None when the config cannot be trusted.
+
+    An empty list is a valid, explicit configuration. None means that a full
+    file-source sync must be skipped so an unreadable config cannot erase the
+    existing search index.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
     if not isinstance(data, list):
-        return []
+        return None
     return [p for p in data if isinstance(p, str) and os.path.isdir(p) and
             not _has_link_component(p)]
+
+
+def folders() -> list:
+    # Preserve the existing UI-facing list contract; sync uses the tri-state
+    # loader below to distinguish an empty config from an unavailable one.
+    return load_folders_config() or []
 
 
 def set_folders(paths: list):
@@ -726,7 +742,11 @@ class Service:
             lessons = [os.path.join(p, "LESSONS.md") for p in self.project_dirs()
                        if os.path.exists(os.path.join(p, "LESSONS.md"))]
             n += kb.sync_source("project", file_docs(lessons, "project"))
-            n += kb.sync_source("files", file_docs(folders()))
+            configured_folders = load_folders_config()
+            if configured_folders is None:
+                print("база знаний: синхронизация файлов пропущена — конфигурация папок недоступна или некорректна")
+            else:
+                n += kb.sync_source("files", file_docs(configured_folders))
             self.last_full = time.time()
         self.last_sync = time.time()
         if n:
