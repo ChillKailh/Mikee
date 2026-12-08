@@ -239,11 +239,14 @@ class TestMCPToolCallLifecycle(unittest.IsolatedAsyncioTestCase):
     async def test_call_tool_cancellable_honors_external_cancellation(self):
         import local_llm
 
+        started = asyncio.Event()
+
         class Session:
             def __init__(self):
                 self.cancelled = False
 
             async def call_tool(self, name, arguments, read_timeout_seconds):
+                started.set()
                 try:
                     await asyncio.sleep(1)
                 except asyncio.CancelledError:
@@ -253,7 +256,7 @@ class TestMCPToolCallLifecycle(unittest.IsolatedAsyncioTestCase):
         session = Session()
         with self.assertRaises(local_llm.LocalCancelled):
             await mcp_connectors._call_tool_cancellable(
-                session, "slow", {}, cancel=lambda: True, timeout=1
+                session, "slow", {}, cancel=started.is_set, timeout=1
             )
         self.assertTrue(session.cancelled)
 
