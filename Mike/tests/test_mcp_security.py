@@ -1,4 +1,5 @@
 """Regression tests for MCP configuration validation and DNS pinning."""
+import asyncio
 import os
 import sys
 import unittest
