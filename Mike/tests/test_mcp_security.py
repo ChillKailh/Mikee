@@ -205,5 +205,57 @@ class TestMCPHostValidation(unittest.TestCase):
             mcp_connectors._validate_public_host("::ffff:192.168.1.1", 443)
 
 
+class TestMCPToolCallLifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_call_tool_cancellable_returns_successful_result(self):
+        class Session:
+            async def call_tool(self, name, arguments, read_timeout_seconds):
+                return {"name": name, "arguments": arguments}
+
+        result = await mcp_connectors._call_tool_cancellable(
+            Session(), "lookup", {"query": "hello"}, timeout=1
+        )
+        self.assertEqual(result, {"name": "lookup", "arguments": {"query": "hello"}})
+
+    async def test_call_tool_cancellable_times_out_and_cancels_pending_call(self):
+        class Session:
+            def __init__(self):
+                self.cancelled = False
+
+            async def call_tool(self, name, arguments, read_timeout_seconds):
+                try:
+                    await asyncio.sleep(1)
+                except asyncio.CancelledError:
+                    self.cancelled = True
+                    raise
+
+        session = Session()
+        with self.assertRaises(asyncio.TimeoutError):
+            await mcp_connectors._call_tool_cancellable(
+                session, "slow", {}, timeout=0.01
+            )
+        self.assertTrue(session.cancelled)
+
+    async def test_call_tool_cancellable_honors_external_cancellation(self):
+        import local_llm
+
+        class Session:
+            def __init__(self):
+                self.cancelled = False
+
+            async def call_tool(self, name, arguments, read_timeout_seconds):
+                try:
+                    await asyncio.sleep(1)
+                except asyncio.CancelledError:
+                    self.cancelled = True
+                    raise
+
+        session = Session()
+        with self.assertRaises(local_llm.LocalCancelled):
+            await mcp_connectors._call_tool_cancellable(
+                session, "slow", {}, cancel=lambda: True, timeout=1
+            )
+        self.assertTrue(session.cancelled)
+
+
 if __name__ == "__main__":
     unittest.main()
