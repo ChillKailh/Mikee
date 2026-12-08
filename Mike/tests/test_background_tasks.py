@@ -57,10 +57,12 @@ class TestTaskRegistry(unittest.TestCase):
         ok, value = self.registry.call(lambda left, right: left + right, args=(2, 3))
         self.assertTrue(ok)
         self.assertEqual(value, 5)
+        self.assertTrue(self.registry.wait(timeout=1))
         self.assertEqual(self.registry.active_names, ())
 
         with self.assertRaisesRegex(ValueError, "worker failed"):
             self.registry.call(lambda: (_ for _ in ()).throw(ValueError("worker failed")))
+        self.assertTrue(self.registry.wait(timeout=1))
         self.assertEqual(self.registry.active_names, ())
 
     def test_call_reports_rejection_after_shutdown_and_works_after_resume(self):
