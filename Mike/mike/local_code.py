@@ -672,7 +672,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     """Локальный цикл инструментов проекта и отдельно подтверждённых команд."""
     emit = emit or (lambda event: None)
     ensure_project_brain(project)
-    writable = mode != "plan"
+    writable = mode not in ("plan", "review")
     web_enabled = web_tools.needs_search(prompt)
     internet_policy = (
         "Для актуальных сведений доступны только read-only инструменты поиска и чтения публичных страниц. "
@@ -758,7 +758,7 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
                 if not writable:
                     approval_denied = True
                     raise ProjectPathError("В режиме «только план» правки запрещены.")
-                if mode != "acceptEdits" or name == "remember_project":
+                if mode not in ("acceptEdits", "autonomous") or name == "remember_project":
                     if not approve:
                         approval_denied = True
                         raise ProjectPathError("Нет подключённого окна для одобрения правки.")

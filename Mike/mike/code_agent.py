@@ -5,11 +5,18 @@ import threading
 import time
 
 import config
+import checkpoints
 import local_code
 import local_llm
 import router
 
-MODES = {"default": "спрашивать", "acceptEdits": "правки без вопросов", "plan": "только план"}
+MODES = {
+    "default": "спрашивать",
+    "plan": "Plan Mode (только анализ и план)",
+    "autonomous": "Autonomous Mode (реализация, тесты и исправления)",
+    "review": "Review Mode (проверка качества и безопасности)",
+    "acceptEdits": "правки без вопросов",
+}
 EFFORTS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое",
            "xhigh": "очень высокое", "max": "максимум"}
 MODEL_OPTIONS = {
@@ -317,6 +324,13 @@ class CodeSession:
                 tagged["_code_run_token"] = token
                 return self.approve(tagged)
 
+            checkpoint_id = ""
+            if mode in ("autonomous", "acceptEdits") and os.path.isdir(project):
+                try:
+                    cp = checkpoints.create_checkpoint(project, f"Перед задачей: {prompt[:60]}")
+                    checkpoint_id = cp.get("id", "")
+                except Exception:
+                    checkpoint_id = ""
             result = local_code.run(
                 prompt, project, mode, history,
                 approve=approve_for_run if self.approve else None,
@@ -325,7 +339,7 @@ class CodeSession:
             )
             edited.update(result.get("edited", []))
             final = {"text": result.get("text", ""), "ok": bool(result.get("ok")),
-                     "edited": sorted(edited)}
+                     "edited": sorted(edited), "checkpoint_id": checkpoint_id}
         except local_llm.LocalCancelled:
             final = {"text": "Остановлено.", "ok": False, "edited": sorted(edited)}
         except Exception as exc:
