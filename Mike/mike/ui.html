@@ -719,6 +719,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               <button class="btn btn-sm" onclick="showIdeDiff()">Дифф</button>
               <button class="btn btn-sm" onclick="createIdeWorktree()" title="Создать изолированный Git Worktree для задачи">Worktree +</button>
+              <select class="select-clean" id="ideCheckpointSelect" style="max-width:140px;font-size:11.5px" title="Выбрать контрольную точку для отката">
+                <option value="">Чекпоинты…</option>
+              </select>
               <button class="btn btn-sm" onclick="rollbackCheckpoint()">Откат</button>
             </div>
           </div>
@@ -729,7 +732,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             <span>Лог агента</span>
             <div style="display:flex;gap:5px"><button class="btn btn-sm" onclick="runArchitectCoderPrompt()" title="9B планирует и ревьюит, 4B быстро кодит">9B→4B</button><button class="btn btn-sm btn-primary" onclick="runOrchestratorPrompt()">Plan &amp; Run</button></div>
           </div>
-          <div class="ide-body" id="ideAgentLog"></div>
+          <div class="ide-body" id="ideAgentLog"><div id="ideTodoBox" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);font-size:12px"></div><div id="ideAgentEvents"></div></div>
         </div>
       </div>
     </section>
@@ -921,6 +924,10 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             После разбора через качественную модель (9B) конспект сохраняется в <code>conspects/</code>, события предлагаются в календарь, а исходный WAV автоматически удаляется для экономии места.
           </div>
           <div id="recFilesList"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">Готовые конспекты (автоматически индексируются в Базу знаний)</h3>
+          <div id="recConspectsList"></div>
         </div>
       </div></div>
     </section>
@@ -2033,6 +2040,7 @@ async function togglePreset(category, id, enabled) {
 
 /* ── IDE, Projects, Memory, Activity, Settings ── */
 async function refreshIdeTree() {
+  refreshIdeCheckpoints();
   if (!api() || !activeProjectRoot) return;
   const rows = await api().ws_project_tree(activeProjectId || "");
   const el = document.getElementById("ideTree");
@@ -2089,11 +2097,38 @@ async function createIdeWorktree() {
     toast((res && res.error) || "Не удалось создать Worktree");
   }
 }
+async function refreshIdeCheckpoints() {
+  if (!api() || !activeProjectRoot) return;
+  const list = await api().ws_checkpoints(activeProjectRoot);
+  const sel = document.getElementById("ideCheckpointSelect");
+  if (!sel) return;
+  const items = Array.isArray(list) ? list : [];
+  sel.innerHTML = `<option value="">Чекпоинты (${items.length})</option>` + items.slice(0, 15).map(cp =>
+    `<option value="${escHtml(cp.id)}">${escHtml((cp.label || cp.id).slice(0, 32))}</option>`
+  ).join("");
+  if (items.length && !lastCheckpointId) lastCheckpointId = items[0].id;
+}
+
+function renderIdeTodo(items) {
+  const box = document.getElementById("ideTodoBox");
+  if (!box) return;
+  if (!items || !items.length) { box.style.display = "none"; return; }
+  const icons = { done: "☑", in_progress: "▶", pending: "☐" };
+  box.style.display = "block";
+  box.innerHTML = `<div style="font-weight:600;margin-bottom:4px;color:var(--accent)">План агента</div>` + items.map(it =>
+    `<div style="padding:2px 0;opacity:${it.status === "done" ? ".65" : "1"}">${icons[it.status] || "☐"} ${escHtml(it.step || "")}</div>`
+  ).join("");
+}
+
 async function rollbackCheckpoint() {
-  if (!api() || !lastCheckpointId) { toast("Нет активной контрольной точки"); return; }
-  await api().ws_restore_checkpoint(lastCheckpointId);
-  toast("Откат выполнен");
+  if (!api()) return;
+  const sel = document.getElementById("ideCheckpointSelect");
+  const targetId = (sel && sel.value) || lastCheckpointId;
+  if (!targetId) { toast("Нет выбранной контрольной точки"); return; }
+  await api().ws_restore_checkpoint(targetId);
+  toast("Откат до чекпоинта выполнен");
   refreshIdeTree();
+  refreshIdeCheckpoints();
 }
 async function runOrchestratorPrompt() {
   const goal = prompt("Задача для Plan & Execute (оркестратор кода):");
@@ -2492,6 +2527,32 @@ async function refreshRecorder() {
           <button class="btn btn-sm btn-primary" onclick="processRecording('${escHtml(r.path).replace(/\\/g, "\\\\")}','${escHtml(r.mode)}')">✨ Разобрать (9B) и удалить WAV</button>
         </div>`).join("")
       : `<div style="font-size:12px;color:var(--muted)">Неразобранных записей нет.</div>`;
+  }
+  const cEl = document.getElementById("recConspectsList");
+  if (cEl) {
+    const cs = (st && st.conspects) || [];
+    cEl.innerHTML = cs.length
+      ? cs.map(c => `
+        <div class="preset-row">
+          <div>
+            <b>${escHtml(c.title || c.name)}</b> <span class="badge-ok">В базе знаний</span>
+            <div class="preset-meta">${escHtml(c.name)} · ${c.size_kb || 0} КБ</div>
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="createCardsFromConspect(${JSON.stringify(c.path)}, ${JSON.stringify(c.title || c.name)})">Карточки SM-2</button>
+        </div>`).join("")
+      : `<div style="font-size:12px;color:var(--muted)">Готовых конспектов пока нет.</div>`;
+  }
+}
+
+async function createCardsFromConspect(path, title) {
+  if (!api()) return;
+  toast("Создаю учебные карточки из конспекта…");
+  const res = await api().ws_study_generate_from_file(path, title || "");
+  if (res && res.ok) {
+    toast(`Создано карточек: ${res.created}. Открываю «Учёбу»…`);
+    switchTab("study");
+  } else {
+    toast((res && res.error) || "Не удалось создать карточки");
   }
 }
 

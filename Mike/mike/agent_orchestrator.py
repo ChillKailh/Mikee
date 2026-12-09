@@ -549,6 +549,7 @@ class AgentOrchestrator:
         approval_fn=None,
         playbook_store=None,
         checkpoint_store_dir: str = None,
+        hook_manager=None,
     ):
         self.project_root = os.path.abspath(project_root) if project_root else ""
         self.chat_fn = chat_fn or local_llm.chat
@@ -557,7 +558,7 @@ class AgentOrchestrator:
         self.playbook_store = playbook_store
         self.checkpoint_store_dir = checkpoint_store_dir
         self._todo_items = []
-        self._hook_manager = None
+        self._hook_manager = hook_manager
 
     def _emit(self, payload: dict):
         if self.on_event:

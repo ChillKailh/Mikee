@@ -501,6 +501,7 @@ def run_orchestrator(
         on_event=on_event,
         approval_fn=approval_fn,
         playbook_store=study_engine.get_playbook_store(),
+        hook_manager=hooks.get_manager(),
     )
     return orch.run(
         str(goal or ""),
@@ -560,6 +561,7 @@ def run_plan_and_execute(
         on_event=on_event,
         approval_fn=approval_fn,
         playbook_store=study_engine.get_playbook_store(),
+        hook_manager=hooks.get_manager(),
     )
     return orch.run_plan_and_execute(
         str(goal or ""),
@@ -792,6 +794,7 @@ def run_architect_coder(
         on_event=on_event,
         approval_fn=approval_fn,
         playbook_store=study_engine.get_playbook_store(),
+        hook_manager=hooks.get_manager(),
     )
     return orch.run_architect_coder_pipeline(
         str(goal or ""),

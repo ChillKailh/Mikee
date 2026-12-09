@@ -889,3 +889,47 @@ def chat(messages, *, mcp_config, prompt, approve=None, options=None, on_text=No
         if isinstance(exc, LocalCancelled):
             raise
         raise MCPError(f"Сбой MCP-подключения ({type(exc).__name__}).") from exc
+
+
+def call_tool(server_name: str, tool_name: str, arguments: dict = None, *, mcp_config=None, timeout: float = 15.0) -> dict:
+    """Прямой вызов одного инструмента настроенного локального MCP-сервера из оркестратора."""
+    srv_name = str(server_name or "").strip()
+    t_name = str(tool_name or "").strip()
+    if not srv_name or not t_name:
+        return {"ok": False, "error": "Укажите имя MCP-сервера и инструмента."}
+
+    cfg = mcp_config
+    if cfg is None:
+        try:
+            import config as _cfg
+            cfg = getattr(_cfg, "MCP_SERVERS", None) or {}
+        except Exception:
+            cfg = {}
+    validated = validate_config(cfg) if isinstance(cfg, dict) else {}
+    target = validated.get(srv_name)
+    if not target:
+        return {"ok": False, "error": f"MCP-сервер «{srv_name}» не настроен или отключён."}
+    if not target.get("enabled", True):
+        return {"ok": False, "error": f"MCP-сервер «{srv_name}» выключен в настройках."}
+
+    args_dict = dict(arguments or {}) if isinstance(arguments, dict) else {}
+
+    async def _invoke():
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        params = StdioServerParameters(
+            command=target["command"],
+            args=list(target.get("args") or []),
+            env=dict(target.get("env") or {}) or None,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                res = await _call_tool_cancellable(session, t_name, args_dict, timeout=timeout)
+                return _result_text(res)
+
+    try:
+        output = asyncio.run(_invoke())
+        return {"ok": True, "server": srv_name, "tool": t_name, "result": output}
+    except Exception as exc:
+        return {"ok": False, "server": srv_name, "tool": t_name, "error": f"{type(exc).__name__}: {exc}"}

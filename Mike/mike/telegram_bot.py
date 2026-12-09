@@ -57,6 +57,59 @@ def chunks(text: str, size: int = MAX_LEN) -> list:
     return out + [text]
 
 
+
+
+def handle_local_slash_command(text: str, *, cal_store=None, cards_store=None) -> str | None:
+    """Локальные слэш-команды Telegram-бота: /briefing, /cal, /study."""
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if low == "/briefing":
+        import calendar_store
+        st = cal_store or calendar_store.get_calendar_store()
+        return st.build_morning_briefing().get("text") or "На сегодня событий нет."
+
+    if low == "/cal" or low.startswith("/cal "):
+        import calendar_store
+        st = cal_store or calendar_store.get_calendar_store()
+        rest = raw[4:].strip()
+        if not rest:
+            return st.get_day_digest()
+        # Формат: /cal 2026-12-10 14:00 Защита лабы  ИЛИ  /cal 14:00 Защита лабы  ИЛИ  /cal Защита лабы
+        parts = rest.split()
+        ev_date = ""
+        ev_time = ""
+        idx = 0
+        if idx < len(parts) and len(parts[idx]) == 10 and parts[idx][4:5] == "-" and parts[idx][7:8] == "-":
+            ev_date = parts[idx]
+            idx += 1
+        if idx < len(parts) and ":" in parts[idx] and len(parts[idx]) <= 5:
+            ev_time = parts[idx]
+            idx += 1
+        title = " ".join(parts[idx:]).strip()
+        if not title:
+            return "Формат: /cal [YYYY-MM-DD] [ЧЧ:ММ] Название события"
+        res = st.add_event(title, ev_date, start_time=ev_time, source="telegram")
+        if res.get("ok"):
+            ev = res["event"]
+            tm = f" в {ev['start_time']}" if ev.get("start_time") else ""
+            return f"Добавлено в календарь Mike: {ev['title']} ({ev['event_date']}{tm})."
+        return res.get("error") or "Не удалось добавить событие."
+
+    if low == "/study" or low.startswith("/study "):
+        import study_cards
+        st = cards_store or study_cards.get_study_cards_store()
+        due = st.list_cards(due_only=True, limit=3)
+        stats = st.stats()
+        if not due:
+            return f"Все карточки на сегодня повторены! Всего в базе: {stats['total']}, выучено: {stats['mastered']}."
+        lines = [f"Учёба Mike (к повторению сегодня: {stats['due']}):"]
+        for i, c in enumerate(due, 1):
+            lines.append(f"\n{i}. [{c['deck']}] {c['question']}\nОтвет: {c['answer']}")
+        return "\n".join(lines)
+
+    return None
+
+
 class Bot:
     def __init__(self, on_text, on_voice, on_callback, log=print, on_photo=None):
         """on_text(text) -> ответ; on_voice(audio_np) -> (распознано, ответ); on_callback(data) -> подпись;
@@ -525,6 +578,9 @@ class Bot:
                 return self.send(self.on_text("/status") or "Mike на связи.")
             if text == "/tasks":
                 return self.send(self.on_text("какие регулярные задачи") or "Регулярных задач нет.")
+            slash_reply = handle_local_slash_command(text)
+            if slash_reply is not None:
+                return self.send(slash_reply)
             if m.get("voice") or m.get("audio"):
                 return self._handle_voice(chat_id, m.get("voice") or m.get("audio"))
             doc = m.get("document") or {}

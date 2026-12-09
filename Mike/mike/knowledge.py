@@ -633,6 +633,9 @@ def file_docs(paths: list, source: str = "files") -> list:
 
 
 # ---------- служба: фоновая индексация + ответы Mike ----------
+_ACTIVE_KB = None
+
+
 class Service:
     def __init__(self, memory_file: str, notes_file: str, history_file: str, project_dirs=lambda: [],
                  diary_file: str = "", handnotes_dir: str = ""):
@@ -699,6 +702,8 @@ class Service:
             kb.embed.warm()
 
     def sync_soon(self, full: bool = False, force: bool = False):
+        global _ACTIVE_KB
+        _ACTIVE_KB = self
         """Обновить индекс с debounce (по умолчанию не чаще раза в KB_SYNC_DEBOUNCE_SEC секунд при обычных ответах)."""
         now = time.monotonic()
         debounce = max(0.0, float(getattr(config, "KB_SYNC_DEBOUNCE_SEC", 90) or 0))
@@ -745,9 +750,10 @@ class Service:
             n += kb.sync_source("diary", _lines_docs(self.diary_file))
         if self.handnotes_dir and os.path.isdir(self.handnotes_dir):   # распознанные конспекты (несколько .md)
             n += kb.sync_source("handnotes", file_docs([self.handnotes_dir], "handnotes"))
-        vault_dir = getattr(self, "recordings_vault_dir", None) or os.path.join(os.path.dirname(os.path.abspath(__file__)), "recordings_vault")
-        if vault_dir and os.path.isdir(vault_dir):
-            n += kb.sync_source("conspects", file_docs([vault_dir], "conspects"))
+        _base = os.path.dirname(os.path.abspath(__file__))
+        conspect_dirs = [d for d in (getattr(self, "recordings_vault_dir", None), os.path.join(_base, "conspects"), os.path.join(_base, "recordings_vault")) if d and os.path.isdir(d)]
+        if conspect_dirs:
+            n += kb.sync_source("conspects", file_docs(conspect_dirs, "conspects"))
         n += kb.sync_source("history", history_docs(self.history_file))
         if full:
             lessons = [os.path.join(p, "LESSONS.md") for p in self.project_dirs()

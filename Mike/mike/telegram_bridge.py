@@ -124,3 +124,32 @@ def send_conspect_summary(title: str, summary_md: str, pending_events: list = No
             for e in pending_events
         )
     return send_text(body, token_file=token_file, state_file=state_file)
+
+
+def send_notification(text: str, *, token_file: str = None, state_file: str = None, timeout: float = 8.0) -> dict:
+    """Отправить уведомление или утренний брифинг владельцу в Telegram (используется CalendarReminderService)."""
+    return send_text(text, token_file=token_file, state_file=state_file, timeout=timeout)
+
+
+class _TelegramBridgeFacade:
+    def status(self, **kw):
+        return status(**kw)
+
+    def send_text(self, text: str, **kw):
+        return send_text(text, **kw)
+
+    def send_notification(self, text: str, **kw):
+        return send_notification(text, **kw)
+
+    def send_daily_digest(self, date_str: str = None, **kw):
+        return send_daily_digest(date_str, **kw)
+
+    def send_conspect_summary(self, title: str, summary_md: str, pending_events: list = None, **kw):
+        return send_conspect_summary(title, summary_md, pending_events, **kw)
+
+
+_BRIDGE = _TelegramBridgeFacade()
+
+
+def get_telegram_bridge() -> _TelegramBridgeFacade:
+    return _BRIDGE

@@ -246,6 +246,40 @@ def save_conspect_and_cleanup(
     }
 
 
+
+
+def list_conspects(vault_dir: str = None, limit: int = 30) -> list:
+    """Список сохранённых конспектов (.md) в recordings_vault/ (от новых к старым)."""
+    vdir = vault_dir or CONSPECTS_DIR
+    if not os.path.isdir(vdir):
+        return []
+    items = []
+    for name in os.listdir(vdir):
+        if not name.lower().endswith(".md"):
+            continue
+        full = os.path.join(vdir, name)
+        if not os.path.isfile(full):
+            continue
+        try:
+            st = os.stat(full)
+            title = os.path.splitext(name)[0]
+            with open(full, "r", encoding="utf-8", errors="replace") as f:
+                first_line = f.readline().strip()
+                if first_line.startswith("#"):
+                    title = first_line.lstrip("#").strip()[:90] or title
+            items.append({
+                "name": name,
+                "title": title,
+                "path": full,
+                "size_kb": round(st.st_size / 1024, 1),
+                "mtime": st.st_mtime,
+            })
+        except OSError:
+            continue
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return items[: int(limit)]
+
+
 class RecordingStudio:
     """Управление длинными записями (Вариант Б: микрофон + опционально звук ПК + метки пар)."""
 
@@ -274,6 +308,7 @@ class RecordingStudio:
                 "vault_dir": self.vault_dir,
                 "keep_days": DEFAULT_KEEP_DAYS,
                 "recordings": self.list_recordings(),
+            "conspects": list_conspects(self.conspects_dir if hasattr(self, "conspects_dir") else CONSPECTS_DIR),
             }
 
     def list_recordings(self) -> list:
