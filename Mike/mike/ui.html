@@ -508,7 +508,7 @@ button { cursor: pointer; }
           </div>
 
           <div class="tip-bar" id="tipBar">
-            <span>💡 Команды: <code>/plan</code> <code>/compact</code> <code>/doctor</code> <code>/mode work</code> <code>/mode game</code> <code>/clear</code></span>
+            <span>💡 Команды: <code>/effort high</code> <code>/architect</code> <code>/plan</code> <code>/doctor</code> <code>/mode work</code> <code>/mode game</code> <code>/clear</code></span>
             <div style="display:flex;gap:8px;align-items:center">
               <button class="btn-ghost" style="border:none;color:#60a5fa;font-size:12px" onclick="insertSlash('/doctor')">Try /doctor</button>
               <button class="btn-ghost" style="border:none;color:var(--muted)" onclick="document.getElementById('tipBar').style.display='none'">✕</button>
@@ -527,6 +527,11 @@ button { cursor: pointer; }
                   <option value="autonomous">Accept edits</option>
                   <option value="plan">Plan mode</option>
                   <option value="review">Ask before edits</option>
+                </select>
+                <select class="select-clean" id="effortSelect" onchange="setEffortLevel(this.value)" title="Уровень рассуждений (/effort)">
+                  <option value="low">Effort: Low</option>
+                  <option value="normal" selected>Effort: Normal</option>
+                  <option value="high">Effort: High (think)</option>
                 </select>
                 <button class="btn btn-sm btn-ghost" onclick="pickAttachment()" title="Прикрепить файл или фото">＋</button>
                 <button class="btn btn-sm btn-ghost" onclick="dictateNow()" title="Голосовой ввод">🎤</button>
@@ -566,7 +571,7 @@ button { cursor: pointer; }
         <div class="ide-pane">
           <div class="ide-head">
             <span>Лог агента</span>
-            <button class="btn btn-sm btn-primary" onclick="runOrchestratorPrompt()">Plan &amp; Run</button>
+            <div style="display:flex;gap:5px"><button class="btn btn-sm" onclick="runArchitectCoderPrompt()" title="9B планирует и ревьюит, 4B быстро кодит">9B→4B</button><button class="btn btn-sm btn-primary" onclick="runOrchestratorPrompt()">Plan &amp; Run</button></div>
           </div>
           <div class="ide-body" id="ideAgentLog"></div>
         </div>
@@ -1303,6 +1308,20 @@ async function sendPrompt() {
     toast("Включён Plan mode");
     return;
   }
+  if (text.startsWith("/effort ")) {
+    const lvl = text.slice(8).trim().toLowerCase();
+    await setEffortLevel(lvl);
+    return;
+  }
+  if (text.startsWith("/architect ")) {
+    const g = text.slice(11).trim();
+    if (g && api()) {
+      toast("Запускаю связку Architect 9B → Coder 4B…");
+      const res = await api().ws_run_architect_coder(g, activeProjectId, activeProjectRoot, "", "", false, "");
+      toast((res && res.ok) ? "Architect→Coder завершил задачу" : "Завершено с замечаниями");
+    }
+    return;
+  }
 
   if (api()) {
     if (!activeChatId) {
@@ -1355,6 +1374,20 @@ async function pickFolderPrompt() {
 function dictateNow() { if (api()) api().dictate(); }
 function stopRun() { if (api()) api().stop(); }
 async function setCodeMode(mode) { if (api()) await api().ws_set_code_mode(mode); }
+async function setEffortLevel(level) {
+  const sel = document.getElementById("effortSelect");
+  if (sel && ["low", "normal", "high"].includes(level)) sel.value = level;
+  if (!api()) return;
+  const res = await api().ws_set_effort(level);
+  toast((res && (res.message || res.error)) || ("Effort: " + level));
+}
+async function runArchitectCoderPrompt() {
+  const goal = prompt("Задача для связки Architect (9B) → Coder (4B) → Reviewer (9B):");
+  if (!goal || !goal.trim() || !api()) return;
+  toast("Запускаю связку 9B → 4B…");
+  const res = await api().ws_run_architect_coder(goal.trim(), activeProjectId, activeProjectRoot, "", "", false, "");
+  toast((res && res.ok) ? "Architect→Coder завершил работу" : "Завершено с замечаниями");
+}
 async function onModelChange() {
   const v = document.getElementById("modelSelect").value;
   if (activeChatId && api()) await api().ws_update_chat(activeChatId, { model_override: v });
@@ -1392,6 +1425,7 @@ async function refreshIssues(showToast) {
         if (it.action === "unload_vram") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('unload_vram')">Выгрузить VRAM</button>`;
         else if (it.action === "fix:apply_eco_settings") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('apply_eco_settings')">Применить eco</button>`;
         else if (it.action === "fix:launch_chrome_cdp") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('launch_chrome_cdp')">Запустить CDP</button>`;
+        else if (it.action === "fix:optimize_ollama_env") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('optimize_ollama_env')">Оптимизировать Ollama</button>`;
         else if (it.action === "open_settings") actBtn = `<button class="btn btn-sm" onclick="switchTab('settings')">Настройки</button>`;
         else if (it.action === "open_customize") actBtn = `<button class="btn btn-sm" onclick="switchTab('customize')">Customize</button>`;
         else if (it.action === "open_activity") actBtn = `<button class="btn btn-sm" onclick="switchTab('activity')">Открыть</button>`;

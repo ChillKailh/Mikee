@@ -188,9 +188,13 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
             eff_keep_alive = _lim["keep_alive"]
     except Exception:
         pass
+    effort = str(getattr(config, "EFFORT_LEVEL", "normal") or "normal").strip().lower()
+    eff_think = bool(think) or (effort == "high")
+    if effort == "low" and "num_ctx" in eff_options and not (options and "num_ctx" in options):
+        eff_options["num_ctx"] = min(int(eff_options["num_ctx"]), 3072)
     data = {"model": model, "messages": messages, "stream": on_text is not None,
             "keep_alive": eff_keep_alive,
-            "think": bool(think), "options": eff_options}
+            "think": eff_think, "options": eff_options}
     if tools:
         data["tools"] = tools
     req = urllib.request.Request(
@@ -402,3 +406,22 @@ def unload_model(model: str = None, *, timeout: float = 5.0) -> dict:
         return {"ok": True, "model": target, "unloaded": True}
     except Exception as exc:
         return {"ok": False, "model": target, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def get_effort_level() -> str:
+    raw = str(getattr(config, "EFFORT_LEVEL", "normal") or "normal").strip().lower()
+    return raw if raw in ("low", "normal", "high") else "normal"
+
+
+def set_effort_level(level: str) -> dict:
+    """Переключить уровень рассуждений (/effort low|normal|high)."""
+    lvl = str(level or "").strip().lower()
+    if lvl not in ("low", "normal", "high"):
+        return {"ok": False, "error": f"Неизвестный уровень effort: {level}. Используйте low, normal или high."}
+    config.EFFORT_LEVEL = lvl
+    return {
+        "ok": True,
+        "effort": lvl,
+        "think_enabled": lvl == "high",
+        "message": f"Уровень рассуждений: {lvl}" + (" (включён режим think=True)" if lvl == "high" else ""),
+    }

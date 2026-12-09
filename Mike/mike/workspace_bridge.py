@@ -755,3 +755,44 @@ def delete_custom_preset(category: str, item_id: str) -> dict:
 
 def import_preset_file(category: str, file_path: str) -> dict:
     return catalog_presets.import_markdown_file(category, file_path)
+
+
+def get_effort_level() -> str:
+    return local_llm.get_effort_level()
+
+
+def set_effort_level(level: str) -> dict:
+    return local_llm.set_effort_level(str(level or "normal"))
+
+
+def run_architect_coder(
+    goal: str,
+    *,
+    project_id: str = None,
+    project_root: str = "",
+    architect_model: str = "",
+    coder_model: str = "",
+    allow_mutations: bool = False,
+    test_command: str = "",
+    on_event=None,
+    approval_fn=None,
+    chat_fn=None,
+) -> dict:
+    ctx_info = build_chat_context(project_id=project_id, question=goal)
+    eff_root = str(project_root or "").strip()
+    if not eff_root and isinstance(ctx_info.get("project"), dict):
+        eff_root = str(ctx_info["project"].get("folder_path") or "").strip()
+    orch = agent_orchestrator.AgentOrchestrator(
+        project_root=eff_root,
+        chat_fn=chat_fn,
+        on_event=on_event,
+        approval_fn=approval_fn,
+        playbook_store=study_engine.get_playbook_store(),
+    )
+    return orch.run_architect_coder_pipeline(
+        str(goal or ""),
+        architect_model=str(architect_model or "").strip() or None,
+        coder_model=str(coder_model or "").strip() or None,
+        allow_mutations=bool(allow_mutations),
+        test_command=str(test_command or ""),
+    )

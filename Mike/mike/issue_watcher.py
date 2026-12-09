@@ -170,6 +170,19 @@ def detect_issues(
             "action": "fix:launch_chrome_cdp",
         })
 
+    # 5b. Проверка оптимизаций Ollama под RTX 4050 6 ГБ (Flash Attention + KV-cache q8_0)
+    fa = str(os.environ.get("OLLAMA_FLASH_ATTENTION") or "").strip().lower()
+    kv = str(os.environ.get("OLLAMA_KV_CACHE_TYPE") or "").strip().lower()
+    if fa not in ("1", "true") or kv not in ("q8_0", "q4_0"):
+        issues.append({
+            "id": "ollama_kv_cache_unoptimized",
+            "severity": "info",
+            "title": "Не включены OLLAMA_FLASH_ATTENTION и квантование KV-кеша (q8_0)",
+            "detail": "На RTX 4050 (6 ГБ VRAM) эти флаги уменьшают расход видеопамяти на контекст в 2–4 раза и ускоряют 9B-модель.",
+            "solution": "Нажмите «Оптимизировать Ollama VRAM» (задаст переменные среды), затем один раз перезапустите Ollama.",
+            "action": "fix:optimize_ollama_env",
+        })
+
     # 6. Переопределения в settings.json
     issues.extend(_check_settings_overrides(settings_file=settings_file))
 
@@ -226,6 +239,24 @@ def apply_fix(fix_id: str, *, explicit_consent: bool = False, settings_file: str
         import chrome_control
         res = chrome_control.launch_chrome_with_cdp(url="about:blank", port=9222, use_existing_session=False, explicit_consent=True)
         return {"ok": bool(res.get("ok")), "fix_id": fid, "message": "Фоновый Chrome CDP запущен." if res.get("ok") else str(res.get("error") or "Не удалось запустить Chrome CDP.")}
+
+    if fid == "optimize_ollama_env":
+        if not explicit_consent:
+            return {"ok": False, "fix_id": fid, "error": "Запись переменных среды Ollama требует подтверждения."}
+        os.environ["OLLAMA_FLASH_ATTENTION"] = "1"
+        os.environ["OLLAMA_KV_CACHE_TYPE"] = "q8_0"
+        if os.name == "nt":
+            import subprocess
+            try:
+                subprocess.run(["setx", "OLLAMA_FLASH_ATTENTION", "1"], check=True, capture_output=True, text=True, timeout=5)
+                subprocess.run(["setx", "OLLAMA_KV_CACHE_TYPE", "q8_0"], check=True, capture_output=True, text=True, timeout=5)
+            except Exception as exc:
+                return {"ok": False, "fix_id": fid, "error": f"Не удалось записать setx: {type(exc).__name__}: {exc}"}
+        return {
+            "ok": True,
+            "fix_id": fid,
+            "message": "Заданы OLLAMA_FLASH_ATTENTION=1 и OLLAMA_KV_CACHE_TYPE=q8_0. Перезапустите Ollama один раз.",
+        }
 
     if fid == "clean_temp_cache":
         tmp_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "tmp")

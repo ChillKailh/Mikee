@@ -3,6 +3,7 @@ import ast
 import difflib
 import json
 import os
+import config
 import re
 import shlex
 import subprocess
@@ -755,5 +756,147 @@ class AgentOrchestrator:
             "executed": executed,
             "diffs": all_diffs,
             "checkpoints": all_cps,
+            "summary": "\n".join(prior_summary),
+        }
+
+    def run_architect_coder_pipeline(
+        self,
+        goal: str,
+        *,
+        architect_model: str = None,
+        coder_model: str = None,
+        allow_mutations: bool = False,
+        test_command: str = "",
+        run_ruff: bool = True,
+        max_plan_steps: int = 5,
+        max_steps_per_item: int = 6,
+        profile: str = None,
+    ) -> dict:
+        """Связка Architect (deep/9B) → Coder (default/4B) → Reviewer (deep/9B) + авто-урок в PlaybookStore."""
+        arch_mdl = str(architect_model or config.OLLAMA_MODELS.get("deep") or config.OLLAMA_MODEL or "").strip()
+        code_mdl = str(coder_model or config.OLLAMA_MODELS.get("default") or config.OLLAMA_MODEL or "").strip()
+
+        rmap = build_repo_map(self.project_root) if self.project_root else ""
+        lessons_ctx = ""
+        if self.playbook_store is not None:
+            try:
+                hits = self.playbook_store.search(str(goal or ""), limit=4)
+                if hits:
+                    lessons_ctx = "Уроки прошлых задач:\n" + "\n".join(
+                        f"- {h.get('title', '')}: {h.get('summary', '')}" for h in hits
+                    )
+            except Exception:
+                pass
+
+        self._emit({"type": "phase", "phase": "architect", "model": arch_mdl})
+        plan_prompt = (
+            'Составь минимальный точный план (2–5 шагов) для кодера. '
+            'Верни строго JSON: {"plan": [{"title": "...", "goal": "..."}]}.\n'
+            f"Задача: {goal}\n"
+            + (f"\n{lessons_ctx}\n" if lessons_ctx else "")
+            + (f"\n{rmap}" if rmap else "")
+        )
+        plan_resp = self.chat_fn(
+            [
+                {"role": "system", "content": "Ты архитектор Mike. Дай короткий, точный план без воды (только JSON)."},
+                {"role": "user", "content": plan_prompt},
+            ],
+            tools=None,
+            model=arch_mdl,
+        )
+        raw_plan = str(((plan_resp or {}).get("message") or {}).get("content") or "").strip()
+        plan_items = []
+        m = re.search(r"\{[\s\S]*\}", raw_plan)
+        if m:
+            try:
+                parsed = json.loads(m.group(0))
+                if isinstance(parsed, dict) and isinstance(parsed.get("plan"), list):
+                    plan_items = [x for x in parsed["plan"] if isinstance(x, dict) and (x.get("goal") or x.get("title"))]
+            except Exception:
+                pass
+        if not plan_items:
+            plan_items = [{"title": "Реализация задачи", "goal": str(goal or "")}]
+        plan_items = plan_items[: max(1, min(int(max_plan_steps), 6))]
+
+        self._emit({"type": "phase", "phase": "coder", "model": code_mdl})
+        executed = []
+        all_diffs = []
+        all_cps = []
+        prior_summary = []
+        ruff_issues = ""
+        for idx, item in enumerate(plan_items, 1):
+            step_goal = str(item.get("goal") or item.get("title") or "").strip()
+            step_title = str(item.get("title") or f"Шаг {idx}").strip()
+            prior_block = ("Выполнено ранее:\n" + "\n".join(prior_summary[-3:])) if prior_summary else ""
+            ctx_extra = "\n".join(p for p in (lessons_ctx, prior_block) if p)
+            res = self.run(
+                step_goal,
+                model=code_mdl,
+                system_extra=ctx_extra,
+                max_steps=max_steps_per_item,
+                allow_mutations=allow_mutations,
+                test_command=test_command,
+                profile=profile,
+            )
+            executed.append({"index": idx, "title": step_title, "goal": step_goal, "result": res})
+            all_diffs.extend(res.get("diffs") or [])
+            all_cps.extend(res.get("checkpoints") or [])
+            prior_summary.append(f"{idx}. {step_title}: {(res.get('answer') or 'готово')[:200]}")
+
+        if run_ruff and allow_mutations and all_diffs and self.project_root and os.path.isdir(self.project_root):
+            try:
+                proc = subprocess.run(
+                    ["ruff", "check", "."],
+                    cwd=self.project_root,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                if proc.returncode != 0:
+                    ruff_issues = "\n".join((proc.stdout or proc.stderr or "").splitlines()[:20])
+            except Exception:
+                pass
+
+        review_notes = ""
+        if all_diffs:
+            self._emit({"type": "phase", "phase": "reviewer", "model": arch_mdl})
+            diff_preview = "\n".join(str(d)[:900] for d in all_diffs[:4])[:3500]
+            rev_prompt = (
+                f"Проверь итоговый дифф по задаче: {goal}\n"
+                + (f"Замечания ruff:\n{ruff_issues}\n" if ruff_issues else "")
+                + f"Дифф:\n{diff_preview}\n"
+                "Кратко (2–4 пункта): есть ли баги, утечки ресурсов или неучтённые края?"
+            )
+            rev_resp = self.chat_fn(
+                [
+                    {"role": "system", "content": "Ты ревьюер кода Mike. Отвечай кратко и по делу."},
+                    {"role": "user", "content": rev_prompt},
+                ],
+                tools=None,
+                model=arch_mdl,
+            )
+            review_notes = str(((rev_resp or {}).get("message") or {}).get("content") or "").strip()
+
+        if ruff_issues and self.playbook_store is not None:
+            try:
+                self.playbook_store.save(
+                    app_or_topic="python_lint",
+                    title=f"Ruff: {str(goal or '')[:60]}",
+                    summary=ruff_issues[:240],
+                    category="lesson",
+                )
+            except Exception:
+                pass
+
+        return {
+            "ok": all(e["result"].get("ok") for e in executed) and not ruff_issues,
+            "architect_model": arch_mdl,
+            "coder_model": code_mdl,
+            "plan": plan_items,
+            "executed": executed,
+            "diffs": all_diffs,
+            "checkpoints": all_cps,
+            "ruff_issues": ruff_issues,
+            "review_notes": review_notes,
             "summary": "\n".join(prior_summary),
         }

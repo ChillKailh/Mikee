@@ -314,6 +314,7 @@ MORNING_BRIEFING = False      # автоозвучка утренней свод
 UI_THEME = "auto"             # тема интерфейса: "light", "dark", "auto" (как в Windows)
 UI_ACCENT = "#d97757"         # цветовой акцент интерфейса
 PERFORMANCE_PROFILE = "eco"  # профиль производительности: "eco", "balanced", "max"
+EFFORT_LEVEL = "normal"  # уровень рассуждений: "low", "normal", "high" (включает think=True)
 NETWORK_ENABLED = True        # разрешён ли выход в интернет для веб-инструментов в обычной работе
 VISION_MODE = "on_demand"     # режим компьютерного зрения: "on_demand", "task", "continuous"
 VISION_MODEL = OLLAMA_VISION_MODEL  # совместимость: Vision полностью локальный

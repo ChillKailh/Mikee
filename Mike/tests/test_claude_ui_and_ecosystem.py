@@ -251,5 +251,82 @@ class TestSixRoadmapUpgrades(unittest.TestCase):
             self.assertIn(f'"{mod}"', spec)
 
 
+
+class TestLlmPowerBoosters(unittest.TestCase):
+    def test_effort_level_and_think_flag(self):
+        import local_llm
+        saved = config.EFFORT_LEVEL
+        captured = {}
+
+        class _FakeResp:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, *a):
+                return json.dumps({"message": {"content": "done"}}).encode("utf-8")
+
+        def _fake_urlopen(req, timeout=None):
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            return _FakeResp()
+
+        try:
+            self.assertFalse(local_llm.set_effort_level("invalid")["ok"])
+            r = local_llm.set_effort_level("high")
+            self.assertTrue(r["ok"])
+            self.assertTrue(r["think_enabled"])
+            with mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+                local_llm._chat_unlocked([{"role": "user", "content": "x"}], model="qwen3.5:9b-q4_K_M")
+            self.assertTrue(captured["body"]["think"])
+
+            local_llm.set_effort_level("low")
+            with mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+                local_llm._chat_unlocked([{"role": "user", "content": "x"}], model="qwen3.5:4b-q4km")
+            self.assertFalse(captured["body"]["think"])
+            self.assertLessEqual(captured["body"]["options"]["num_ctx"], 3072)
+        finally:
+            config.EFFORT_LEVEL = saved
+
+    def test_architect_coder_pipeline_splits_models(self):
+        import agent_orchestrator
+        called_models = []
+
+        def fake_chat(messages, tools=None, model=None, **kwargs):
+            called_models.append(model)
+            if len(called_models) == 1:
+                return {"message": {"content": '{"plan": [{"title": "Шаг 1", "goal": "Сделай A"}]}'}}
+            return {"message": {"content": "Готово!"}}
+
+        orch = agent_orchestrator.AgentOrchestrator(project_root="", chat_fn=fake_chat)
+        res = orch.run_architect_coder_pipeline(
+            "Тестовая задача",
+            architect_model="qwen3.5:9b-q4_K_M",
+            coder_model="qwen3.5:4b-q4km",
+            allow_mutations=False,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["architect_model"], "qwen3.5:9b-q4_K_M")
+        self.assertEqual(res["coder_model"], "qwen3.5:4b-q4km")
+        self.assertEqual(called_models[0], "qwen3.5:9b-q4_K_M")
+        self.assertEqual(called_models[1], "qwen3.5:4b-q4km")
+
+    def test_ollama_env_issue_and_autofix(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OLLAMA_FLASH_ATTENTION", None)
+            os.environ.pop("OLLAMA_KV_CACHE_TYPE", None)
+            det = issue_watcher.detect_issues(resources_info={"ram_pct": 20.0})
+            self.assertIn("ollama_kv_cache_unoptimized", {i["id"] for i in det["issues"]})
+            denied = issue_watcher.apply_fix("optimize_ollama_env", explicit_consent=False)
+            self.assertFalse(denied["ok"])
+            ok = issue_watcher.apply_fix("optimize_ollama_env", explicit_consent=True)
+            self.assertTrue(ok["ok"])
+            self.assertEqual(os.environ.get("OLLAMA_FLASH_ATTENTION"), "1")
+            self.assertEqual(os.environ.get("OLLAMA_KV_CACHE_TYPE"), "q8_0")
+
+
 if __name__ == "__main__":
     unittest.main()

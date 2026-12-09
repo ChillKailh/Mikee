@@ -610,6 +610,25 @@ class Api:
     def ws_import_preset_file(self, category, file_path):
         return workspace_bridge.import_preset_file(category, file_path)
 
+    def ws_get_effort(self):
+        return {"effort": workspace_bridge.get_effort_level()}
+
+    def ws_set_effort(self, level):
+        return workspace_bridge.set_effort_level(str(level or "normal"))
+
+    def ws_run_architect_coder(self, goal, project_id=None, project_root="", architect_model="", coder_model="", allow_mutations=False, test_command=""):
+        consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
+        return workspace_bridge.run_architect_coder(
+            str(goal or ""),
+            project_id=project_id,
+            project_root=str(project_root or ""),
+            architect_model=str(architect_model or ""),
+            coder_model=str(coder_model or ""),
+            allow_mutations=bool(consent),
+            test_command=str(test_command or ""),
+            on_event=self._ui.code_event,
+        )
+
     def ws_run_plan_and_execute(self, goal, project_id=None, project_root="", model="", allow_mutations=False, test_command=""):
         consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
         return workspace_bridge.run_plan_and_execute(
