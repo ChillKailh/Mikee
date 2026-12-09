@@ -149,7 +149,7 @@ class TestClaudeUiContract(unittest.TestCase):
         ui_py = (MIKE_DIR / "ui.py").read_text(encoding="utf-8")
 
         for token in (
-            "Чем займёмся, Mike?",
+            "What's up next, Leon?",
             "New session",
             "Cowork",
             "Routines",
