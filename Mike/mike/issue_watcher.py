@@ -67,7 +67,7 @@ def detect_issues(
 
     # 1. Ollama и модели
     if isinstance(ollama_info, dict):
-        reachable = bool(ollama_info.get("reachable"))
+        reachable = bool(ollama_info.get("reachable") or ollama_info.get("available"))
         models = ollama_info.get("models") or []
         if not reachable:
             issues.append({

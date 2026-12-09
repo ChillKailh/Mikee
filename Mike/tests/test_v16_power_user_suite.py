@@ -196,5 +196,19 @@ class TestV16PowerUserSuite(unittest.TestCase):
         self.assertIn("source", res)
 
 
+    def test_08_issue_watcher_accepts_available_and_reachable(self):
+        import issue_watcher
+        # Когда Ollama запущена (available=True, даже без ключа reachable) — ошибки ollama_offline быть не должно
+        res = issue_watcher.detect_issues(
+            ollama_info={"available": True, "models": [{"name": "qwen3.5:9b-q4_K_M"}]},
+            resources_info={"ram_pct": 40.0, "vram_pct": 50.0},
+            recent_tasks=[],
+            chrome_info={},
+            catalog_info={},
+        )
+        ids = [i["id"] for i in res.get("issues", [])]
+        self.assertNotIn("ollama_offline", ids)
+
+
 if __name__ == "__main__":
     unittest.main()

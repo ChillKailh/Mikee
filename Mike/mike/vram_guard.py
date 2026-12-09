@@ -103,7 +103,7 @@ def _query_ram() -> dict:
 
 
 def _query_ollama_running_models(timeout: float = 1.2) -> list[dict]:
-    base = str(getattr(config, "OLLAMA_HOST", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/")
+    base = str(getattr(config, "OLLAMA_URL", "") or getattr(config, "OLLAMA_HOST", "") or "http://127.0.0.1:11434").rstrip("/")
     url = f"{base}/api/ps"
     try:
         req = urllib.request.Request(url, method="GET")

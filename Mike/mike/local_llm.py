@@ -372,6 +372,7 @@ def check_ollama_status(*, timeout=2.0) -> dict:
         models = list_models_detailed(timeout=timeout)
         return {
             "available": True,
+            "reachable": True,
             "url": config.OLLAMA_URL,
             "models": models,
             "model_names": [m["name"] for m in models],
@@ -382,6 +383,7 @@ def check_ollama_status(*, timeout=2.0) -> dict:
     except LocalModelError as exc:
         return {
             "available": False,
+            "reachable": False,
             "url": config.OLLAMA_URL,
             "models": [],
             "model_names": [],
