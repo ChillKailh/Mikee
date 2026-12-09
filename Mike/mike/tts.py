@@ -61,10 +61,15 @@ def _piper_model_path(lang: str = "ru") -> str:
         ]
     else:
         voice_name = str(getattr(config, "VOICE", "dmitri") or "dmitri").strip()
-        candidates = [
+        candidates = []
+        if voice_name.endswith(".onnx"):
+            candidates.append(voice_name if os.path.isabs(voice_name) else os.path.join(VOICES_DIR, voice_name))
+        if voice_name.startswith("ru_"):
+            candidates.append(os.path.join(VOICES_DIR, f"{voice_name}.onnx"))
+        candidates.extend([
             os.path.join(VOICES_DIR, f"ru_RU-{voice_name}-medium.onnx"),
             os.path.join(VOICES_DIR, f"ru_RU-{voice_name}-low.onnx"),
-        ]
+        ])
     for candidate in candidates:
         if os.path.isfile(candidate):
             return candidate
@@ -362,6 +367,8 @@ def _sapi5_synth(text: str):
     ps_script = (
         "Add-Type -AssemblyName System.Speech;"
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        "$male = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'ru*' -and ($_.VoiceInfo.Name -match 'Pavel|Ruslan|Dmitri' -or $_.VoiceInfo.Gender -eq 'Male') } | Select-Object -First 1;"
+        "if ($male) { $s.SelectVoice($male.VoiceInfo.Name); }"
         f"$s.Rate = {rate};"
         "$ms = New-Object System.IO.MemoryStream;"
         "$s.SetOutputToWaveStream($ms);"

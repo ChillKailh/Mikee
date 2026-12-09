@@ -1294,7 +1294,7 @@ def install_piper_voice(voice_id: str = "ru_RU-ruslan-medium") -> dict:
     """Скачать и активировать выбранный локальный голос Piper (только по явному нажатию пользователя)."""
     try:
         import tts
-        res = tts.install_piper_voice(str(voice_id or "ru_RU-ruslan-medium"))
+        res = tts.download_piper_voice(str(voice_id or "ru_RU-ruslan-medium"), explicit_consent=True)
         if res.get("ok"):
             short = "ruslan" if "ruslan" in str(voice_id) else ("irina" if "irina" in str(voice_id) else "dmitri")
             config.VOICE = short

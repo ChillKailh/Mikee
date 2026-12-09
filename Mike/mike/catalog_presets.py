@@ -504,17 +504,34 @@ def _sync_mcp_config_from_state(state: dict) -> None:
     ]
     custom_preset_ids = {c["id"] for c in state.get("custom_connectors", []) if isinstance(c, dict) and c.get("id")}
     custom = [s for s in custom if s.get("name") not in custom_preset_ids and not str(s.get("name", "")).startswith("custom_conn_")]
-    enabled_custom_conns = [
-        {
-            "name": c["id"],
-            "command": c.get("command", ""),
-            "args": list(c.get("args") or []),
-            "keywords": [],
-        }
-        for c in state.get("custom_connectors", [])
-        if isinstance(c, dict) and c.get("id") and state["mcp"].get(c["id"], True) and c.get("command")
-    ]
+    enabled_custom_conns = []
+    for c in state.get("custom_connectors", []):
+        if not (isinstance(c, dict) and c.get("id") and state["mcp"].get(c["id"], True) and c.get("command")):
+            continue
+        raw_kw = [w.strip(".,;:!?()[]{}'").lower() for w in f"{c.get('name', '')} {c.get('description', '')}".split()]
+        kws = []
+        for w in raw_kw:
+            if len(w) >= 3 and w not in kws:
+                kws.append(w[:80])
+            if len(kws) >= 8:
+                break
+        if not kws:
+            kws = [str(c["id"])[:80]]
+        enabled_custom_conns.append({
+            "name": str(c["id"]),
+            "transport": "stdio",
+            "command": str(c.get("command", "")),
+            "args": [str(a) for a in (c.get("args") or [])],
+            "keywords": kws,
+        })
     config.MCP_SERVERS = {"servers": custom + enabled_presets + enabled_custom_conns}
+
+
+def sync_active_connectors(state_file: str = None) -> None:
+    """Синхронизировать сохранённые включённые MCP-коннекторы в config.MCP_SERVERS (вызывается при старте Mike)."""
+    with _LOCK:
+        state = _load_state(state_file)
+    _sync_mcp_config_from_state(state)
 
 
 def get_active_rules_prompt(state_file: str = None) -> str:

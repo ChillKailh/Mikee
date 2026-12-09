@@ -71,5 +71,71 @@ class TestV21AuditRulesSkillsVoice(unittest.TestCase):
         self.assertIn("ws_install_piper_voice", html)
 
 
+
+    def test_custom_connector_passes_mcp_validation_and_startup_sync(self):
+        import catalog_presets
+        import config
+        import mcp_connectors
+
+        orig_mcp = getattr(config, "MCP_SERVERS", None)
+        cid = None
+        try:
+            res = catalog_presets.add_custom_connector(
+                name="Docker Helper",
+                description="Управление контейнерами docker",
+                command="npx",
+                args=["-y", "@modelcontextprotocol/server-docker"],
+            )
+            self.assertTrue(res.get("ok"))
+            cid = (res.get("connector") or {}).get("id") or res.get("id")
+            # Must pass strict mcp_connectors validation AND match prompt keywords!
+            matched = mcp_connectors.matching_servers(config.MCP_SERVERS, "покажи контейнеры docker")
+            names = [s["name"] for s in matched]
+            self.assertIn(cid, names)
+            # Clear config.MCP_SERVERS and verify startup sync restores it
+            config.MCP_SERVERS = {"servers": []}
+            catalog_presets.sync_active_connectors()
+            names_after = [s["name"] for s in (config.MCP_SERVERS or {}).get("servers", [])]
+            self.assertIn(cid, names_after)
+        finally:
+            if cid:
+                catalog_presets.delete_custom_item("mcp", cid)
+            config.MCP_SERVERS = orig_mcp
+
+    def test_piper_model_path_accepts_full_catalog_id(self):
+        import config
+        import pathlib
+        import tempfile
+        import tts
+
+        orig_voice = getattr(config, "VOICE", "dmitri")
+        orig_dir = tts.VOICES_DIR
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tts.VOICES_DIR = td
+                ruslan = pathlib.Path(td) / "ru_RU-ruslan-medium.onnx"
+                dmitri = pathlib.Path(td) / "ru_RU-dmitri-medium.onnx"
+                ruslan.write_bytes(b"fake")
+                dmitri.write_bytes(b"fake")
+                config.VOICE = "ru_RU-ruslan-medium"
+                self.assertEqual(tts._piper_model_path("ru"), str(ruslan))
+                config.VOICE = "ruslan"
+                self.assertEqual(tts._piper_model_path("ru"), str(ruslan))
+        finally:
+            config.VOICE = orig_voice
+            tts.VOICES_DIR = orig_dir
+
+    def test_install_piper_voice_calls_download_piper_voice(self):
+        import tts
+        import workspace_bridge
+        from unittest import mock
+
+        with mock.patch.object(tts, "download_piper_voice", return_value={"ok": True}) as m_dl:
+            with mock.patch("settings.save"):
+                res = workspace_bridge.install_piper_voice("ru_RU-ruslan-medium")
+                self.assertTrue(res.get("ok"))
+                m_dl.assert_called_once_with("ru_RU-ruslan-medium", explicit_consent=True)
+
+
 if __name__ == "__main__":
     unittest.main()
