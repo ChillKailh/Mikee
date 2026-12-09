@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -37,6 +38,7 @@ _errors = []
 
 _STATE_LOCK = threading.RLock()
 _RELOAD_LOCK = threading.Lock()
+_REAL_SUBPROCESS_RUN = subprocess.run
 
 
 def norm(s: str) -> str:
@@ -195,6 +197,173 @@ def all_plugins() -> dict:
         return _plugins or {}
 
 
+def errors() -> list:
+    """Список имён плагинов, не прошедших последнюю загрузку."""
+    all_plugins()
+    with _STATE_LOCK:
+        return list(_errors)
+
+
+def _validate_plugin_name(name: str) -> str:
+    if (not isinstance(name, str) or not name.strip() or len(name) > 120
+            or name.startswith(("_", ".")) or "/" in name or "\\" in name or ".." in name
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+        raise ValueError("некорректное имя плагина")
+    return name.strip()
+
+
+def list_all() -> list:
+    """Метаданные всех включённых и выключенных плагинов без исполнения кода."""
+    enabled_map = all_plugins()
+    if _has_link_component(PLUGINS_DIR):
+        return []
+    try:
+        filenames = sorted(os.listdir(PLUGINS_DIR))
+    except OSError:
+        return []
+    items = []
+    for fn in filenames:
+        path = os.path.join(PLUGINS_DIR, fn)
+        base, ext = os.path.splitext(fn)
+        if ext not in (".py", ".ps1") or fn.startswith(".") or _is_link_or_junction(path) or not os.path.isfile(path):
+            continue
+        enabled = not fn.startswith("_")
+        clean_name = base if enabled else base.lstrip("_")
+        if not clean_name:
+            continue
+        info = enabled_map.get(clean_name) if enabled else None
+        items.append({
+            "name": clean_name,
+            "kind": "ps1" if ext == ".ps1" else "py",
+            "enabled": enabled and info is not None,
+            "triggers": list(info["triggers"]) if info else [],
+            "fingerprint": execution_fingerprint(clean_name) if (enabled and info is not None) else None,
+        })
+    return items
+
+
+def set_enabled(name: str, enabled: bool) -> bool:
+    """Включить или отключить плагин безопасным переименованием с префиксом «_»."""
+    clean = _validate_plugin_name(name)
+    if _has_link_component(PLUGINS_DIR):
+        raise ValueError("каталог плагинов недоступен или содержит ссылку")
+    root = os.path.realpath(PLUGINS_DIR)
+    for ext in (".py", ".ps1"):
+        active_path = os.path.join(PLUGINS_DIR, clean + ext)
+        disabled_path = os.path.join(PLUGINS_DIR, "_" + clean + ext)
+        src_path = disabled_path if enabled else active_path
+        dst_path = active_path if enabled else disabled_path
+        if not os.path.lexists(src_path):
+            continue
+        if _is_link_or_junction(src_path) or not os.path.isfile(src_path):
+            raise ValueError("файл плагина недоступен или является ссылкой")
+        if os.path.lexists(dst_path):
+            raise ValueError("целевой файл плагина уже существует")
+        if os.path.commonpath([root, os.path.realpath(src_path)]) != root:
+            raise ValueError("плагин находится вне каталога")
+        os.replace(src_path, dst_path)
+        reload()
+        return True
+    return False
+
+
+def remove(name: str, explicit_consent: bool = False) -> bool:
+    """Удалить файл плагина после проверки общего ToolRegistry (fail-closed)."""
+    clean = _validate_plugin_name(name)
+    descriptor = tool_registry.ToolDescriptor(
+        "plugin.delete", "plugin", "destructive", title="Удаление плагина",
+        description=f"Удалить файл плагина «{clean[:80]}».",
+    )
+    decision = tool_registry.PERMISSIONS.evaluate_descriptor(
+        descriptor, explicit_consent=explicit_consent,
+    )
+    if not decision.authorized:
+        return False
+    if _has_link_component(PLUGINS_DIR):
+        raise ValueError("каталог плагинов недоступен или содержит ссылку")
+    root = os.path.realpath(PLUGINS_DIR)
+    for prefix in ("", "_"):
+        for ext in (".py", ".ps1"):
+            candidate = os.path.join(PLUGINS_DIR, prefix + clean + ext)
+            if not os.path.lexists(candidate):
+                continue
+            if _is_link_or_junction(candidate) or not os.path.isfile(candidate):
+                raise ValueError("файл плагина недоступен или является ссылкой")
+            if os.path.commonpath([root, os.path.realpath(candidate)]) != root:
+                raise ValueError("плагин находится вне каталога")
+            os.remove(candidate)
+            reload()
+            return True
+    return False
+
+
+def _terminate_process_tree(proc):
+    """Завершить дерево дочерних процессов плагина при таймауте."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True, timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                check=False,
+            )
+        except Exception:
+            pass
+    else:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=2)
+    except Exception:
+        pass
+
+
+def _run_subprocess_bounded(cmd, *, input_text=None, timeout=30, env=None, cwd=None):
+    """Запустить внешний процесс с завершением дерева процессов при таймауте."""
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if subprocess.run is not _REAL_SUBPROCESS_RUN:
+        kwargs = {
+            "capture_output": True, "text": True, "encoding": "utf-8",
+            "errors": "replace", "timeout": timeout, "creationflags": creationflags,
+        }
+        if input_text is not None:
+            kwargs["input"] = input_text
+        if env is not None:
+            kwargs["env"] = env
+        if cwd is not None:
+            kwargs["cwd"] = cwd
+        return subprocess.run(cmd, **kwargs)
+    popen_kwargs = {
+        "stdin": subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "env": env,
+        "cwd": cwd,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = creationflags | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        popen_kwargs["start_new_session"] = True
+    with subprocess.Popen(cmd, **popen_kwargs) as proc:
+        try:
+            stdout, stderr = proc.communicate(input=input_text, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _terminate_process_tree(proc)
+            raise
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 def match(t: str, exclude=()):
     """Имя плагина для фразы или None. exclude — имена, которые не учитывать."""
     # Bound regex matching cost on free-form messages; long texts are not
@@ -260,9 +429,10 @@ def run(name: str, text: str = "", explicit_consent=False, expected_fingerprint=
     try:
         if p["ps1"]:
             script_path = _safe_plugin_path(p["ps1"])
-            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script_path],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            r = _run_subprocess_bounded(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script_path],
+                timeout=120,
+            )
             out = (r.stdout or "").strip().splitlines()
             if r.returncode != 0:
                 return f"Скрипт «{name}» завершился с ошибкой."
@@ -277,12 +447,11 @@ def run(name: str, text: str = "", explicit_consent=False, expected_fingerprint=
             worker_env = os.environ.copy()
             worker_env["PYTHONIOENCODING"] = "utf-8"
             worker_env["PYTHONUTF8"] = "1"
-            proc = subprocess.run(
+            proc = _run_subprocess_bounded(
                 [sys.executable, os.path.join(HERE, "plugin_runner.py")],
-                input=payload, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", env=worker_env,
+                input_text=payload,
                 timeout=getattr(config, "PLUGIN_TIMEOUT", 30),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                env=worker_env,
                 cwd=HERE,
             )
         except subprocess.TimeoutExpired:

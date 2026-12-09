@@ -215,6 +215,7 @@ def save(spec: dict, authorize: bool = False):
             raise OSError("файл skill стал ссылкой")
         os.replace(tmp, target)
         tmp = ""
+        _cache["key"] = None
     finally:
         if tmp and os.path.exists(tmp):
             try:
@@ -223,10 +224,47 @@ def save(spec: dict, authorize: bool = False):
                 pass
 
 
+def revoke_grant(name: str) -> bool:
+    """Отозвать сохранённое разрешение навыка без удаления самого сценария."""
+    target = _path(name)
+    if not os.path.isfile(target) or _is_link_or_junction(target):
+        return False
+    if os.path.getsize(target) > MAX_SKILL_FILE_BYTES:
+        raise ValueError(f"Навык превышает лимит файла {MAX_SKILL_FILE_BYTES} байт.")
+    with open(target, encoding="utf-8") as f:
+        spec = json.load(f)
+    if not isinstance(spec, dict) or "_execution_grant" not in spec:
+        return False
+    spec.pop("_execution_grant", None)
+    serialized = json.dumps(spec, ensure_ascii=False, indent=2)
+    directory = _safe_skill_dir(create=False)
+    tmp = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory,
+                                        prefix=".skill-", suffix=".tmp", delete=False) as f:
+            tmp = f.name
+            f.write(serialized)
+            f.flush()
+            os.fsync(f.fileno())
+        if _is_link_or_junction(target):
+            raise OSError("файл skill стал ссылкой")
+        os.replace(tmp, target)
+        tmp = ""
+        _cache["key"] = None
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return True
+
+
 def delete(name: str) -> bool:
     p = _path(name)
     if os.path.isfile(p) and not _is_link_or_junction(p):
         os.remove(p)
+        _cache["key"] = None
         return True
     return False
 
@@ -433,6 +471,9 @@ def run(
     """Выполнить навык. speak(text), show(text) — колбэки Mike; command(phrase) — выполнить фразу как
     голосовую команду Mike (шаг «command»); ask(prompt)->str и task(prompt)->str — ИИ (шаги «ask», «task»).
     Возвращает фразу для озвучки (для задач ИИ — их результат)."""
+    ok, reason = validate(spec)
+    if not ok:
+        return f"Навык не запущен: некорректное описание ({reason})."
     depth = getattr(_depth, "value", 0)
     if depth >= MAX_DEPTH:
         return f"Навык «{spec['name']}» зовёт сам себя — остановил."
