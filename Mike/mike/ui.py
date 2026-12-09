@@ -553,6 +553,28 @@ class Api:
     def ws_unload_model(self, model=None):
         return workspace_bridge.unload_model(model=model)
 
+    def ws_usage_stats(self, days=None):
+        return workspace_bridge.get_usage_stats(days=days)
+
+    def ws_get_issues(self):
+        return workspace_bridge.detect_issues()
+
+    def ws_get_customize_catalog(self):
+        return workspace_bridge.get_customize_catalog()
+
+    def ws_toggle_preset(self, category, preset_id, enabled):
+        return workspace_bridge.toggle_preset(str(category or ""), str(preset_id or ""), bool(enabled))
+
+    def ws_list_pc_modes(self):
+        return workspace_bridge.list_pc_modes()
+
+    def ws_apply_pc_mode(self, mode_id):
+        consent = self._authorize_action("settings_save", [str(mode_id or "")])
+        return workspace_bridge.apply_pc_mode(str(mode_id or ""), explicit_consent=bool(consent))
+
+    def ws_virtual_desktop(self, action):
+        return workspace_bridge.virtual_desktop_action(str(action or ""))
+
     def ws_run_plan_and_execute(self, goal, project_id=None, project_root="", model="", allow_mutations=False, test_command=""):
         consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
         return workspace_bridge.run_plan_and_execute(

@@ -775,3 +775,97 @@ class WorkspaceStore:
             "ok": True,
             "counts": {k: len(payload.get(k, [])) for k in ("projects", "chats", "messages", "memory_items")},
         }
+
+    def get_usage_stats(self, *, days: int | None = None) -> dict:
+        """Статистика сессий, сообщений, токенов и тепловая карта активности по дням."""
+        import datetime
+
+        now_ts = _now()
+        cutoff = (now_ts - int(days) * 86400) if days else 0.0
+        with self._connect() as conn:
+            chat_rows = conn.execute(
+                "SELECT id, created_at FROM chats WHERE created_at >= ?", (cutoff,)
+            ).fetchall()
+            msg_rows = conn.execute(
+                "SELECT role, content, model_used, created_at FROM messages WHERE created_at >= ?", (cutoff,)
+            ).fetchall()
+
+        sessions = len(chat_rows)
+        messages_count = len(msg_rows)
+        total_tokens = 0
+        day_counts = {}
+        hour_counts = {}
+        model_counts = {}
+
+        for r in msg_rows:
+            content = str(r["content"] or "")
+            total_tokens += max(1, len(content) // 4) if content else 0
+            ts = float(r["created_at"] or 0.0)
+            if ts > 0:
+                dt = datetime.datetime.fromtimestamp(ts)
+                day_key = dt.strftime("%Y-%m-%d")
+                day_counts[day_key] = day_counts.get(day_key, 0) + 1
+                hour_counts[dt.hour] = hour_counts.get(dt.hour, 0) + 1
+            mdl = str(r["model_used"] or "").strip()
+            if mdl and mdl != "без ИИ":
+                model_counts[mdl] = model_counts.get(mdl, 0) + 1
+
+        active_days = len(day_counts)
+        sorted_days = sorted(day_counts.keys())
+        longest_streak = 0
+        cur_run = 0
+        prev_d = None
+        for ds in sorted_days:
+            d = datetime.date.fromisoformat(ds)
+            if prev_d is not None and (d - prev_d).days == 1:
+                cur_run += 1
+            else:
+                cur_run = 1
+            longest_streak = max(longest_streak, cur_run)
+            prev_d = d
+
+        today = datetime.date.today()
+        current_streak = 0
+        probe = today
+        if probe.isoformat() not in day_counts:
+            probe = today - datetime.timedelta(days=1)
+        while probe.isoformat() in day_counts:
+            current_streak += 1
+            probe -= datetime.timedelta(days=1)
+
+        peak_hour = "—"
+        if hour_counts:
+            best_h = max(hour_counts.items(), key=lambda kv: kv[1])[0]
+            peak_hour = f"{best_h:02d}:00"
+
+        favorite_model = "—"
+        if model_counts:
+            favorite_model = max(model_counts.items(), key=lambda kv: kv[1])[0]
+
+        # 26 недель (182 дня) для GitHub-style heatmap
+        heatmap = []
+        start_day = today - datetime.timedelta(days=181)
+        for i in range(182):
+            d = start_day + datetime.timedelta(days=i)
+            key = d.isoformat()
+            cnt = day_counts.get(key, 0)
+            level = 0 if cnt == 0 else (1 if cnt <= 2 else (2 if cnt <= 6 else (3 if cnt <= 14 else 4)))
+            heatmap.append({"date": key, "count": cnt, "level": level})
+
+        models_breakdown = [
+            {"model": k, "messages": v}
+            for k, v in sorted(model_counts.items(), key=lambda kv: kv[1], reverse=True)
+        ]
+
+        return {
+            "sessions": sessions,
+            "messages": messages_count,
+            "total_tokens": total_tokens,
+            "active_days": active_days,
+            "current_streak": current_streak,
+            "longest_streak": longest_streak,
+            "peak_hour": peak_hour,
+            "favorite_model": favorite_model,
+            "models": models_breakdown,
+            "heatmap": heatmap,
+        }

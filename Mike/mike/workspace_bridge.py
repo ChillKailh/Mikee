@@ -18,6 +18,9 @@ import plugins
 import skills
 import tts
 import vision
+import catalog_presets
+import issue_watcher
+import pc_modes
 from workspace_store import WorkspaceStore
 
 _STORE = None
@@ -651,3 +654,38 @@ def unload_model(model: str = None) -> dict:
     """Выгрузить текущую или указанную модель Ollama из VRAM (keep_alive=0)."""
     target = str(model or "").strip() or None
     return local_llm.unload_model(model=target)
+
+
+def get_usage_stats(days: int = None) -> dict:
+    d = int(days) if days not in (None, "", 0, "all") else None
+    return get_store().get_usage_stats(days=d)
+
+
+def get_customize_catalog() -> dict:
+    return catalog_presets.get_catalog()
+
+
+def toggle_preset(category: str, preset_id: str, enabled: bool) -> dict:
+    return catalog_presets.toggle_preset(category, preset_id, bool(enabled))
+
+
+def detect_issues() -> dict:
+    return issue_watcher.detect_issues(
+        ollama_info=ollama_status(),
+        resources_info=performance.sample_resources(),
+        recent_tasks=get_activity().list_tasks(limit=10),
+        chrome_info=chrome_status(),
+        catalog_info=catalog_presets.get_catalog(),
+    )
+
+
+def list_pc_modes() -> list:
+    return pc_modes.list_modes()
+
+
+def apply_pc_mode(mode_id: str, *, explicit_consent: bool = False) -> dict:
+    return pc_modes.apply_mode(str(mode_id or ""), explicit_consent=bool(explicit_consent))
+
+
+def virtual_desktop_action(action: str) -> dict:
+    return pc_modes.virtual_desktop_action(str(action or ""))

@@ -276,4 +276,26 @@ def pc_command(t: str, explicit_consent=False):
             },
         })
         return f"Не отвечает: {', '.join(names)}. Закрыть принудительно? Несохранённое пропадёт. Скажите да или нет."
+    m_mode = re.search(
+        r"(?:включи|запусти|активируй|переключи(?:сь)? на)?\s*(?:режим\s+(работы|рабочий|игры|игровой|фокуса|уч[её]бы)|"
+        r"(рабочий|игровой)\s+режим)",
+        t,
+    )
+    if m_mode:
+        import pc_modes
+        mode_word = m_mode.group(1) or m_mode.group(2) or ""
+        res = pc_modes.apply_mode(mode_word, explicit_consent=bool(explicit_consent))
+        return res.get("message") or res.get("error") or "Не удалось переключить режим."
+    if re.search(r"(создай|открой)\s+(второй|новый)\s+рабочий\s+стол", t):
+        import pc_modes
+        res = pc_modes.virtual_desktop_action("create")
+        return res.get("message") or res.get("reason") or res.get("error") or "Не удалось создать рабочий стол."
+    if re.search(r"(переключи|перейди|покажи).*(второй|следующий)\s+рабочий\s+стол", t):
+        import pc_modes
+        res = pc_modes.virtual_desktop_action("desktop2")
+        return res.get("message") or res.get("reason") or res.get("error") or "Не удалось переключить рабочий стол."
+    if re.search(r"(вернись|переключи|перейди).*(первый|предыдущий|основной)\s+рабочий\s+стол", t):
+        import pc_modes
+        res = pc_modes.virtual_desktop_action("desktop1")
+        return res.get("message") or res.get("reason") or res.get("error") or "Не удалось вернуться на первый рабочий стол."
     return None
