@@ -474,6 +474,22 @@ function escHtml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function formatMathExpr(expr) {
+  let s = String(expr || "").trim();
+  s = s.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 / $2)");
+  s = s.replace(/\\sqrt\{([^}]+)\}/g, "√($1)");
+  const map = {
+    "\\times": "×", "\\cdot": "·", "\\div": "÷", "\\pm": "±",
+    "\\neq": "≠", "\\ne": "≠", "\\leq": "≤", "\\le": "≤",
+    "\\geq": "≥", "\\ge": "≥", "\\approx": "≈", "\\infty": "∞",
+    "\\pi": "π", "\\alpha": "α", "\\beta": "β", "\\gamma": "γ",
+    "\\delta": "δ", "\\sum": "∑", "\\rightarrow": "→", "\\to": "→",
+  };
+  for (const [k, v] of Object.entries(map)) s = s.replace(new RegExp(k + "\\b", "g"), v);
+  s = s.replace(/\\left|\\right/g, "");
+  return s;
+}
+
 function renderMarkdown(raw) {
   const src = String(raw || "");
   const codeBlocks = [];
@@ -485,6 +501,9 @@ function renderMarkdown(raw) {
   text = escHtml(text);
   // Inline code
   text = text.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+  // Offline math ($...$ and $$...$$)
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => '<div class="code-block" style="padding:8px 12px;font-family:var(--mono)">' + formatMathExpr(m) + '</div>');
+  text = text.replace(/(^|[^\\])\$([^$\n]+?)\$/g, (_, p, m) => p + '<span style="font-family:var(--mono);font-weight:500">' + formatMathExpr(m) + '</span>');
   // Headings
   text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
   text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");

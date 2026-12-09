@@ -2504,6 +2504,7 @@ def process_text(text: str, voice: bool = True, *, chat_id=None, project_id=None
             # режим «Код»: всё, что не обычная команда, — задача для локальный кодовый агент в текущем проекте
             ui.code_event({"t": "user", "text": text})
             reply, model, reason = code_task(text, voice=True), code_agent.MODEL_OPTIONS.get(code.model, code.model), "задача в режиме «Код»"
+        _saved_by_llm = False
         if reply is None:
             if voice and config.STREAM_SPEECH:
                 speech = SpeechStream()
@@ -2520,6 +2521,7 @@ def process_text(text: str, voice: bool = True, *, chat_id=None, project_id=None
                     chat_id=chat_id, project_id=project_id, model_override=model_override, attachments_list=attachments_list,
                 )
             model, reason = state.get("last_model", ""), state.get("last_reason", "")
+            _saved_by_llm = bool(chat_id)
     except Cancelled:
         pass
     if _cancel_flag.is_set():          # вы нажали «Прервать» / F10
@@ -2529,6 +2531,12 @@ def process_text(text: str, voice: bool = True, *, chat_id=None, project_id=None
     print(f"Mike: {reply}")
     streamed = bool(speech and speech.fed > 1 and state.get("last_streamed") and reply != "Хорошо, прервал.")
     if reply:
+        if chat_id and not _saved_by_llm:
+            try:
+                import workspace_bridge as _wb
+                _wb.get_store().add_message(str(chat_id), "assistant", str(reply), model_used=str(model or "локальная команда"))
+            except Exception as _exc:
+                print("сохранение локального ответа в SQLite:", type(_exc).__name__, _exc)
         if not state["skip_ui"]:
             ui.add("mike", reply, model, reason)
         if voice:
