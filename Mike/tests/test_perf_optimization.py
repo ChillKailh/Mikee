@@ -20,7 +20,7 @@ import workspace_bridge  # noqa: E402
 
 class TestPerfDefaults(unittest.TestCase):
     def test_low_load_config_defaults(self):
-        self.assertFalse(config.WAKE_ENABLED)
+        self.assertTrue(config.WAKE_ENABLED)
         self.assertEqual(config.PERFORMANCE_PROFILE, "eco")
         self.assertEqual(config.OLLAMA_MODELS["fast"], "qwen3.5:4b-q4km")
         self.assertEqual(config.OLLAMA_MODELS["default"], "qwen3.5:4b-q4km")

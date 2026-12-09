@@ -211,8 +211,7 @@ def ocr_image_local(image_path: str) -> dict:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=8.0,
-            )
+                timeout=8.0, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             txt = (proc.stdout or "").strip()
             if proc.returncode == 0 and txt:
                 return {"ok": True, "text": txt[:4000], "engine": "windows_ocr"}

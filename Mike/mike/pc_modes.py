@@ -98,8 +98,7 @@ def set_windows_theme(theme: str) -> dict:
                 check=True,
                 capture_output=True,
                 text=True,
-                timeout=5,
-            )
+                timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return {"ok": True, "theme": t}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -134,8 +133,7 @@ def apply_mode(mode_id: str, *, explicit_consent: bool = False, modes_file: str 
                     ["taskkill", "/IM", proc_name],
                     capture_output=True,
                     text=True,
-                    timeout=5,
-                )
+                    timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if res.returncode == 0:
                     closed.append(proc_name)
             except Exception:
@@ -224,8 +222,7 @@ def virtual_desktop_action(action: str) -> dict:
             check=True,
             capture_output=True,
             text=True,
-            timeout=5,
-        )
+            timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         labels = {
             "create": "Создан новый виртуальный рабочий стол (Рабочий стол 2).",
             "next": "Переключено на следующий рабочий стол.",

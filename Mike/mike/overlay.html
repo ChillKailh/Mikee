@@ -3,113 +3,114 @@
 <head>
 <meta charset="utf-8">
 <style>
-  /* цвет состояния в тёплой палитре Claude: слушаю — терракота, думаю — тёплый янтарь, говорю — шалфей */
+  /* Всплывающая плашка голоса Mike в стиле Claude Desktop */
   @property --c { syntax:'<color>'; inherits:true; initial-value:#d97757; }
-  body { --c:#d97757; transition:--c .35s ease; }
-  body.thinking { --c:#e2a856; }
+  body { --c:#d97757; transition:--c .3s ease; }
+  body.thinking { --c:#d4a362; }
   body.speaking { --c:#78b88a; }
   * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; overflow:hidden; background:#20201f; color:#ecebe6; cursor:default;
-    font:600 15px "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; user-select:none; }
+  html, body {
+    margin:0; height:100%; overflow:hidden;
+    background:#20201f; color:#ecebe6; cursor:default;
+    font:500 14px "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased; user-select:none;
+  }
 
-  .card { position:absolute; inset:0; display:flex; align-items:center; gap:14px; padding:0 12px 0 14px;
-    background:
-      radial-gradient(120px 84px at 38px 50%, color-mix(in srgb, var(--c) 18%, transparent), transparent 72%),
-      linear-gradient(180deg, #282826, #20201f 80%);
-    border:1px solid rgba(255,255,255,.10); border-radius:14px; }
-  .card::after { content:""; position:absolute; left:14%; right:14%; top:0; height:1px; pointer-events:none;
-    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 70%, transparent), transparent); }
+  .card {
+    position:absolute; inset:0;
+    display:flex; align-items:center; gap:13px; padding:0 14px 0 15px;
+    background:#262624;
+    border:1px solid rgba(255,255,255,.09);
+    border-radius:14px;
+  }
 
-  .sweep { position:absolute; inset:0; overflow:hidden; pointer-events:none; border-radius:14px; }
-  .sweep::before { content:""; position:absolute; top:-10px; bottom:-10px; width:56px; left:-80px; transform:skewX(-22deg);
-    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 10%, transparent), transparent);
-    animation:sweep 5s ease-in-out infinite; }
-  @keyframes sweep { 0% { left:-80px; } 38%,100% { left:112%; } }
-
-  /* лаконичный тёплый индикатор голоса */
-  .orb { width:48px; height:48px; flex:none; overflow:visible; position:relative; z-index:1;
-    filter:drop-shadow(0 0 5px color-mix(in srgb, var(--c) 45%, transparent)); }
-  .orb circle, .orb g { transform-box:fill-box; transform-origin:50% 50%; }
-  .orb .ring { fill:none; stroke:var(--c); }
-  .r1 .ring { stroke-width:1.2; stroke-dasharray:2 4; opacity:.45; }
-  .r2 .ring { stroke-width:2.2; stroke-linecap:round; stroke-dasharray:22 12 6 12 32 50; }
-  .r3 .ring { stroke-width:1; opacity:.6; stroke-dasharray:56 40; }
-  .r1 { animation:spin 18s linear infinite; }
-  .r2 { animation:spin 3.8s linear infinite reverse; }
-  .r3 { animation:spin 6.5s linear infinite; }
-  body.thinking .r2 { animation-duration:1s; } body.thinking .r3 { animation-duration:1.8s; }
-  body.speaking .r2 { animation-duration:2.4s; }
+  /* Фирменная тёплая 8-лучевая искра в стиле Claude */
+  .spark-wrap {
+    width:36px; height:36px; flex:none; border-radius:10px;
+    display:grid; place-items:center;
+    background:color-mix(in srgb, var(--c) 14%, transparent);
+    border:1px solid color-mix(in srgb, var(--c) 28%, transparent);
+    transition:background .25s, border-color .25s;
+  }
+  .spark {
+    width:18px; height:18px; color:var(--c);
+    animation:breathe 2.6s ease-in-out infinite;
+  }
+  body.thinking .spark { animation:spin 2.2s linear infinite; }
+  body.speaking .spark { animation:breathe 1.3s ease-in-out infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
-  #halo { fill:var(--c); opacity:.14; }
-  .s0 { stop-color:#fff5ee; } .s1 { stop-color:var(--c); } .s2 { stop-color:var(--c); stop-opacity:.12; }
+  @keyframes breathe { 0%,100% { transform:scale(.94); opacity:.86; } 50% { transform:scale(1.08); opacity:1; } }
 
-  .txt { display:flex; flex-direction:column; line-height:1.15; min-width:112px; position:relative; z-index:1; }
-  #label { font-size:14.5px; letter-spacing:.22em; color:var(--c); transition:color .2s; }
-  body.voice #label { color:#f5e9e2; }
-  #sub { font:500 11px "Cascadia Mono",Consolas,monospace; letter-spacing:.06em; color:#9a9891; margin-top:4px; white-space:nowrap; }
-  body.voice #sub { color:#d7d4cb; }
+  .txt { display:flex; flex-direction:column; line-height:1.2; min-width:96px; }
+  #label { font-size:14px; font-weight:600; letter-spacing:-.01em; color:#ecebe6; }
+  body.voice #label { color:#ffffff; }
+  #sub { font-size:11.5px; color:#9a9891; margin-top:2px; white-space:nowrap; }
+  body.voice #sub { color:#cfcdc5; }
 
-  #viz { flex:1; min-width:70px; height:38px; position:relative; z-index:1; }
+  #viz { flex:1; min-width:72px; height:30px; }
 
-  /* кнопка: «отмена» пока слушаю, «стоп» пока говорю */
-  #act { display:none; flex:none; align-items:center; gap:7px; height:32px; padding:0 13px 0 10px; border-radius:10px;
-    position:relative; z-index:1; cursor:pointer; outline:none;
-    font:600 11px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; letter-spacing:.08em; color:#ecebe6;
-    background:#2f2f2c; border:1px solid rgba(255,255,255,.14); transition:background .15s, border-color .15s, transform .08s; }
-  #act:hover { background:#3a3a36; border-color:rgba(255,255,255,.28); }
-  #act:active { transform:scale(.96); }
-  #act svg { width:11px; height:11px; display:block; }
+  #act {
+    display:none; flex:none; align-items:center; gap:6px;
+    height:30px; padding:0 12px; border-radius:9px;
+    cursor:pointer; outline:none;
+    font:500 12px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    color:#d8d6cf; background:#30302d;
+    border:1px solid rgba(255,255,255,.10);
+    transition:background .15s, border-color .15s, color .15s;
+  }
+  #act:hover { background:#3a3a36; border-color:rgba(255,255,255,.20); color:#ffffff; }
+  #act:active { transform:scale(.97); }
+  #act svg { width:10px; height:10px; display:block; }
   body.listening #act, body.thinking #act, body.speaking #act { display:flex; }
-  body.speaking #act { color:#ffd0c9; background:rgba(217,119,87,.16); border-color:rgba(217,119,87,.55); }
-  body.speaking #act:hover { background:rgba(217,119,87,.28); color:#fff; }
+  body.speaking #act {
+    color:#f2c2b3; background:rgba(217,119,87,.14);
+    border-color:rgba(217,119,87,.42);
+  }
+  body.speaking #act:hover { background:rgba(217,119,87,.24); color:#ffffff; }
 
-  /* полоска таймера ожидания фразы */
-  .timer { position:absolute; left:18px; right:18px; bottom:5px; height:2px; opacity:0; transition:opacity .3s; pointer-events:none;
-    background:rgba(255,255,255,.06); border-radius:1px; }
-  .timer i { display:block; height:100%; border-radius:1px; transform-origin:50% 50%;
-    background:linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
+  .timer {
+    position:absolute; left:16px; right:16px; bottom:4px; height:2px;
+    opacity:0; transition:opacity .25s; pointer-events:none;
+    background:rgba(255,255,255,.06); border-radius:2px; overflow:hidden;
+  }
+  .timer i {
+    display:block; height:100%; border-radius:2px; transform-origin:0 50%;
+    background:var(--c); opacity:.85;
+  }
   body.timed .timer { opacity:1; }
 
-  .flash { position:absolute; inset:0; pointer-events:none; transform:translateX(-100%);
-    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 18%, transparent), transparent); }
-  body.enter .flash { animation:flash .55s cubic-bezier(.3,.7,.3,1); }
-  @keyframes flash { to { transform:translateX(100%); } }
-  body.enter .orb { animation:pop .4s cubic-bezier(.2,1.3,.4,1) both; }
-  body.enter .txt { animation:rise .3s .05s cubic-bezier(.2,.8,.2,1) both; }
-  body.enter #viz { animation:rise .3s .1s cubic-bezier(.2,.8,.2,1) both; }
-  body.enter #act { animation:rise .3s .14s cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes pop { from { opacity:0; transform:scale(.5) rotate(-60deg); } }
-  @keyframes rise { from { opacity:0; transform:translateY(6px); } }
+  body.enter .card { animation:fadeUp .22s ease-out; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
   body.hidden * { animation-play-state:paused !important; }
 </style>
 </head>
 <body class="hidden">
 <div class="card">
-  <div class="sweep"></div>
-  <svg class="orb" viewBox="0 0 60 60" aria-hidden="true">
-    <defs>
-      <radialGradient id="g"><stop offset="0%" class="s0"/><stop offset="50%" class="s1"/><stop offset="100%" class="s2"/></radialGradient>
-    </defs>
-    <circle id="halo" cx="30" cy="30" r="19"/>
-    <g class="r1"><circle class="ring" cx="30" cy="30" r="27.5"/></g>
-    <g class="r2"><circle class="ring" cx="30" cy="30" r="21.5"/></g>
-    <g class="r3"><circle class="ring" cx="30" cy="30" r="15.5"/></g>
-    <circle id="core" cx="30" cy="30" r="9.5" fill="url(#g)"/>
-  </svg>
-  <div class="txt"><div id="label">СЛУШАЮ</div><div id="sub">говорите</div></div>
+  <div class="spark-wrap">
+    <svg class="spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+    </svg>
+  </div>
+  <div class="txt">
+    <div id="label">Слушаю</div>
+    <div id="sub">говорите</div>
+  </div>
   <canvas id="viz"></canvas>
-  <button id="act" title="Перестать слушать"><span id="actIcon"></span><span id="actText">ОТМЕНА</span></button>
+  <button id="act" title="Отменить"><span id="actIcon"></span><span id="actText">Отмена</span></button>
   <div class="timer"><i id="tbar"></i></div>
-  <div class="flash"></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 const body = document.body;
-const TEXT = { listening:['СЛУШАЮ', 'говорите'], thinking:['ДУМАЮ', 'обрабатываю'], speaking:['ГОВОРЮ', 'отвечаю'] };
+const TEXT = {
+  listening: ['Слушаю', 'говорите'],
+  thinking:  ['Думаю', 'обрабатываю запрос'],
+  speaking:  ['Говорю', 'Mike отвечает']
+};
 const STATES = ['listening', 'thinking', 'speaking', 'hidden'];
-const ICON_X = '<svg viewBox="0 0 12 12"><path d="M2.2 2.2l7.6 7.6M9.8 2.2l-7.6 7.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
-const ICON_STOP = '<svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="#d97757"/></svg>';
-const N = 21, MID = (N - 1) / 2;
+const ICON_X = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const ICON_STOP = '<svg viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" rx="1.8" fill="#d97757"/></svg>';
+const N = 19, MID = (N - 1) / 2;
 let state = 'hidden', since = 0, raf = 0, shownSec = -1;
 let target = 0, lv = 0, lastLvl = 0, voiceFrames = 0;
 const hist = new Array(MID + 1).fill(0);
@@ -130,7 +131,7 @@ function setOverlay(s, timeout) {
   $('sub').textContent = sub;
   const sp = s === 'speaking';
   $('actIcon').innerHTML = sp ? ICON_STOP : ICON_X;
-  $('actText').textContent = sp ? 'СТОП' : 'ОТМЕНА';
+  $('actText').textContent = sp ? 'Стоп' : 'Отмена';
   $('act').title = sp ? 'Остановить озвучку' : 'Отменить';
   if (changed) {
     since = performance.now(); shownSec = -1; voiceFrames = 0;
@@ -153,68 +154,70 @@ function setOverlay(s, timeout) {
 
 function setLevel(v) { target = Math.max(0, Math.min(1, v)); lastLvl = performance.now(); }
 
-const cv = $('viz'), ctx = cv.getContext('2d'), core = $('core'), halo = $('halo');
+const cv = $('viz'), ctx = cv.getContext('2d');
 
 function tick(now) {
   raf = requestAnimationFrame(tick);
   const el = (now - since) / 1000;
-  if (state === 'listening' && now - lastLvl > 220) target *= 0.86;
-  lv += (target - lv) * (target > lv ? 0.5 : 0.12);
-
   if (state === 'listening') {
-    if (lv > 0.42 && ++voiceFrames === 6) {
-      body.classList.add('voice'); body.classList.remove('timed');
+    if (now - lastLvl > 280) target *= 0.85;
+    lv += (target - lv) * (target > lv ? 0.55 : 0.2);
+    voiceFrames = lv > 0.08 ? Math.min(10, voiceFrames + 1) : Math.max(0, voiceFrames - 1);
+    const loud = voiceFrames >= 2;
+    body.classList.toggle('voice', loud);
+    const sec = Math.floor(el);
+    if (loud) {
       $('sub').textContent = 'слышу вас';
+    } else if (sec !== shownSec) {
+      shownSec = sec;
+      $('sub').textContent = sec >= 2 ? `говорите · ${sec} с` : 'говорите';
     }
-  } else if (state === 'thinking' && el >= 1 && Math.floor(el) !== shownSec) {
-    shownSec = Math.floor(el);
-    $('sub').textContent = `обрабатываю · ${shownSec} с`;
+    hist.unshift(lv); hist.length = MID + 1;
+    for (let i = 0; i < N; i++) {
+      const d = Math.abs(i - MID);
+      const env = Math.cos(d / (MID + 1) * Math.PI * 0.5);
+      goal[i] = Math.max(0.08, hist[d] * env * 1.15);
+    }
+  } else if (state === 'thinking') {
+    for (let i = 0; i < N; i++) {
+      goal[i] = 0.14 + 0.28 * (0.5 + 0.5 * Math.sin(el * 4.2 - i * 0.45));
+    }
+  } else if (state === 'speaking') {
+    if (now > nextTalk) { talk = 0.25 + Math.random() * 0.6; nextTalk = now + 95 + Math.random() * 140; }
+    for (let i = 0; i < N; i++) {
+      const d = Math.abs(i - MID);
+      const env = Math.cos(d / (MID + 1) * Math.PI * 0.5);
+      goal[i] = Math.max(0.1, talk * env * (0.65 + 0.35 * Math.sin(el * 7 + i * 0.7)));
+    }
   }
 
-  if (state === 'speaking' && now > nextTalk) {
-    nextTalk = now + 85 + Math.random() * 70;
-    talk = Math.random() < 0.15 ? 0.15 : 0.45 + Math.random() * 0.55;
-    for (let i = 0; i < N; i++) goal[i] = talk * (0.35 + Math.random() * 0.65);
-  }
-  for (let i = 0; i < N; i++) bars[i] += (goal[i] - bars[i]) * 0.22;
-
-  const k = state === 'listening' ? lv : state === 'speaking' ? talk * 0.7 : 0.12 + 0.1 * Math.sin(el * 4);
-  core.style.transform = `scale(${1 + 0.52 * k})`;
-  halo.style.transform = `scale(${1 + 0.68 * k})`;
-  halo.style.opacity = (0.12 + 0.28 * k).toFixed(3);
-  draw(el);
-}
-
-function draw(el) {
-  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) {
-    cv.width = Math.round(w * r); cv.height = Math.round(h * r);
-  }
-  ctx.setTransform(r, 0, 0, r, 0, 0);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = cv.clientWidth || 120, h = cv.clientHeight || 30;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+
   const color = getComputedStyle(body).getPropertyValue('--c').trim() || '#d97757';
-  if (state === 'listening') { hist.pop(); hist.unshift(lv); }
-  const gap = w / N, bw = Math.max(2, gap * 0.46);
+  const step = w / N;
+  const bw = Math.max(2, Math.min(3, step * 0.44));
   ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = state === 'listening' ? 3 + 6 * lv : 4;
   for (let i = 0; i < N; i++) {
-    const d = Math.abs(i - MID) / MID;
-    let v;
-    if (state === 'listening') v = hist[Math.round(Math.abs(i - MID))] * (1 - 0.3 * d) + 0.07 + 0.035 * Math.sin(el * 5 + i * 0.9);
-    else if (state === 'thinking') v = 0.12 + 0.3 * Math.pow(0.5 + 0.5 * Math.sin(el * 6 - i * 0.5), 3) * (1 - 0.35 * d);
-    else v = bars[i] * (1 - 0.55 * d) + 0.07;
-    const bh = Math.max(3, Math.min(h, v * h));
-    ctx.globalAlpha = 0.3 + 0.7 * (1 - d);
+    bars[i] += (goal[i] - bars[i]) * 0.28;
+    const bh = Math.max(3, bars[i] * (h - 4));
+    const x = i * step + (step - bw) / 2;
+    const y = (h - bh) / 2;
+    ctx.globalAlpha = 0.35 + Math.min(0.65, bars[i] * 0.85);
     ctx.beginPath();
-    ctx.roundRect(gap * i + (gap - bw) / 2, (h - bh) / 2, bw, bh, bw / 2);
+    ctx.roundRect ? ctx.roundRect(x, y, bw, bh, bw / 2) : ctx.rect(x, y, bw, bh);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
 
 $('act').onclick = () => {
-  if (window.pywebview && window.pywebview.api) window.pywebview.api.stop();
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.stop) {
+    window.pywebview.api.stop();
+  }
 };
 </script>
 </body>

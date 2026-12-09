@@ -160,7 +160,7 @@ def verify_file_syntax(full_path: str) -> dict:
                 tf.write(js_code)
                 tmp_js = tf.name
             try:
-                proc = subprocess.run(["node", "--check", tmp_js], capture_output=True, text=True, timeout=8)
+                proc = subprocess.run(["node", "--check", tmp_js], capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if proc.returncode != 0:
                     return {"ok": False, "error": (proc.stderr or proc.stdout or "JS syntax error").strip()[:500]}
                 return {"ok": True, "checker": "node --check"}

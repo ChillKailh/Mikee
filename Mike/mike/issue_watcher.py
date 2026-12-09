@@ -75,8 +75,9 @@ def detect_issues(
                 "severity": "error",
                 "title": "Локальная Ollama не запущена",
                 "detail": str(ollama_info.get("error") or "Не удалось подключиться к http://127.0.0.1:11434."),
-                "solution": "Запустите приложение Ollama в Windows, чтобы Mike мог отвечать через локальные модели.",
-                "action": "diagnostics",
+                "solution": "Нажмите «Запустить Ollama» или откройте приложение Ollama в Windows.",
+                "action": "fix:start_ollama",
+                "action_label": "Запустить Ollama",
             })
         elif not models:
             issues.append({
@@ -205,6 +206,29 @@ def apply_fix(fix_id: str, *, explicit_consent: bool = False, settings_file: str
     if fid.startswith("fix:"):
         fid = fid[4:]
 
+    if fid == "start_ollama":
+        import subprocess
+        import time as _t
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        launched = False
+        for cmd in (["ollama", "serve"],):
+            try:
+                subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
+                    creationflags=flags,
+                )
+                launched = True
+                break
+            except Exception:
+                pass
+        if launched:
+            _t.sleep(1.2)
+            return {"ok": True, "fix_id": fid, "message": "Ollama запущена в фоне. Нажмите «Проверить заново»."}
+        return {"ok": False, "fix_id": fid, "error": "Не найден исполняемый файл ollama в PATH. Запустите Ollama через меню «Пуск»."}
+
     if fid == "unload_vram":
         import local_llm
         res = local_llm.unload_model()
@@ -248,8 +272,8 @@ def apply_fix(fix_id: str, *, explicit_consent: bool = False, settings_file: str
         if os.name == "nt":
             import subprocess
             try:
-                subprocess.run(["setx", "OLLAMA_FLASH_ATTENTION", "1"], check=True, capture_output=True, text=True, timeout=5)
-                subprocess.run(["setx", "OLLAMA_KV_CACHE_TYPE", "q8_0"], check=True, capture_output=True, text=True, timeout=5)
+                subprocess.run(["setx", "OLLAMA_FLASH_ATTENTION", "1"], check=True, capture_output=True, text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                subprocess.run(["setx", "OLLAMA_KV_CACHE_TYPE", "q8_0"], check=True, capture_output=True, text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except Exception as exc:
                 return {"ok": False, "fix_id": fid, "error": f"Не удалось записать setx: {type(exc).__name__}: {exc}"}
         return {

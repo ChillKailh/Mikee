@@ -454,6 +454,23 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 .diff-del { background:rgba(217,119,87,.18); color:#f3a388; }
 .diff-hunk { background:rgba(255,255,255,.04); color:#d97757; font-weight:600; }
 .diff-hdr { color:#ecebe6; font-weight:600; border-top:1px solid var(--border); margin-top:6px; padding-top:4px; }
+
+  /* Claude Desktop polish v17 */
+  .claude-switch { position:relative; display:inline-flex; align-items:center; width:36px; height:20px; cursor:pointer; }
+  .claude-switch input { opacity:0; width:0; height:0; }
+  .claude-switch .slider { position:absolute; inset:0; background:#3a3a36; border:1px solid rgba(255,255,255,.12); border-radius:999px; transition:.18s; }
+  .claude-switch .slider::before { content:""; position:absolute; width:14px; height:14px; left:2px; top:2px; border-radius:50%; background:#ecebe6; transition:.18s; }
+  .claude-switch input:checked + .slider { background:var(--accent); border-color:var(--accent); }
+  .claude-switch input:checked + .slider::before { transform:translateX(16px); background:#fff; }
+  .settings-row { display:grid; grid-template-columns:230px 1fr; gap:12px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,.05); }
+  .settings-row:last-child { border-bottom:none; }
+  .settings-label { font-size:12.5px; color:var(--text); font-weight:500; }
+  .settings-hint { font-size:11px; color:var(--muted); margin-top:2px; }
+  .vram-chip-clean { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border-radius:999px; background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); font-size:11px; color:var(--muted); }
+  .vram-chip-clean button { background:transparent; border:none; color:var(--muted); cursor:pointer; padding:0 2px; font-size:12px; line-height:1; border-radius:4px; }
+  .vram-chip-clean button:hover { color:var(--text); background:rgba(255,255,255,.08); }
+  .card { border:1px solid rgba(255,255,255,.075); box-shadow:0 1px 2px rgba(0,0,0,.18); }
+
 </style>
 </head>
 <body data-theme="dark">
@@ -478,9 +495,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       </button>
       <span class="chrome-status"><span class="dot" id="statusDot"></span><span id="statusText">Готов</span></span>
       <button class="pill pill-btn" id="issuesBadge" style="display:none" onclick="toggleIssuesDrawer()">⚠ Проблемы: 0</button>
-      <span class="pill" id="vramHudChip" style="display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)" title="Видеопамять GPU и активная модель Ollama">
+      <span class="vram-chip-clean" id="vramHudChip" title="Видеопамять GPU и активная модель Ollama">
         <span id="vramHudText">VRAM · —</span>
-        <button class="btn btn-sm btn-ghost" onclick="unloadVramNow()" style="padding:1px 5px;font-size:10.5px" title="Выгрузить модель из VRAM">Выгрузить</button>
+        <button onclick="unloadVramNow()" title="Выгрузить модель из VRAM">✕</button>
       </span>
     </div>
     <div class="chrome-right">
@@ -509,7 +526,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       </button>
     </div>
 
-    <button class="new-session-btn" onclick="newChat(topMode === 'code' ? 'coding' : 'normal')">
+    <button class="new-session-btn" onclick="newChat(modeCategory(topMode))">
       <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Новая сессия</span>
     </button>
 
@@ -880,7 +897,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <div class="card" id="calDailyReviewBox" style="display:none;white-space:pre-wrap;font-size:12.5px;line-height:1.55"></div>
         <div class="card" id="calPendingCard" style="display:none">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-            <h3 style="margin:0">📌 Найдено в записях — добавить в календарь?</h3>
+            <h3 style="margin:0">Найдено в записях — добавить в календарь?</h3>
             <button class="btn btn-sm" onclick="refreshCalendar()">Обновить</button>
           </div>
           <div id="calPendingList"></div>
@@ -1101,6 +1118,8 @@ let statsDays = null;        // null (All) | 30 | 7
 let cachedStats = null;
 let cachedCatalog = null;
 let activeChatId = null;
+let activeChatByMode = { normal: null, cowork: null, coding: null };
+function modeCategory(m) { return m === "code" ? "coding" : (m === "cowork" ? "cowork" : "normal"); }
 let activeProjectId = null;
 let activeProjectRoot = "";
 let activeRelPath = "";
@@ -1215,15 +1234,36 @@ function updateOnboardingUi() {
   mark("stepCustomize", onboardingState.customize);
 }
 
-function selectTopMode(mode) {
+async function selectTopMode(mode) {
+  const prevCat = modeCategory(topMode);
+  if (activeChatId) activeChatByMode[prevCat] = activeChatId;
   topMode = mode;
   document.getElementById("segChat").classList.toggle("active", mode === "chat");
   document.getElementById("segCowork").classList.toggle("active", mode === "cowork");
   document.getElementById("segCode").classList.toggle("active", mode === "code");
+  const nextCat = modeCategory(mode);
+  const labelEl = document.querySelector(".sessions-label");
+  if (labelEl) {
+    labelEl.textContent = mode === "code" ? "Сессии кода" : (mode === "cowork" ? "Сессии Cowork" : "Чаты");
+  }
   if (mode === "cowork") {
     switchTab("cowork");
   } else {
     switchTab("chat");
+  }
+  await refreshChats();
+  const savedId = activeChatByMode[nextCat];
+  if (savedId) {
+    await openChat(savedId);
+  } else if (api()) {
+    const list = await api().ws_list_chats(nextCat, null, false, "");
+    if (list && list.length) {
+      await openChat(list[0].id);
+    } else {
+      activeChatId = null;
+      legacyMessages = [];
+      renderMessages([]);
+    }
   }
 }
 
@@ -1527,7 +1567,8 @@ async function branchFrom(msgId) {
 async function refreshChats() {
   if (!api()) return;
   const q = (document.getElementById("chatSearch") || {}).value || "";
-  const list = await api().ws_list_chats(null, null, false, q);
+  const cat = modeCategory(topMode);
+  const list = await api().ws_list_chats(cat, null, false, q);
   const el = document.getElementById("chatList");
   el.innerHTML = "";
   if (!(list || []).length) {
@@ -1561,10 +1602,12 @@ async function togglePinChat(id, pinned) {
 }
 async function newChat(category) {
   if (!api()) return;
-  const title = category === "coding" ? "Сессия кода" : "Новая сессия";
-  const c = await api().ws_create_chat(title, category, activeProjectId, "", "auto");
+  const cat = category || modeCategory(topMode);
+  const title = cat === "coding" ? "Сессия кода" : (cat === "cowork" ? "Сессия Cowork" : "Новый чат");
+  const c = await api().ws_create_chat(title, cat, activeProjectId, "", "auto");
   if (c && c.id) {
     activeChatId = c.id;
+    activeChatByMode[cat] = c.id;
     visibleMsgLimit = 40;
     legacyMessages = [];
     renderMessages([]);
@@ -1990,7 +2033,7 @@ async function renderCustomizeBody() {
   if (customizeSubtab === "skills" && api()) {
     const suggs = (await api().ws_pattern_suggestions()) || [];
     if (suggs.length) {
-      patternHtml = `<div class="card"><h3>♻ Повторяющиеся задачи — сделать навыком?</h3>` + suggs.map(s => `
+      patternHtml = `<div class="card"><h3>Повторяющиеся задачи — автоматизировать?</h3>` + suggs.map(s => `
         <div class="preset-row">
           <div>
             <b>${escHtml(s.sample)}</b> <span class="badge-ok">×${s.count}</span>
@@ -2285,12 +2328,30 @@ async function refreshSettings() {
   listEl.innerHTML = "";
   (items || []).forEach(it => {
     const row = document.createElement("div");
-    row.style.cssText = "display:grid;grid-template-columns:220px 1fr;gap:8px;align-items:center;margin-bottom:8px;";
-    const val = it.value !== undefined ? it.value : "";
-    const inpHtml = it.type === "bool"
-      ? `<input type="checkbox" data-key="${escHtml(it.key)}" ${val ? "checked" : ""}>`
-      : `<input class="input-full" data-key="${escHtml(it.key)}" value="${escHtml(val)}">`;
-    row.innerHTML = `<label style="font-size:12px;color:var(--muted)">${escHtml(it.label || it.key)}</label>${inpHtml}`;
+    row.className = "settings-row";
+    const kind = it.kind || it.type || "text";
+    const val = (it.value !== undefined && it.value !== null) ? it.value : "";
+    let inpHtml = "";
+    if (kind === "bool") {
+      inpHtml = `<label class="claude-switch"><input type="checkbox" data-key="${escHtml(it.key)}" data-kind="bool" ${val ? "checked" : ""}><span class="slider"></span></label>`;
+    } else if (kind === "choice" && Array.isArray(it.options) && it.options.length) {
+      const opts = it.options.map(o => {
+        const ov = typeof o === "object" ? o.value : o;
+        const ol = typeof o === "object" ? (o.label || o.value) : o;
+        return `<option value="${escHtml(ov)}" ${String(ov) === String(val) ? "selected" : ""}>${escHtml(ol)}</option>`;
+      }).join("");
+      inpHtml = `<select class="select-clean" style="width:100%;height:32px" data-key="${escHtml(it.key)}" data-kind="choice">${opts}</select>`;
+    } else if (kind === "json") {
+      inpHtml = `<textarea class="input-full" rows="3" style="font-family:var(--mono);font-size:11.5px;resize:vertical" data-key="${escHtml(it.key)}" data-kind="json">${escHtml(typeof val === "string" ? val : JSON.stringify(val, null, 2))}</textarea>`;
+    } else if (kind === "secret") {
+      const ph = val ? "Сохранён (введите новое значение для замены)" : "Не задан";
+      inpHtml = `<input type="password" class="input-full" data-key="${escHtml(it.key)}" data-kind="secret" value="" placeholder="${ph}">`;
+    } else {
+      const ph = val === "" ? "По умолчанию (не задано)" : "";
+      inpHtml = `<input class="input-full" data-key="${escHtml(it.key)}" data-kind="${escHtml(kind)}" value="${escHtml(String(val))}" placeholder="${ph}">`;
+    }
+    const hint = it.restart ? `<div class="settings-hint">Применится после перезапуска Mike</div>` : "";
+    row.innerHTML = `<div><div class="settings-label">${escHtml(it.label || it.key)}</div>${hint}</div><div>${inpHtml}</div>`;
     listEl.appendChild(row);
   });
   const ov = await api().ws_system_overview();
@@ -2308,10 +2369,18 @@ async function saveAllSettings() {
   if (!api()) return;
   const changes = {};
   document.querySelectorAll("#settingsList [data-key]").forEach(el => {
+    const kind = el.dataset.kind || "text";
+    if (kind === "secret" && !el.value.trim()) return; // не затираем сохранённый секрет пустой строкой
     changes[el.dataset.key] = el.type === "checkbox" ? el.checked : el.value;
   });
   const res = await api().save_settings(changes);
-  toast((res && res.ok) ? "Настройки сохранены" : "Ошибка сохранения");
+  if (res && res.error) {
+    toast("Ошибка сохранения: " + res.error);
+  } else if (res && res.restart) {
+    toast("Настройки сохранены (перезапустите Mike для полного применения)");
+  } else {
+    toast("Настройки сохранены");
+  }
   refreshIssues(false);
 }
 

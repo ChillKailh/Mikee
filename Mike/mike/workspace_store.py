@@ -296,7 +296,7 @@ class WorkspaceStore:
         mode: str = "auto",
         network_enabled: bool = True,
     ) -> dict:
-        cat = "coding" if category == "coding" else "normal"
+        cat = category if category in ("normal", "cowork", "coding") else "normal"
         cid = _uid()
         now = _now()
         with self._lock, self._connect() as conn:
@@ -343,7 +343,7 @@ class WorkspaceStore:
         limit: int = 200,
     ) -> list:
         clauses, params = [], []
-        if category in ("normal", "coding"):
+        if category in ("normal", "cowork", "coding"):
             clauses.append("c.category = ?")
             params.append(category)
         if project_id is not None:
@@ -502,7 +502,7 @@ class WorkspaceStore:
         if project_id:
             clauses.append("c.project_id = ?")
             params.append(project_id)
-        if category in ("normal", "coding"):
+        if category in ("normal", "cowork", "coding"):
             clauses.append("c.category = ?")
             params.append(category)
         params.append(int(limit))

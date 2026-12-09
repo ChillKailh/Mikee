@@ -352,8 +352,7 @@ def _sapi5_synth(text: str):
             input=text.encode("utf-8"),
             capture_output=True,
             timeout=15,
-            check=True,
-        )
+            check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if not res.stdout:
             return None
         with wave.open(io.BytesIO(res.stdout), "rb") as wf:

@@ -1329,8 +1329,7 @@ class AgentOrchestrator:
                     cwd=self.project_root,
                     capture_output=True,
                     text=True,
-                    timeout=15,
-                )
+                    timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if proc.returncode != 0:
                     ruff_issues = "\n".join((proc.stdout or proc.stderr or "").splitlines()[:20])
             except Exception:

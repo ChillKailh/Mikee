@@ -17,9 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OVERLAY_W, OVERLAY_H = 440, 78
 OFFSCREEN_X = -10000
 OVERLAY_STATES = config.OVERLAY_STATES
-OVERLAY_BG = "#060b14"
+OVERLAY_BG = "#20201f"
 # цвет тонкой рамки плашки (Windows 11 рисует её сама, со сглаженными скруглёнными углами)
-OVERLAY_BORDER = {"listening": (255, 181, 74), "thinking": (139, 157, 255), "speaking": (63, 224, 255)}
+OVERLAY_BORDER = {"listening": (217, 119, 87), "thinking": (212, 163, 98), "speaking": (120, 184, 138)}
 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWA_BORDER_COLOR = 33, 2, 34
 GWL_EXSTYLE = -20
 WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x8, 0x80, 0x08000000
@@ -1303,7 +1303,7 @@ class UI:
             self._level = 0.0   # громкость прошлой записи не должна показаться как «слышу вас»
         try:
             self.overlay.evaluate_js(f"setOverlay({json.dumps(state)}, {json.dumps(timeout)})")
-            r, g, b = OVERLAY_BORDER.get(state, (63, 224, 255))
+            r, g, b = OVERLAY_BORDER.get(state, (217, 119, 87))
             _dwm_set(self._overlay_hwnd(), DWMWA_BORDER_COLOR, r | (g << 8) | (b << 16))
             self._overlay_place(on_screen=True)   # каждый раз: заодно снова поверх всех окон
             self._ov_state = state

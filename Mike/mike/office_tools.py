@@ -409,8 +409,7 @@ def run_powershell(
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(1, min(120, int(timeout or 20))),
-        )
+            timeout=max(1, min(120, int(timeout or 20))), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return {
             "ok": proc.returncode == 0,
             "returncode": proc.returncode,

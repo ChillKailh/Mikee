@@ -129,8 +129,7 @@ def run_project_command(project_root: str, command: str, *, timeout: int = 60) -
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=max(5, min(int(timeout), 300)),
-        )
+            timeout=max(5, min(int(timeout), 300)), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         duration = round(time.time() - t0, 2)
         combined_err = (proc.stderr or "").strip() or (proc.stdout or "").strip()
         result = {

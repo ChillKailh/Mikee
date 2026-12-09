@@ -126,8 +126,7 @@ def run_terminal_command(project_root: str, command: str, *, explicit_consent: b
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=30,
-        )
+            timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return {
             "ok": res.returncode == 0,
             "returncode": res.returncode,

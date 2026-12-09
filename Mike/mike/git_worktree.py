@@ -17,8 +17,7 @@ def _run_git(cwd: str, args: list[str], timeout: int = 20) -> tuple[bool, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
-        )
+            timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         out = (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")
         return proc.returncode == 0, out.strip()
     except Exception as exc:

@@ -45,8 +45,7 @@ def _query_nvidia_vram() -> dict:
             ],
             capture_output=True,
             text=True,
-            timeout=1.5,
-        )
+            timeout=1.5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode == 0 and proc.stdout.strip():
             first = proc.stdout.strip().splitlines()[0]
             parts = [p.strip() for p in first.split(",")]

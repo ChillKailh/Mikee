@@ -20,7 +20,7 @@ OVERLAY_ENABLED = True        # плашка «слушаю» на экране
 OVERLAY_STATES = ("listening", "thinking", "speaking")   # пока Mike говорит — плашка с кнопкой «стоп»
 
 # Активация по слову
-WAKE_ENABLED = False
+WAKE_ENABLED = True
 PTT_ENABLED = True            # глобальная горячая клавиша Push-to-Talk (0% CPU в простое)
 PTT_HOTKEY = "Alt+M"          # комбинация Push-to-Talk ("Alt+M", "Ctrl+Space", "Ctrl+Alt+M")
 WAKE_WORDS = ["майк", "mike", "майкл", "маик", "майка", "мэйк", "майки", "майкс"]
@@ -68,7 +68,7 @@ STOP_MAX_SEC = 3
 WAKE_MAX_WORDS = 30         # команда длиннее — считается фоновым разговором и не обрабатывается ассистентом
 # Голос Mike (100% локально, без облачных API)
 TTS_ENGINE = "piper"          # "piper" — офлайн Piper (запасной Windows SAPI5), "sapi5" — встроенный голос Windows
-VOICE_FX = False              # True — лёгкая пространственная обработка речи Mike
+VOICE_FX = True              # True — лёгкая пространственная обработка речи Mike
 VOICE = "dmitri"              # русский голос Piper: dmitri, denis, ruslan, irina
 VOICE_EN = "lessac"           # английский голос Piper: lessac, amy, ryan
 VOICE_LANG = "auto"           # язык речи: "auto", "ru", "en"

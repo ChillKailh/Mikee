@@ -168,8 +168,7 @@ def sample_resources() -> dict:
                 ["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader,nounits"],
                 capture_output=True,
                 text=True,
-                timeout=2,
-            )
+                timeout=2, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if res.returncode == 0 and res.stdout.strip():
                 parts = [p.strip() for p in res.stdout.strip().splitlines()[0].split(",")]
                 if len(parts) >= 3:
