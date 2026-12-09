@@ -508,7 +508,10 @@ class AgentOrchestrator:
                 return {"ok": False, "error": "Папка проекта не выбрана."}
             cmd_str = str(args.get("command") or test_command_default or "").strip()
             if cmd_str:
-                argv = shlex.split(cmd_str, posix=(os.name != "nt"))
+                argv = [
+                    (a[1:-1] if len(a) >= 2 and a[0] == a[-1] and a[0] in ('"', "'") else a)
+                    for a in shlex.split(cmd_str, posix=(os.name != "nt"))
+                ]
             else:
                 argv = [sys.executable, "-m", "unittest"]
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

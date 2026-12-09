@@ -92,7 +92,10 @@ def _run_project_tests(project_root: str, test_command: str = "", timeout: float
         return {"ok": False, "executed": False, "error": "Папка проекта не найдена."}
     cmd_str = str(test_command or "").strip()
     if cmd_str:
-        argv = shlex.split(cmd_str, posix=(os.name != "nt"))
+        argv = [
+            (a[1:-1] if len(a) >= 2 and a[0] == a[-1] and a[0] in ('"', "'") else a)
+            for a in shlex.split(cmd_str, posix=(os.name != "nt"))
+        ]
     else:
         argv = [sys.executable, "-m", "unittest", "discover", "-s", "tests"] if os.path.isdir(os.path.join(root, "tests")) else [sys.executable, "-m", "unittest"]
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
