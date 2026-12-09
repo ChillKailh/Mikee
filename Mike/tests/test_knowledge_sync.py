@@ -91,41 +91,42 @@ class TestKnowledgeSQLiteFolderSyncEndToEnd(unittest.TestCase):
                 json.dump([docs_dir], stream, ensure_ascii=False)
 
             kb = knowledge.KB(path=os.path.join(directory, "knowledge.db"), embed=fake_embed, dim=4)
-            self.addCleanup(kb.close)
-            service = knowledge.Service(
-                os.path.join(directory, "memory.json"),
-                os.path.join(directory, "notes.md"),
-                os.path.join(directory, "history.json"),
-                project_dirs=lambda: [],
-            )
-            service.kb = kb
-            service.ready.set()
+            try:
+                service = knowledge.Service(
+                    os.path.join(directory, "memory.json"),
+                    os.path.join(directory, "notes.md"),
+                    os.path.join(directory, "history.json"),
+                    project_dirs=lambda: [],
+                )
+                service.kb = kb
+                service.ready.set()
 
-            with mock.patch.object(knowledge, "FOLDERS_FILE", folders_file),                  mock.patch.object(knowledge, "KB_NOTES_FILE", os.path.join(directory, "kb.md")):
-                service.sync(full=True)
-                self.assertEqual(kb.stats()["by_source"].get("files"), 1)
-                hits = kb.search("маркер", k=5, sources=("files",))
-                self.assertEqual(len(hits), 1)
+                with mock.patch.object(knowledge, "FOLDERS_FILE", folders_file),                  mock.patch.object(knowledge, "KB_NOTES_FILE", os.path.join(directory, "kb.md")):
+                    service.sync(full=True)
+                    self.assertEqual(kb.stats()["by_source"].get("files"), 1)
+                    hits = kb.search("маркер", k=5, sources=("files",))
+                    self.assertEqual(len(hits), 1)
 
-                # Повреждённая конфигурация не должна удалять производный SQLite-индекс.
-                with open(folders_file, "w", encoding="utf-8") as stream:
-                    stream.write("{broken json")
-                service.sync(full=True)
-                self.assertEqual(kb.stats()["by_source"].get("files"), 1)
-                self.assertEqual(len(kb.search("маркер", k=5, sources=("files",))), 1)
+                    # Повреждённая конфигурация не должна удалять производный SQLite-индекс.
+                    with open(folders_file, "w", encoding="utf-8") as stream:
+                        stream.write("{broken json")
+                    service.sync(full=True)
+                    self.assertEqual(kb.stats()["by_source"].get("files"), 1)
+                    self.assertEqual(len(kb.search("маркер", k=5, sources=("files",))), 1)
 
-                # Отсутствующий файл конфигурации также сохраняет прежний индекс.
-                os.remove(folders_file)
-                service.sync(full=True)
-                self.assertEqual(kb.stats()["by_source"].get("files"), 1)
+                    # Отсутствующий файл конфигурации также сохраняет прежний индекс.
+                    os.remove(folders_file)
+                    service.sync(full=True)
+                    self.assertEqual(kb.stats()["by_source"].get("files"), 1)
 
-                # Валидный пустой список явно удаляет ранее индексированные файлы.
-                with open(folders_file, "w", encoding="utf-8") as stream:
-                    stream.write("[]")
-                service.sync(full=True)
-                self.assertNotIn("files", kb.stats()["by_source"])
-                self.assertEqual(kb.search("маркер", k=5, sources=("files",)), [])
-
+                    # Валидный пустой список явно удаляет ранее индексированные файлы.
+                    with open(folders_file, "w", encoding="utf-8") as stream:
+                        stream.write("[]")
+                    service.sync(full=True)
+                    self.assertNotIn("files", kb.stats()["by_source"])
+                    self.assertEqual(kb.search("маркер", k=5, sources=("files",)), [])
+            finally:
+                kb.close()
 
 if __name__ == "__main__":
     unittest.main()

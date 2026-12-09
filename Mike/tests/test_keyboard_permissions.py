@@ -24,7 +24,7 @@ class TestSharedKeyboardAdapter(unittest.TestCase):
 
 class TestSkillKeyboardPermissions(unittest.TestCase):
     def _spec(self, step):
-        return {"name": "keyboard-regression", "steps": [step], "reply": "Готово."}
+        return {"name": "keyboard-regression", "triggers": ["тест клавиш"], "steps": [step], "reply": "Готово."}
 
     def test_key_steps_use_the_permission_checked_adapter(self):
         with mock.patch.object(features, "send_keys", return_value=True) as send:

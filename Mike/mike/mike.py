@@ -82,17 +82,21 @@ _k32.CreateEventW.restype = ctypes.c_void_p
 _k32.CreateMutexW.restype = ctypes.c_void_p
 _k32.CloseHandle.argtypes = [ctypes.c_void_p]
 _k32.SetEvent.argtypes = [ctypes.c_void_p]
-_show_event = _k32.CreateEventW(None, False, False, "Local\\MikeShowWindow")
-_mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
-_mutex_error = _k32.GetLastError()
-if not _mutex:
-    raise ctypes.WinError(_mutex_error)
-if _mutex_error == 183:  # ERROR_ALREADY_EXISTS
-    if "--show" in sys.argv and _show_event:
-        _k32.SetEvent(_show_event)
-    _k32.CloseHandle(_mutex)
-    print("Mike уже запущен — вторая копия не нужна.")
-    sys.exit(0)
+if os.environ.get("MIKE_TESTING") == "1":
+    _show_event = None
+    _mutex = None
+else:
+    _show_event = _k32.CreateEventW(None, False, False, "Local\\MikeShowWindow")
+    _mutex = _k32.CreateMutexW(None, False, "Local\\MikeVoiceAssistant")
+    _mutex_error = _k32.GetLastError()
+    if not _mutex:
+        raise ctypes.WinError(_mutex_error)
+    if _mutex_error == 183:  # ERROR_ALREADY_EXISTS
+        if "--show" in sys.argv and _show_event:
+            _k32.SetEvent(_show_event)
+        _k32.CloseHandle(_mutex)
+        print("Mike уже запущен — вторая копия не нужна.")
+        sys.exit(0)
 
 import keyboard
 import numpy as np

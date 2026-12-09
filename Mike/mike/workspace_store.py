@@ -1,4 +1,5 @@
 """Локальное хранилище чатов, проектов, 3-уровневой памяти и ручных резервных копий (SQLite WAL)."""
+import contextlib
 import json
 import os
 import re
@@ -36,14 +37,19 @@ class WorkspaceStore:
         self._lock = threading.RLock()
         self._ensure_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self):
         os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
         conn = sqlite3.connect(self.db_path, timeout=15.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
-        return conn
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _ensure_db(self):
         with self._lock, self._connect() as conn:

@@ -13,6 +13,9 @@ import subprocess
 import sys
 import unittest
 
+if sys.argv and sys.argv[0]:
+    sys.argv[0] = os.path.abspath(sys.argv[0])
+os.environ.setdefault("MIKE_TESTING", "1")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIRS = ("mike", "tests", "stt_test")
 ON_WINDOWS = sys.platform == "win32"
