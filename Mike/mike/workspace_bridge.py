@@ -447,3 +447,11 @@ def handoff_status() -> dict:
 
 def handoff_cancel(reason: str = "Отменено пользователем") -> dict:
     return computer_control.get_handoff().cancel(str(reason or "Отменено пользователем"))
+
+
+def piper_catalog() -> list:
+    return tts.list_piper_catalog()
+
+
+def download_piper_voice(voice_id: str, *, explicit_consent: bool = False) -> dict:
+    return tts.download_piper_voice(str(voice_id or ""), explicit_consent=bool(explicit_consent))

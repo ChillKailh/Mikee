@@ -495,6 +495,13 @@ class Api:
 
     def ws_handoff_cancel(self, reason="Отменено пользователем"):
         return workspace_bridge.handoff_cancel(str(reason or "Отменено пользователем"))
+
+    def ws_piper_catalog(self):
+        return workspace_bridge.piper_catalog()
+
+    def ws_download_piper_voice(self, voice_id):
+        consent = self._authorize_action("settings_save", [str(voice_id or "")])
+        return workspace_bridge.download_piper_voice(str(voice_id or ""), explicit_consent=consent)
     def ws_set_code_mode(self, mode):
         m = str(mode or "autonomous").lower()
         if m not in ("plan", "autonomous", "review"):

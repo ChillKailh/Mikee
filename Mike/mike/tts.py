@@ -76,6 +76,130 @@ def _piper_model_path(lang: str = "ru") -> str:
     return candidates[0]
 
 
+PIPER_VOICE_CATALOG = [
+    {
+        "id": "ru_RU-dmitri-medium",
+        "lang": "ru",
+        "name": "Дмитрий (Русский, medium)",
+        "size_mb": 63,
+        "model_file": "ru_RU-dmitri-medium.onnx",
+        "config_file": "ru_RU-dmitri-medium.onnx.json",
+        "model_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+        "source": "Hugging Face (rhasspy/piper-voices)",
+    },
+    {
+        "id": "ru_RU-irina-medium",
+        "lang": "ru",
+        "name": "Ирина (Русский, medium)",
+        "size_mb": 63,
+        "model_file": "ru_RU-irina-medium.onnx",
+        "config_file": "ru_RU-irina-medium.onnx.json",
+        "model_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json",
+        "source": "Hugging Face (rhasspy/piper-voices)",
+    },
+    {
+        "id": "en_US-lessac-medium",
+        "lang": "en",
+        "name": "Lessac (English US, medium)",
+        "size_mb": 63,
+        "model_file": "en_US-lessac-medium.onnx",
+        "config_file": "en_US-lessac-medium.onnx.json",
+        "model_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+        "source": "Hugging Face (rhasspy/piper-voices)",
+    },
+    {
+        "id": "en_US-ryan-medium",
+        "lang": "en",
+        "name": "Ryan (English US, medium)",
+        "size_mb": 63,
+        "model_file": "en_US-ryan-medium.onnx",
+        "config_file": "en_US-ryan-medium.onnx.json",
+        "model_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json",
+        "source": "Hugging Face (rhasspy/piper-voices)",
+    },
+]
+
+
+def list_piper_catalog(voices_dir: str = None) -> list:
+    """Вернуть каталог локальных голосов Piper с отметкой об установке (источник и размер прозрачны)."""
+    target_dir = voices_dir or VOICES_DIR
+    out = []
+    for item in PIPER_VOICE_CATALOG:
+        entry = dict(item)
+        model_path = os.path.join(target_dir, item["model_file"])
+        cfg_path = os.path.join(target_dir, item["config_file"])
+        entry["installed"] = os.path.isfile(model_path) and os.path.isfile(cfg_path)
+        entry["local_path"] = model_path
+        out.append(entry)
+    return out
+
+
+def download_piper_voice(
+    voice_id: str,
+    *,
+    explicit_consent: bool = False,
+    voices_dir: str = None,
+    timeout: float = 60.0,
+) -> dict:
+    """Скачать выбранную голосовую модель Piper (.onnx + .onnx.json) строго по явному запросу пользователя.
+
+    НЕ затрагивает модели Ollama и ничего не скачивает в фоне без явного согласия.
+    """
+    if not explicit_consent:
+        return {
+            "ok": False,
+            "error": "Скачивание локального голоса Piper требует явного подтверждения пользователя.",
+        }
+    if not getattr(config, "NETWORK_ENABLED", True):
+        return {"ok": False, "error": "Сетевой доступ отключён для текущей сессии."}
+    vid = str(voice_id or "").strip()
+    spec = next((v for v in PIPER_VOICE_CATALOG if v["id"] == vid), None)
+    if not spec:
+        return {"ok": False, "error": f"Голос Piper не найден в каталоге: {vid}"}
+
+    import urllib.request
+
+    target_dir = voices_dir or VOICES_DIR
+    os.makedirs(target_dir, exist_ok=True)
+    files_to_fetch = [
+        (spec["model_url"], os.path.join(target_dir, spec["model_file"])),
+        (spec["config_url"], os.path.join(target_dir, spec["config_file"])),
+    ]
+    downloaded = []
+    for url, dst in files_to_fetch:
+        part = dst + ".part"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mike-Local-Assistant/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as out_f:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
+            os.replace(part, dst)
+            downloaded.append(dst)
+        except Exception as exc:
+            try:
+                if os.path.exists(part):
+                    os.remove(part)
+            except OSError:
+                pass
+            return {"ok": False, "error": f"Ошибка загрузки {os.path.basename(dst)}: {type(exc).__name__}: {exc}"}
+
+    return {
+        "ok": True,
+        "voice_id": spec["id"],
+        "lang": spec["lang"],
+        "name": spec["name"],
+        "source": spec["source"],
+        "files": downloaded,
+    }
+
+
 def list_local_voices() -> list:
     """Список установленных локальных голосовых моделей Piper в каталоге voices/."""
     if not os.path.isdir(VOICES_DIR):

@@ -150,7 +150,7 @@ from ui import UI, HISTORY_FILE  # noqa: F401 — UI: старые ссылки 
 
 from core import pending_is_fresh, set_pending, ui  # общее состояние и подтверждения Mike
 
-from voice import (BLOCK, SAMPLE_RATE, Mic, SpeechStream, _listen_cancel, _rejects, _rejects_since, _speak_worker, _speaking, _vad, _wake_whisper, barge_transcribe, capture_utterance, clean_for_speech, flush_rejects, is_speaking, is_stop_phrase, looks_like_loop, mic, mic_watchdog, note_reject, open_followup_window, request_voice_shutdown, resume_voice_services, set_wake, speak, split_wake, stop_speaking, stop_voice_services, tiny_transcribe, transcribe, voice_shutdown_requested, wake_dropped, own_words)  # noqa: E402,F401 — голос и распознавание: voice.py
+from voice import (BLOCK, SAMPLE_RATE, Mic, SpeechStream, _listen_cancel, _rejects, _rejects_since, _speak_worker, _speaking, _vad, _wake_whisper, barge_transcribe, capture_utterance, clean_for_speech, flush_rejects, is_speaking, is_stop_phrase, looks_like_loop, mic, mic_watchdog, note_reject, open_followup_window, request_voice_shutdown, resume_voice_services, set_wake, speak, split_wake, stop_speaking, stop_voice_services, tiny_transcribe, transcribe, voice_shutdown_requested, wake_dropped, own_words, parse_voice_control_command)  # noqa: E402,F401 — голос и распознавание: voice.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -249,10 +249,22 @@ def handle_barge_audio(audio: np.ndarray):
     if is_stop_phrase(quick) and own_words(quick):
         note_reject("во время речи: это слова самого Mike")   # эхо из колонок, а не вы
         return
-    if is_stop_phrase(quick):
+    voice_ctrl = parse_voice_control_command(quick)
+    if is_stop_phrase(quick) or voice_ctrl in ("stop", "cancel", "pause"):
         stop_speaking()
+        try:
+            import workspace_bridge as _wb
+            _wb.handoff_cancel(f"Голосовая команда: {voice_ctrl or 'stop'}")
+        except Exception:
+            pass
+        if voice_ctrl == "pause":
+            state["voice_paused"] = True
         ui.status("idle")
-        print(f"[стоп] «{quick}» — замолкаю (громкость {level:.3f})")
+        print(f"[голосовой контроль:{voice_ctrl or 'stop'}] «{quick}» — останавливаю (громкость {level:.3f})")
+        return
+    if voice_ctrl == "resume":
+        state["voice_paused"] = False
+        print(f"[голосовой контроль:resume] «{quick}» — продолжаю")
         return
     if split_wake(quick)[0]:
         stop_speaking()
@@ -1092,6 +1104,30 @@ def try_local_command(text: str, voice: bool = False):
     t = norm(text)
     t = re.sub(r"^(майк|mike)\s+", "", t)
     t = canonical_verbs(t)
+
+    # --- голосовые команды управления процессом (Подожди / Продолжай / Отмени / Остановись) ---
+    vctrl = parse_voice_control_command(t)
+    if vctrl == "pause":
+        state["voice_paused"] = True
+        stop_speaking()
+        try:
+            import workspace_bridge as _wb
+            _wb.handoff_cancel("Голосовая пауза")
+        except Exception:
+            pass
+        return "Хорошо, жду. Скажите «продолжай», когда будете готовы."
+    if vctrl == "resume":
+        state["voice_paused"] = False
+        return "Продолжаю, слушаю вас."
+    if vctrl in ("cancel", "stop") and voice:
+        stop_speaking()
+        state["voice_paused"] = False
+        try:
+            import workspace_bridge as _wb
+            _wb.handoff_cancel("Голосовая отмена")
+        except Exception:
+            pass
+        return "Хорошо, остановил и отменил."
 
     # --- идёт запись навыка голосом: фраза — это шаг, а не команда ---
     reply = recording_command(t, text)
