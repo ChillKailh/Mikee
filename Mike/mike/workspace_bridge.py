@@ -5,9 +5,11 @@ import subprocess
 import activity
 import attachments
 import checkpoints
+import chrome_control
 import config
 import hooks
 import local_llm
+import multi_agent
 import performance
 import plugins
 import skills
@@ -133,6 +135,7 @@ def system_overview() -> dict:
         "tts": tts.get_tts_status(),
         "vision": {"mode": vision.get_mode(), "capturing": vision.is_capturing()},
         "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
+        "chrome": chrome_status(),
         "theme": getattr(config, "UI_THEME", "auto"),
         "accent": getattr(config, "UI_ACCENT", "#d97757"),
     }
@@ -149,3 +152,116 @@ def paste_image(data_url: str) -> dict:
 
 def git_info(project_root: str) -> dict:
     return checkpoints.git_overview(project_root)
+
+
+def chrome_status() -> dict:
+    exe = chrome_control.find_chrome_executable()
+    return {
+        "installed": bool(exe),
+        "executable": exe,
+        "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
+    }
+
+
+def chrome_open(url: str, *, use_existing_session: bool = False, explicit_consent: bool = False) -> dict:
+    res = chrome_control.open_url_in_chrome(
+        str(url or "about:blank"),
+        use_existing_session=bool(use_existing_session),
+        explicit_consent=bool(explicit_consent),
+    )
+    hooks.get_manager().emit(
+        "on_chrome_open",
+        {"url": str(url or ""), "ok": bool(res.get("ok")), "isolated": bool(res.get("isolated", True))},
+        explicit_consent=True,
+    )
+    return res
+
+
+def build_chat_context(
+    chat_id: str = None,
+    project_id: str = None,
+    question: str = "",
+    attachments_list: list = None,
+) -> dict:
+    """Собрать изолированный контекст чата: инструкции проекта, 3-уровневая память, вложения и история SQLite."""
+    store = get_store()
+    chat = store.get_chat(str(chat_id)) if chat_id else None
+    eff_project_id = project_id or (chat.get("project_id") if chat else None)
+    project = store.get_project(str(eff_project_id)) if eff_project_id else None
+
+    system_parts = []
+    project_overrides = {}
+    if project:
+        if project.get("instructions"):
+            system_parts.append(f"Инструкции проекта «{project.get('name', '')}»:\n{project['instructions']}")
+        docs = project.get("documents") or []
+        if docs:
+            doc_names = ", ".join(str(d.get("name") or d.get("path") or "") for d in docs[:10] if d)
+            if doc_names:
+                system_parts.append(f"Документы проекта: {doc_names}")
+        for mode_key, field in (("fast", "model_fast"), ("default", "model_default"), ("deep", "model_deep")):
+            if project.get(field):
+                project_overrides[mode_key] = project[field]
+
+    mem_ctx = store.build_memory_context(
+        str(question or ""),
+        project_id=eff_project_id,
+        chat_id=chat_id,
+    )
+    if mem_ctx:
+        system_parts.append(mem_ctx)
+
+    att_parts = []
+    for att in (attachments_list or []):
+        if isinstance(att, dict):
+            name = att.get("name") or "файл"
+            preview = str(att.get("text_preview") or att.get("summary") or "").strip()
+            if preview:
+                att_parts.append(f"[Вложение: {name}]\n{preview[:2500]}")
+            else:
+                att_parts.append(f"[Вложение: {name} ({att.get('kind', 'file')})]")
+
+    history = []
+    if chat_id:
+        msgs = store.get_messages(str(chat_id))[-13:]
+        if msgs and msgs[-1].get("role") == "user" and msgs[-1].get("content", "").strip() == str(question or "").strip():
+            msgs = msgs[:-1]
+        for m in msgs[-12:]:
+            if m.get("role") in ("user", "assistant") and m.get("content"):
+                history.append({"role": m["role"], "content": str(m["content"])})
+
+    return {
+        "chat": chat,
+        "project": project,
+        "project_id": eff_project_id,
+        "model_override": (chat.get("model_override") or "") if chat else "",
+        "project_overrides": project_overrides,
+        "system_extra": "\n\n".join(system_parts),
+        "attachments_text": "\n\n".join(att_parts),
+        "history": history,
+    }
+
+
+def run_multi_agent(
+    task: str,
+    *,
+    project_id: str = None,
+    model: str = "",
+    profile: str = None,
+    runner=None,
+) -> dict:
+    """Запустить динамическую мультиагентную систему Mike с учётом контекста проекта и квот ресурсов."""
+    ctx_info = build_chat_context(project_id=project_id, question=task)
+    coord = multi_agent.MultiAgentCoordinator(activity=get_activity(), runner=runner)
+    res = coord.run_task(
+        str(task or ""),
+        model=str(model or "").strip() or None,
+        context=ctx_info.get("system_extra", ""),
+        profile=profile,
+    )
+    hooks.get_manager().emit(
+        "on_multi_agent_done",
+        {"task": str(task or "")[:120], "ok": bool(res.get("ok")), "mode": res.get("execution_mode", "")},
+        explicit_consent=True,
+    )
+    return res

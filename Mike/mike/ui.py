@@ -376,6 +376,51 @@ class Api:
             return workspace_bridge.vision.start_capture("continuous", manual_consent=True)
         return workspace_bridge.vision.stop_capture()
 
+    def ws_send_chat(self, chat_id, text, project_id=None, model_override="", attachments_list=None):
+        """Отправить сообщение в конкретный чат с учётом проекта, 3-уровневой памяти, вложений и модели."""
+        payload = {
+            "chat_id": str(chat_id or ""),
+            "text": str(text or ""),
+            "project_id": str(project_id) if project_id else None,
+            "model_override": str(model_override or ""),
+            "attachments": attachments_list if isinstance(attachments_list, list) else [],
+        }
+        if self._ui.on_ws_chat:
+            threading.Thread(target=self._ui.on_ws_chat, args=(payload,), daemon=True).start()
+            return {"ok": True, "queued": True}
+        if self._ui.on_text:
+            threading.Thread(target=self._ui.on_text, args=(payload["text"],), daemon=True).start()
+            return {"ok": True, "queued": True}
+        return {"ok": False, "error": "Обработчик чата не подключён."}
+
+    def ws_run_multi_agent(self, task, project_id=None, model=""):
+        """Запустить динамическую мультиагентную систему Mike."""
+        return workspace_bridge.run_multi_agent(
+            str(task or ""),
+            project_id=str(project_id) if project_id else None,
+            model=str(model or ""),
+        )
+
+    def ws_chrome_status(self):
+        return workspace_bridge.chrome_status()
+
+    def ws_chrome_open(self, url, use_existing_session=False):
+        consent = self._authorize_action("settings_save", [str(url or "")]) if use_existing_session else False
+        return workspace_bridge.chrome_open(
+            str(url or "about:blank"),
+            use_existing_session=bool(use_existing_session),
+            explicit_consent=consent,
+        )
+
+    def ws_set_code_mode(self, mode):
+        m = str(mode or "autonomous").lower()
+        if m not in ("plan", "autonomous", "review"):
+            return {"ok": False, "error": f"Неизвестный режим: {m}"}
+        if self._ui.on_code_action:
+            res = self._ui.on_code_action("mode", m)
+            return {"ok": True, "mode": m, "info": res}
+        return {"ok": True, "mode": m}
+
 
 class UI:
     def __init__(self):
@@ -396,6 +441,7 @@ class UI:
         self._level_thread = None
         self._level_desired = False
         self.on_text = None      # Mike подставляет обработчики запросов из окна
+        self.on_ws_chat = None   # расширенный обработчик чата (chat_id, project_id, model_override, attachments)
         self.on_clear_history = None
         self.on_dictate = None
         self.on_mode = None

@@ -854,6 +854,9 @@ class _Hub:
 
 def needs_web(prompt):
     """Return whether this request should receive the read-only public web tools."""
+    import config
+    if not getattr(config, "NETWORK_ENABLED", True):
+        return False
     import web_tools
     return web_tools.needs_search(prompt)
 
