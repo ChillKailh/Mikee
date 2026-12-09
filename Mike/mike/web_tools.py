@@ -11,6 +11,8 @@ import urllib.request
 from html.parser import HTMLParser
 from xml.etree import ElementTree
 
+import config
+
 MAX_QUERY_CHARS = 400
 MAX_RESPONSE_BYTES = 1_000_000
 MAX_RESULTS = 6
@@ -224,6 +226,8 @@ def _safe_search_query(query):
 
 
 def search(query):
+    if not getattr(config, "NETWORK_ENABLED", True):
+        raise WebError("Сетевой доступ отключён пользователем для текущей сессии.")
     """Use Bing's public RSS results; the only outbound user content is the search query."""
     query = _safe_search_query(query)
     url = SEARCH_URL + "?" + urllib.parse.urlencode({"q": query, "format": "rss", "setlang": "ru-RU"})
@@ -295,6 +299,8 @@ class _PageText(HTMLParser):
 
 
 def open_page(url):
+    if not getattr(config, "NETWORK_ENABLED", True):
+        raise WebError("Сетевой доступ отключён пользователем для текущей сессии.")
     """Fetch one public text page without browser cookies, credentials, or scripts."""
     body, content_type, charset, final_url = _request(
         url, accept="text/html, application/xhtml+xml, text/plain;q=0.9", max_bytes=MAX_RESPONSE_BYTES)

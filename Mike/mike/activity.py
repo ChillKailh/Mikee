@@ -1,0 +1,203 @@
+"""Центр активности Mike: учёт задач и субагентов, пауза/отмена/подтверждение, восстановление после перезапуска."""
+import json
+import os
+import sqlite3
+import threading
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_ACTIVITY_DB = os.path.join(HERE, "mike_activity.db")
+
+
+class ActivityCenter:
+    """Постоянное хранилище задач, субагентов, ошибок и ожидающих подтверждений."""
+
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path or DEFAULT_ACTIVITY_DB
+        self._lock = threading.RLock()
+        self._ensure_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        os.makedirs(os.path.dirname(os.path.abspath(self.db_path)), exist_ok=True)
+        conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode = WAL")
+        return conn
+
+    def _ensure_db(self):
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS activity_tasks (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'task',
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    progress INTEGER NOT NULL DEFAULT 0,
+                    model_used TEXT NOT NULL DEFAULT '',
+                    current_action TEXT NOT NULL DEFAULT '',
+                    subagents_json TEXT NOT NULL DEFAULT '[]',
+                    safe_to_resume INTEGER NOT NULL DEFAULT 1,
+                    session_id TEXT NOT NULL DEFAULT '',
+                    context_json TEXT NOT NULL DEFAULT '{}',
+                    result_summary TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+                """
+            )
+
+    def create_task(
+        self,
+        title: str,
+        *,
+        kind: str = "task",
+        model_used: str = "",
+        safe_to_resume: bool = True,
+        session_id: str = "",
+        context: dict = None,
+        status: str = "running",
+    ) -> dict:
+        tid = uuid.uuid4().hex[:12]
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """INSERT INTO activity_tasks
+                   (id, title, kind, status, progress, model_used, current_action, subagents_json,
+                    safe_to_resume, session_id, context_json, result_summary, error, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 0, ?, '', '[]', ?, ?, ?, '', '', ?, ?)""",
+                (
+                    tid,
+                    str(title or "Задача")[:200],
+                    str(kind or "task"),
+                    str(status or "running"),
+                    str(model_used or ""),
+                    1 if safe_to_resume else 0,
+                    str(session_id or ""),
+                    json.dumps(context or {}, ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_task(tid)
+
+    def update_task(
+        self,
+        task_id: str,
+        *,
+        status: str = None,
+        progress: int = None,
+        current_action: str = None,
+        model_used: str = None,
+        subagents: list = None,
+        result_summary: str = None,
+        error: str = None,
+    ) -> dict | None:
+        updates = {}
+        if status is not None:
+            updates["status"] = str(status)
+        if progress is not None:
+            updates["progress"] = max(0, min(100, int(progress)))
+        if current_action is not None:
+            updates["current_action"] = str(current_action)[:300]
+        if model_used is not None:
+            updates["model_used"] = str(model_used)
+        if subagents is not None:
+            updates["subagents_json"] = json.dumps(subagents, ensure_ascii=False)
+        if result_summary is not None:
+            updates["result_summary"] = str(result_summary)[:4000]
+        if error is not None:
+            updates["error"] = str(error)[:1000]
+        if not updates:
+            return self.get_task(task_id)
+        updates["updated_at"] = time.time()
+        cols = ", ".join(f"{k} = ?" for k in updates)
+        vals = list(updates.values()) + [task_id]
+        with self._lock, self._connect() as conn:
+            conn.execute(f"UPDATE activity_tasks SET {cols} WHERE id = ?", vals)
+        return self.get_task(task_id)
+
+    def get_task(self, task_id: str) -> dict | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM activity_tasks WHERE id = ?", (task_id,)).fetchone()
+            return self._row_to_dict(row) if row else None
+
+    def list_tasks(self, *, status: str = None, limit: int = 100) -> list:
+        with self._lock, self._connect() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT * FROM activity_tasks WHERE status = ? ORDER BY updated_at DESC LIMIT ?",
+                    (status, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM activity_tasks ORDER BY updated_at DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+            return [self._row_to_dict(r) for r in rows]
+
+    def pause_task(self, task_id: str) -> dict | None:
+        task = self.get_task(task_id)
+        if not task or task["status"] not in ("running", "queued"):
+            return task
+        return self.update_task(task_id, status="paused", current_action="Приостановлено пользователем")
+
+    def resume_task(self, task_id: str) -> dict | None:
+        task = self.get_task(task_id)
+        if not task or task["status"] not in ("paused", "queued"):
+            return task
+        return self.update_task(task_id, status="running", current_action="Возобновлено")
+
+    def cancel_task(self, task_id: str) -> dict | None:
+        task = self.get_task(task_id)
+        if not task or task["status"] in ("completed", "cancelled"):
+            return task
+        return self.update_task(task_id, status="cancelled", current_action="Отменено пользователем")
+
+    def confirm_task(self, task_id: str, *, approved: bool) -> dict | None:
+        task = self.get_task(task_id)
+        if not task or task["status"] != "waiting_confirm":
+            return task
+        if approved:
+            return self.update_task(task_id, status="running", current_action="Подтверждено пользователем")
+        return self.update_task(task_id, status="cancelled", current_action="Отклонено пользователем")
+
+    def recover_after_restart(self) -> dict:
+        """Восстановить прерванные задачи: безопасные -> в очередь, рискованные -> ожидание подтверждения; завершённые не трогать."""
+        auto_resumed = []
+        awaiting_confirm = []
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM activity_tasks WHERE status IN ('running', 'queued')"
+            ).fetchall()
+            now = time.time()
+            for r in rows:
+                if r["safe_to_resume"]:
+                    conn.execute(
+                        "UPDATE activity_tasks SET status = 'queued', current_action = 'Готово к безопасному возобновлению', updated_at = ? WHERE id = ?",
+                        (now, r["id"]),
+                    )
+                    auto_resumed.append(r["id"])
+                else:
+                    conn.execute(
+                        "UPDATE activity_tasks SET status = 'waiting_confirm', current_action = 'Ожидает подтверждения после перезапуска', updated_at = ? WHERE id = ?",
+                        (now, r["id"]),
+                    )
+                    awaiting_confirm.append(r["id"])
+        return {"auto_resumed": auto_resumed, "awaiting_confirm": awaiting_confirm}
+
+    @staticmethod
+    def _row_to_dict(row) -> dict:
+        d = dict(row)
+        d["safe_to_resume"] = bool(d["safe_to_resume"])
+        try:
+            d["subagents"] = json.loads(d.pop("subagents_json", "[]") or "[]")
+        except json.JSONDecodeError:
+            d["subagents"] = []
+        try:
+            d["context"] = json.loads(d.pop("context_json", "{}") or "{}")
+        except json.JSONDecodeError:
+            d["context"] = {}
+        return d

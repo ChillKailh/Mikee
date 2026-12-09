@@ -1,0 +1,107 @@
+"""Тесты профилей производительности, Hooks, Центра активности, мультиагентности и сетевого тумблера."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+MIKE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "mike"))
+if MIKE_DIR not in sys.path:
+    sys.path.insert(0, MIKE_DIR)
+
+from activity import ActivityCenter  # noqa: E402
+import config  # noqa: E402
+from hooks import HookManager  # noqa: E402
+from multi_agent import MultiAgentCoordinator  # noqa: E402
+import performance  # noqa: E402
+import web_tools  # noqa: E402
+
+
+class TestActivityHooksMultiAgent(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.act_db = os.path.join(self.tmp.name, "activity.db")
+        self.activity = ActivityCenter(self.act_db)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_performance_profiles_and_vram_throttling(self):
+        eco = performance.recommend_execution_limits("eco", resources={"ram_pct": 40.0, "vram_pct": 30.0})
+        self.assertEqual(eco["max_parallel_agents"], 1)
+        self.assertFalse(eco["constrained"])
+
+        # При высокой загрузке 6 ГБ VRAM максимальный профиль снижает параллелизм до 1
+        throttled = performance.recommend_execution_limits("max", resources={"ram_pct": 60.0, "vram_pct": 95.0})
+        self.assertTrue(throttled["constrained"])
+        self.assertEqual(throttled["max_parallel_agents"], 1)
+        self.assertFalse(throttled["allow_parallel_heavy"])
+
+    def test_hooks_permission_isolation_and_logging(self):
+        mgr = HookManager()
+        called = []
+        mgr.register("safe_log", "before_tool", lambda ctx: called.append(ctx.get("tool")), requires_consent=False)
+        mgr.register("risky_hook", "before_tool", lambda ctx: called.append("risky"), requires_consent=True)
+        mgr.register("broken_hook", "before_tool", lambda _ctx: (_ for _ in ()).throw(RuntimeError("boom")))
+
+        res = mgr.emit("before_tool", {"tool": "read_file"}, explicit_consent=False)
+        self.assertEqual(len(res), 3)
+        self.assertEqual(called, ["read_file"])  # risky_hook заблокирован, broken_hook изолирован
+        self.assertTrue(res[1]["blocked"])
+        self.assertFalse(res[2]["ok"])
+        self.assertEqual(len(mgr.list_logs()), 3)
+
+    def test_activity_center_controls_and_restart_recovery(self):
+        safe_task = self.activity.create_task("Безопасный анализ", safe_to_resume=True, status="running")
+        risky_task = self.activity.create_task("Опасное удаление", safe_to_resume=False, status="running")
+        done_task = self.activity.create_task("Уже готово", safe_to_resume=True, status="completed")
+
+        # Пауза / возобновление
+        t = self.activity.pause_task(safe_task["id"])
+        self.assertEqual(t["status"], "paused")
+        t = self.activity.resume_task(safe_task["id"])
+        self.assertEqual(t["status"], "running")
+
+        # Имитация перезапуска Windows
+        rec = self.activity.recover_after_restart()
+        self.assertIn(safe_task["id"], rec["auto_resumed"])
+        self.assertIn(risky_task["id"], rec["awaiting_confirm"])
+        self.assertEqual(self.activity.get_task(done_task["id"])["status"], "completed")
+
+        # Одобрение рискованной операции
+        approved = self.activity.confirm_task(risky_task["id"], approved=True)
+        self.assertEqual(approved["status"], "running")
+
+    def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
+        roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
+        for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
+            self.assertIn(expected, roles)
+
+        coord = MultiAgentCoordinator(
+            activity=self.activity,
+            runner=lambda role, prompt, model, context="": f"{role}: ok ({model})",
+        )
+        # Конфликт по одному и тому же файлу должен принудительно включить sequential
+        res = coord.run_task(
+            "Общая правка",
+            subtasks=[
+                {"role": "coder", "prompt": "p1", "target_files": ["a.py"], "mutating": True},
+                {"role": "tester", "prompt": "p2", "target_files": ["a.py"], "mutating": False},
+            ],
+            model="qwen3.5:4b-q4_K_M",
+            profile="max",
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["execution_mode"], "sequential")
+        self.assertEqual(len(res["subagents"]), 2)
+
+    def test_network_toggle_blocks_web_tools(self):
+        with mock.patch.object(config, "NETWORK_ENABLED", False):
+            with self.assertRaises(web_tools.WebError):
+                web_tools.search("новости")
+            with self.assertRaises(web_tools.WebError):
+                web_tools.open_page("https://example.com")
+
+
+if __name__ == "__main__":
+    unittest.main()
