@@ -293,7 +293,7 @@ def voice_fx(x: np.ndarray, sr: int) -> np.ndarray:
     sig = x.astype(np.float32)
     # 1. Лёгкое углубление тембра (-3% по высоте) для спокойного баритона
     if len(sig) > 32:
-        new_len = max(1, int(round(len(sig) * 1.03)))
+        new_len = max(1, int(round(len(sig) * 1.07)))
         idx = np.linspace(0, len(sig) - 1, new_len, dtype=np.float32)
         sig = np.interp(idx, np.arange(len(sig), dtype=np.float32), sig).astype(np.float32)
     # 2. Короткий «металлический» хвост комнаты + двойной микро-хорус (11 мс и 21 мс)
@@ -306,12 +306,12 @@ def voice_fx(x: np.ndarray, sr: int) -> np.ndarray:
     d2 = int(sr * 0.021)
     dbl1 = np.concatenate([np.zeros(d1, dtype=np.float32), sig[:-d1]]) if d1 < len(sig) else np.zeros_like(sig)
     dbl2 = np.concatenate([np.zeros(d2, dtype=np.float32), sig[:-d2]]) if d2 < len(sig) else np.zeros_like(sig)
-    y = 0.78 * sig + 0.18 * dbl1 + 0.10 * dbl2 + 0.42 * wet
+    y = 0.74 * sig + 0.22 * dbl1 + 0.14 * dbl2 + 0.48 * wet
     # 3. Срез гула (high-pass ~180 Гц) + лёгкий акцент разборчивости согласных
     win = max(3, int(sr / 180))
     y = y - np.convolve(y, np.ones(win, dtype=np.float32) / win, mode="same")
     # Лёгкая высокочастотная чёткость (pre-emphasis 0.18)
-    y = np.concatenate([y[:1], y[1:] - 0.18 * y[:-1]])
+    y = np.concatenate([y[:1], y[1:] - 0.24 * y[:-1]])
     return (y / (np.abs(y).max() + 1e-9) * 0.9).astype(np.float32)
 
 

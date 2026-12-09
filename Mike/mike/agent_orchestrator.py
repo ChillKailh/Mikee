@@ -1050,6 +1050,13 @@ class AgentOrchestrator:
                 pass
         if system_extra:
             sys_parts.append(str(system_extra))
+        try:
+            import catalog_presets
+            active_rules = catalog_presets.get_active_rules_prompt()
+            if active_rules and active_rules not in (system_extra or ""):
+                sys_parts.append(active_rules)
+        except Exception:
+            pass
         if self.project_root:
             instr = load_project_instructions(self.project_root)
             if instr["found"] and instr["content"]:

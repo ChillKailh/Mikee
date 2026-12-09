@@ -232,6 +232,12 @@ def build_chat_context(
     )
     if mem_ctx:
         system_parts.append(mem_ctx)
+    try:
+        rules_prompt = catalog_presets.get_active_rules_prompt()
+        if rules_prompt:
+            system_parts.append(rules_prompt[:3000])
+    except Exception:
+        pass
     if question:
         try:
             pb_ctx = study_engine.get_playbook_store().format_for_context(str(question), max_chars=2000)
@@ -1263,3 +1269,41 @@ def suggest_extensions(project_root: str = "", use_llm: bool = True) -> dict:
 
 def apply_proposed_extension(proposal: dict) -> dict:
     return catalog_presets.apply_proposed_extension(proposal if isinstance(proposal, dict) else {})
+
+
+def test_voice(sample_text: str = "") -> dict:
+    """Очистить кэш TTS и сразу произнести тестовую фразу локальным голосом Джарвиса."""
+    try:
+        import tts
+        tts.clear_cache()
+        phrase = str(sample_text or "").strip() or (
+            f"Системы в норме, {get_user_name()}. Локальный голос Джарвиса активен."
+        )
+        try:
+            import voice
+            voice.speak(phrase)
+            return {"ok": True, "spoken": phrase, "voice_fx": bool(getattr(config, "VOICE_FX", False)), "engine": getattr(config, "TTS_ENGINE", "piper")}
+        except Exception:
+            chunks = list(tts.synth_chunks(phrase))
+            return {"ok": bool(chunks), "spoken": phrase, "chunks": len(chunks), "voice_fx": bool(getattr(config, "VOICE_FX", False))}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def install_piper_voice(voice_id: str = "ru_RU-ruslan-medium") -> dict:
+    """Скачать и активировать выбранный локальный голос Piper (только по явному нажатию пользователя)."""
+    try:
+        import tts
+        res = tts.install_piper_voice(str(voice_id or "ru_RU-ruslan-medium"))
+        if res.get("ok"):
+            short = "ruslan" if "ruslan" in str(voice_id) else ("irina" if "irina" in str(voice_id) else "dmitri")
+            config.VOICE = short
+            try:
+                import settings
+                settings.save({"VOICE": short, "VOICE_FX": True})
+            except Exception:
+                pass
+            tts.clear_cache()
+        return res
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

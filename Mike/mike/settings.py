@@ -65,8 +65,8 @@ SCHEMA = {
     "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
     "MCP_SERVERS":    ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
 }
-LABELS = {"ollama": "Qwen3.5 · локально", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
-          "whisper-cpu": "Whisper small (процессор)", "piper": "Piper (локальный нейросетевой)", "sapi5": "Windows SAPI5 (встроенный офлайн)",
+LABELS = {"ollama": "Локальная Ollama", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
+          "whisper-cpu": "Whisper small (процессор)", "piper": "Piper (локальный нейросетевой)", "xtts": "XTTS-v2 (локальный клон голоса на GPU)", "sapi5": "Windows SAPI5 (встроенный офлайн)",
           "ru": "Русский", "en": "English", "button": "Только по кнопке", "wake": "По фразе «Привет, Mike»",
           "continuous": "Постоянное прослушивание", "voice": "Голосом", "text": "Текстом",
           "light": "Светлая", "dark": "Тёмная", "eco": "Экономичный", "balanced": "Сбалансированный", "max": "Максимальная производительность", "f9": "F9", "f8": "F8", "f7": "F7", "f10": "F10", "f12": "F12",

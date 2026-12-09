@@ -1160,7 +1160,11 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
               </div>
             </div>
             <div id="settingsList"></div>
-            <div style="margin-top:14px;display:flex;justify-content:flex-end">
+            <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-sm" onclick="testMikeVoiceNow()">🔊 Проверить голос Mike</button>
+                <button class="btn btn-sm" onclick="installRuslanBaritone()">⬇ Скачать баритон Руслан (63 МБ)</button>
+              </div>
               <button class="btn btn-primary" onclick="saveAllSettings()">Сохранить настройки</button>
             </div>
             <div id="settingsBackupBlock" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-soft)">
@@ -1633,11 +1637,10 @@ function sendApprovalDecision(approved, btnEl) {
     const bar = btnEl.closest(".claude-approval-bar");
     if (bar) bar.innerHTML = `<div class="claude-approval-title">${approved ? "✓ Подтверждено" : "✕ Отклонено"}</div>`;
   }
-  const inp = document.getElementById("chatInput");
+  const inp = document.getElementById("promptInput");
   if (inp) {
     inp.value = approved ? "Подтверждаю, выполняй." : "Отклоняю, не выполняй это действие.";
-    if (typeof sendMessage === "function") sendMessage();
-    else if (typeof sendMsg === "function") sendMsg();
+    if (typeof sendPrompt === "function") sendPrompt();
   }
 }
 
@@ -2557,6 +2560,26 @@ async function refreshSettings() {
     : "Google Chrome не найден";
 }
 
+
+async function testMikeVoiceNow() {
+  if (!api() || !api().ws_test_voice) return;
+  toast("Проверяю локальный голос Mike…");
+  const res = await api().ws_test_voice("");
+  if (res && res.ok) toast("Голос активен (FX: " + (res.voice_fx ? "вкл" : "выкл") + ")");
+  else toast("Ошибка голоса: " + ((res && res.error) || "нет данных"));
+}
+async function installRuslanBaritone() {
+  if (!api() || !api().ws_install_piper_voice) return;
+  toast("Скачиваю глубокий локальный голос Руслан (63 МБ)…");
+  const res = await api().ws_install_piper_voice("ru_RU-ruslan-medium");
+  if (res && res.ok) {
+    toast("Голос Руслан установлен и включён! Нажмите «Проверить голос».");
+    refreshSettings();
+  } else {
+    toast("Не удалось скачать: " + ((res && res.error) || "ошибка сети"));
+  }
+}
+
 async function saveAllSettings() {
   if (!api()) return;
   const changes = {};
@@ -3114,7 +3137,7 @@ async function understandScreenToChat() {
   toast("Читаю активное окно (OCR / Vision)…");
   const res = await api().ws_understand_screen("", true);
   if (res && res.ok && res.summary) {
-    const inp = document.getElementById("chatInput");
+    const inp = document.getElementById("promptInput");
     if (inp) {
       const prefix = inp.value.trim() ? inp.value.trim() + "\n\n" : "Посмотри, что у меня на экране и помоги разобраться:\n\n";
       inp.value = prefix + res.summary;
@@ -3186,7 +3209,7 @@ async function fixLastIdeCrash() {
     toast("Нет сохранённого краша для фикса");
     return;
   }
-  const inp = document.getElementById("ideGoalInput") || document.getElementById("chatInput");
+  const inp = document.getElementById("promptInput");
   if (inp) {
     inp.value = res.prompt;
     inp.focus();

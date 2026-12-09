@@ -879,6 +879,12 @@ class Api:
     def ws_suggest_extensions(self, project_root="", use_llm=True):
         return workspace_bridge.suggest_extensions(str(project_root or ""), use_llm=bool(use_llm))
 
+    def ws_test_voice(self, sample_text=""):
+        return workspace_bridge.test_voice(str(sample_text or ""))
+
+    def ws_install_piper_voice(self, voice_id="ru_RU-ruslan-medium"):
+        return workspace_bridge.install_piper_voice(str(voice_id or "ru_RU-ruslan-medium"))
+
     def ws_apply_proposed_extension(self, proposal):
         return workspace_bridge.apply_proposed_extension(proposal)
 

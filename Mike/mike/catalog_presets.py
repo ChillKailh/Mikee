@@ -502,7 +502,19 @@ def _sync_mcp_config_from_state(state: dict) -> None:
         for m in MCP_PRESETS
         if state["mcp"].get(m["id"], False)
     ]
-    config.MCP_SERVERS = {"servers": custom + enabled_presets}
+    custom_preset_ids = {c["id"] for c in state.get("custom_connectors", []) if isinstance(c, dict) and c.get("id")}
+    custom = [s for s in custom if s.get("name") not in custom_preset_ids and not str(s.get("name", "")).startswith("custom_conn_")]
+    enabled_custom_conns = [
+        {
+            "name": c["id"],
+            "command": c.get("command", ""),
+            "args": list(c.get("args") or []),
+            "keywords": [],
+        }
+        for c in state.get("custom_connectors", [])
+        if isinstance(c, dict) and c.get("id") and state["mcp"].get(c["id"], True) and c.get("command")
+    ]
+    config.MCP_SERVERS = {"servers": custom + enabled_presets + enabled_custom_conns}
 
 
 def get_active_rules_prompt(state_file: str = None) -> str:
@@ -575,9 +587,9 @@ def add_custom_rule(name: str, description: str, content: str, *, state_file: st
 def delete_custom_item(category: str, item_id: str, *, state_file: str = None) -> dict:
     """Удалить пользовательский навык или правило."""
     cat = str(category or "").strip().lower()
-    if cat not in ("skills", "rules"):
-        return {"ok": False, "error": "Удалять можно только пользовательские навыки или правила."}
-    csec = "custom_skills" if cat == "skills" else "custom_rules"
+    if cat not in ("skills", "rules", "mcp"):
+        return {"ok": False, "error": "Удалять можно только пользовательские навыки, правила или коннекторы."}
+    csec = {"skills": "custom_skills", "rules": "custom_rules", "mcp": "custom_connectors"}[cat]
     with _LOCK:
         state = _load_state(state_file)
         before = len(state[csec])
@@ -586,6 +598,8 @@ def delete_custom_item(category: str, item_id: str, *, state_file: str = None) -
         if len(state[csec]) == before:
             return {"ok": False, "error": "Пользовательская запись не найдена."}
         _save_state(state, state_file)
+    if cat == "mcp":
+        _sync_mcp_config_from_state(state)
     return {"ok": True, "deleted": item_id}
 
 
@@ -652,6 +666,7 @@ def add_custom_connector(
         st["custom_connectors"] = custom_conns
         st.setdefault("mcp", {})[cid] = True
         _save_state(st, path)
+    _sync_mcp_config_from_state(st)
     return {"ok": True, "connector": item}
 
 
