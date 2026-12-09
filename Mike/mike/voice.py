@@ -753,3 +753,33 @@ def transcribe(audio: np.ndarray, hint: bool = True) -> str:
     except Exception as e:
         print("распознавание:", e)
         return ""
+
+
+VOICE_CONTROL_COMMANDS = {
+    "pause": ("подожди", "подождите", "пауза", "wait", "hold on"),
+    "resume": ("продолжай", "продолжите", "дальше", "continue", "resume"),
+    "cancel": ("отмени", "отмена", "отменить", "cancel"),
+    "stop": ("остановись", "стоп", "хватит", "замолчи", "stop"),
+}
+
+
+def parse_voice_control_command(text: str) -> str:
+    """Распознать голосовую команду управления ('pause', 'resume', 'cancel', 'stop' или '')."""
+    clean = re.sub(r"[^\w\sа-яА-ЯёЁ]", " ", str(text or "").lower()).strip()
+    tokens = clean.split()
+    if not tokens or len(tokens) > 4:
+        return ""
+    for action, phrases in VOICE_CONTROL_COMMANDS.items():
+        for phrase in phrases:
+            if clean == phrase or clean.startswith(phrase + " ") or tokens[0] == phrase:
+                return action
+    return ""
+
+
+def split_bilingual_wake(text: str) -> tuple[bool, str]:
+    """Поддержка «Привет, Mike …» / «Hey Mike …» и обычного обращения по имени Mike."""
+    raw = str(text or "").strip()
+    m = re.match(r"^(?:привет|здравствуй|слушай|hey|hi|hello)[,\s]+(?:майк|mike|майкл)[,!.:\s]*(.*)$", raw, re.IGNORECASE)
+    if m:
+        return True, (m.group(1) or "").strip()
+    return split_wake(raw)
