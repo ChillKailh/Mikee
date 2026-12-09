@@ -44,7 +44,7 @@ def _save(data: dict, path: str) -> None:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def record_task(text: str, *, patterns_file: str = None, threshold: int = REPEAT_THRESHOLD) -> dict:
+def record_task(text: str, *, last_reply: str = "", patterns_file: str = None, threshold: int = REPEAT_THRESHOLD) -> dict:
     """Зафиксировать задачу пользователя; если она повторилась >= threshold раз — вернуть предложение навыка."""
     sig = normalize_task_signature(text)
     if len(sig) < 6:
@@ -64,7 +64,13 @@ def record_task(text: str, *, patterns_file: str = None, threshold: int = REPEAT
         rec["count"] = int(rec.get("count", 0)) + 1
         rec["sample"] = str(text or "").strip()[:180]
         rec["last_seen"] = now
-        if rec["count"] >= max(2, int(threshold)) and rec.get("status") == "tracking":
+        clean_reply = str(last_reply or "").strip()
+        if clean_reply:
+            rec["last_reply"] = clean_reply[:800]
+        if rec["count"] >= 2 and rec.get("last_reply") and len(rec["last_reply"]) <= 600:
+            rec["no_ai_ready"] = True
+        eff_threshold = 2 if rec.get("no_ai_ready") else max(2, int(threshold))
+        if rec["count"] >= eff_threshold and rec.get("status") == "tracking":
             rec["status"] = "suggested"
         patterns[sig] = rec
         _save(data, path)
@@ -142,3 +148,32 @@ def dismiss_suggestion(signature: str, *, patterns_file: str = None) -> dict:
         rec["status"] = "dismissed"
         _save(data, path)
     return {"ok": True, "dismissed": sig}
+
+
+def promote_to_no_ai(
+    signature: str,
+    *,
+    response: str = None,
+    patterns_file: str = None,
+    dict_file: str = None,
+) -> dict:
+    """Перенести повторяющийся запрос в локальный «Словарик без ИИ» в один клик."""
+    import no_ai_dict
+
+    sig = str(signature or "").strip()
+    path = patterns_file or _PATTERNS_FILE
+    with _LOCK:
+        data = _load(path)
+        rec = (data.get("patterns") or {}).get(sig)
+        if not rec:
+            return {"ok": False, "error": "Повторяющаяся задача не найдена."}
+        trigger = rec.get("sample") or sig
+        reply_text = str(response if response is not None else rec.get("last_reply") or "").strip()
+        if not reply_text:
+            return {"ok": False, "error": "Нет сохранённого ответа для словарика без ИИ — укажите текст ответа."}
+        rec["status"] = "promoted_no_ai"
+        rec["last_reply"] = reply_text[:800]
+        _save(data, path)
+
+    res = no_ai_dict.add_entry(trigger, reply_text, source="auto_pattern", dict_file=dict_file)
+    return {"ok": bool(res.get("ok")), "entry": res.get("entry"), "error": res.get("error", "")}

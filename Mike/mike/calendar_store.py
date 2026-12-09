@@ -241,6 +241,13 @@ class CalendarStore:
             ev["is_recurring"] = (ev.get("recurrence_rule") or "none") != "none"
         return all_rows[: int(limit)]
 
+    def move_event_date(self, event_id: str, new_date: str) -> dict:
+        eid = str(event_id or "").strip()
+        nd = self._norm_date(new_date)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("UPDATE events SET event_date = ? WHERE id = ?", (nd, eid))
+        return {"ok": cur.rowcount > 0, "id": eid, "event_date": nd}
+
     def delete_event(self, event_id: str) -> dict:
         eid = str(event_id or "").strip()
         with self._lock, self._connect() as conn:
@@ -555,10 +562,11 @@ class CalendarStore:
 class CalendarReminderService:
     """Тихий фоновый сервис напоминаний календаря (Windows Toast / callback + Telegram + утренний брифинг)."""
 
-    def __init__(self, store: CalendarStore = None, *, on_notify=None, briefing_hour: int = 8, poll_sec: float = 60.0):
+    def __init__(self, store: CalendarStore = None, *, on_notify=None, briefing_hour: int = 8, evening_hour: int = 21, poll_sec: float = 60.0):
         self.store = store or get_calendar_store()
         self.on_notify = on_notify
         self.briefing_hour = max(0, min(23, int(briefing_hour)))
+        self.evening_hour = max(0, min(23, int(evening_hour)))
         self.poll_sec = max(5.0, float(poll_sec))
         self._stop = threading.Event()
         self._thread = None
@@ -595,7 +603,19 @@ class CalendarReminderService:
                 briefing_sent = True
             self.store.set_meta("last_briefing_date", today_key)
 
-        return {"reminders_sent": sent_reminders, "briefing_sent": briefing_sent}
+        evening_sent = False
+        if now.hour >= self.evening_hour and self.store.get_meta("last_evening_review_date") != today_key:
+            try:
+                import daily_review
+                rev = daily_review.build_evening_review(today_key, cal_store=self.store)
+                if rev.get("ok") and rev.get("text"):
+                    self._deliver("Вечерний разбор дня Mike", rev["text"])
+                    evening_sent = True
+            except Exception:
+                pass
+            self.store.set_meta("last_evening_review_date", today_key)
+
+        return {"reminders_sent": sent_reminders, "briefing_sent": briefing_sent, "evening_sent": evening_sent}
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():

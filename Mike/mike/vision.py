@@ -166,3 +166,102 @@ def capture_screenshot_file(region=None, out_dir: str = "") -> dict:
         err = f"{err}; {exc2}" if err else str(exc2)
 
     return {"ok": False, "error": f"Не удалось сделать скриншот экрана: {err}"}
+
+
+def ocr_image_local(image_path: str) -> dict:
+    """Извлечь текст со скриншота 100% локально (pytesseract или встроенный Windows OCR через PowerShell)."""
+    import os
+    import subprocess
+    import sys
+
+    path = str(image_path or "").strip()
+    if not path or not os.path.isfile(path):
+        return {"ok": False, "text": "", "engine": "none", "error": "Файл изображения не найден."}
+
+    try:
+        import pytesseract  # type: ignore
+        from PIL import Image  # type: ignore
+        txt = pytesseract.image_to_string(Image.open(path), lang="rus+eng").strip()
+        if txt:
+            return {"ok": True, "text": txt[:4000], "engine": "pytesseract"}
+    except Exception:
+        pass
+
+    if sys.platform == "win32":
+        ps_script = (
+            "Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+            "$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]; "
+            "$null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]; "
+            "$null = [Windows.Media.Ocr.OcrEngine,Windows.Media.Ocr,ContentType=WindowsRuntime]; "
+            "function Await($op, $t) { "
+            "$m = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.IsGenericMethod })[0].MakeGenericMethod($t); "
+            "$task = $m.Invoke($null, @($op)); $task.Wait(); return $task.Result }; "
+            f"$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{path.replace(chr(39), chr(39)*2)}')) ([Windows.Storage.StorageFile]); "
+            "$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]); "
+            "$dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder]); "
+            "$bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]); "
+            "$eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); "
+            "$res = Await ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult]); "
+            "Write-Output $res.Text"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=8.0,
+            )
+            txt = (proc.stdout or "").strip()
+            if proc.returncode == 0 and txt:
+                return {"ok": True, "text": txt[:4000], "engine": "windows_ocr"}
+        except Exception:
+            pass
+
+    return {"ok": False, "text": "", "engine": "none", "error": "Локальный OCR недоступен."}
+
+
+def understand_screen(prompt: str = "", *, capture: bool = True, image_path: str = "") -> dict:
+    """Понять, что открыто на экране: скриншот + UIA + установленная Vision-модель или локальный OCR."""
+    shot_path = str(image_path or "").strip()
+    shot_info = {}
+    if capture and not shot_path:
+        shot_info = capture_screenshot_file()
+        if shot_info.get("ok"):
+            shot_path = shot_info.get("path", "")
+
+    uia = computer_control.inspect_active_window_uia()
+    active_title = uia.get("title", "") if isinstance(uia, dict) else ""
+    controls = uia.get("controls", []) if isinstance(uia, dict) else []
+
+    if shot_path and find_installed_vision_model():
+        vis_res = analyze_screen(
+            prompt or "Кратко опиши, что открыто на экране, и обрати внимание на ошибки или ключевые данные.",
+            image_path=shot_path,
+        )
+        if vis_res.get("ok"):
+            vis_res["screenshot_path"] = shot_path
+            return vis_res
+
+    ocr_res = ocr_image_local(shot_path) if shot_path else {"ok": False, "text": "", "engine": "none"}
+    parts = []
+    if active_title:
+        parts.append(f"Активное окно: {active_title}")
+    if ocr_res.get("text"):
+        parts.append("Текст на экране (локальный OCR):\n" + ocr_res["text"][:2500])
+    elif controls:
+        ctrl_names = [str(c.get("name") or "") for c in controls[:20] if isinstance(c, dict) and c.get("name")]
+        if ctrl_names:
+            parts.append("Элементы окна (UIA): " + "; ".join(ctrl_names))
+
+    context_text = "\n\n".join(parts) or "Не удалось прочитать экран (нет активного окна Windows или OCR)."
+    return {
+        "ok": bool(parts or shot_path),
+        "source": ocr_res.get("engine") if ocr_res.get("ok") else ("uia" if parts else "unavailable"),
+        "screenshot_path": shot_path,
+        "active_window": active_title,
+        "ocr_text": ocr_res.get("text", ""),
+        "uia": uia,
+        "summary": context_text,
+    }

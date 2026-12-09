@@ -1123,3 +1123,91 @@ def office_write_file(path: str, content: str = "", mode: str = "write", replace
 def office_run_powershell(script: str, timeout: int = 20, explicit_consent: bool = False, cwd: str = "") -> dict:
     import office_tools
     return office_tools.run_powershell(str(script or ""), timeout=int(timeout or 20), explicit_consent=bool(explicit_consent), cwd=str(cwd or "") or None)
+
+
+# === v16: Словарик без ИИ, Repo Map, Фикс крашей, Экран/OCR, Выделение, VRAM HUD, Итоги дня ===
+
+def no_ai_list() -> list:
+    import no_ai_dict
+    return no_ai_dict.list_entries()
+
+
+def no_ai_add(trigger: str, response: str, source: str = "manual") -> dict:
+    import no_ai_dict
+    return no_ai_dict.add_entry(str(trigger or ""), str(response or ""), source=str(source or "manual"))
+
+
+def no_ai_remove(trigger_or_key: str) -> dict:
+    import no_ai_dict
+    return no_ai_dict.remove_entry(str(trigger_or_key or ""))
+
+
+def no_ai_stats() -> dict:
+    import no_ai_dict
+    return no_ai_dict.get_stats()
+
+
+def pattern_promote_no_ai(signature: str, response: str = None) -> dict:
+    return pattern_learner.promote_to_no_ai(str(signature or ""), response=response)
+
+
+def get_repo_map(project_root: str) -> dict:
+    import repo_map
+    return repo_map.build_repo_map(str(project_root or ""))
+
+
+def create_mike_md(project_root: str) -> dict:
+    import repo_map
+    return repo_map.create_default_mike_md(str(project_root or ""))
+
+
+def run_project_cmd(project_root: str, command: str, timeout: int = 60) -> dict:
+    import crash_fixer
+    return crash_fixer.run_project_command(str(project_root or ""), str(command or ""), timeout=int(timeout or 60))
+
+
+def get_last_crash(project_root: str) -> dict:
+    import crash_fixer
+    c = crash_fixer.get_last_crash(str(project_root or ""))
+    return {"ok": bool(c), "crash": c}
+
+
+def build_crash_fix_prompt(project_root: str) -> dict:
+    import crash_fixer
+    prompt = crash_fixer.build_fix_prompt(str(project_root or ""))
+    return {"ok": bool(prompt), "prompt": prompt}
+
+
+def understand_screen(prompt: str = "", capture: bool = True) -> dict:
+    import vision
+    return vision.understand_screen(str(prompt or ""), capture=bool(capture))
+
+
+def run_selection_action(action: str, selected_text: str) -> dict:
+    import selection_actions
+    return selection_actions.execute_selection_action(str(action or ""), str(selected_text or ""))
+
+
+def vram_snapshot(force: bool = False) -> dict:
+    import vram_guard
+    return vram_guard.get_resource_snapshot(force=bool(force))
+
+
+def vram_unload_now() -> dict:
+    import local_llm
+    return local_llm.unload_model()
+
+
+def vram_auto_unload_config(enabled: bool = None, idle_minutes: int = None) -> dict:
+    import vram_guard
+    return vram_guard.get_idle_guard().configure(enabled=enabled, idle_minutes=idle_minutes)
+
+
+def get_daily_review(date_str: str = "") -> dict:
+    import daily_review
+    return daily_review.build_evening_review(str(date_str or "") or None)
+
+
+def carry_over_events(event_ids=None, to_date: str = "") -> dict:
+    import daily_review
+    return daily_review.carry_over_events(event_ids or [], to_date=str(to_date or "") or None)

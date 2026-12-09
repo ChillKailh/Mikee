@@ -47,6 +47,16 @@
     transition: color .15s, border-color .15s, background .15s;
   }
   .ico:hover { color: var(--text); border-color: var(--border-hi); background: #363632; }
+  .sel-actions {
+    display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+  }
+  .sel-chip {
+    border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+    border-radius: 999px; padding: 4px 10px; font-size: 11.5px; cursor: pointer;
+    font-family: inherit; transition: all .15s;
+  }
+  .sel-chip:hover { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
   #out {
     flex: 1; overflow: auto; padding: 14px 18px 16px;
     line-height: 1.55; white-space: pre-wrap; font-size: 13.5px;
@@ -83,9 +93,15 @@
     <input id="q" placeholder="Спросите Mike…" autocomplete="off">
     <button class="ico" id="close" title="Закрыть (Esc)">Esc</button>
   </div>
+  <div class="sel-actions" id="selActions">
+    <button class="sel-chip" data-act="explain">Объясни проще</button>
+    <button class="sel-chip" data-act="translate">Переведи RU↔EN</button>
+    <button class="sel-chip" data-act="study_card">В карточку SM-2</button>
+    <button class="sel-chip" data-act="calendar">В календарь</button>
+  </div>
   <div id="out"></div>
   <div class="foot">
-    <span>Ctrl+Alt+Q — быстрый вызов</span>
+    <span>Ctrl+Alt+Q — быстрый чат · Ctrl+Alt+M — выделенный текст</span>
     <a id="full">Открыть окно Mike</a>
   </div>
 <script>
@@ -115,6 +131,25 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') api() && api().quick_hide(); });
 $('close').onclick = () => api() && api().quick_hide();
 $('full').onclick = () => api() && api().quick_open_main();
+async function runSelAction(act) {
+  const t = $('q').value.trim();
+  if (!t || busy || !api()) {
+    $('out').innerHTML = '<span class="think">Сначала введите или вставьте выделенный текст в поле выше.</span>';
+    return;
+  }
+  busy = true; document.body.classList.add('busy');
+  $('out').innerHTML = '<span class="think">Выполняю…</span>';
+  try {
+    const a = await api().quick_selection_action(act, t);
+    $('out').innerHTML = a ? fmt(a) : '<span class="think">Готово.</span>';
+  } catch (e) {
+    $('out').textContent = 'Не получилось: ' + e;
+  }
+  busy = false; document.body.classList.remove('busy'); $('q').focus();
+}
+document.querySelectorAll('.sel-chip').forEach(btn => {
+  btn.onclick = () => runSelAction(btn.dataset.act);
+});
 window.addEventListener('pywebviewready', openQuick);
 </script>
 </body>

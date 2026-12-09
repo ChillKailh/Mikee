@@ -811,6 +811,66 @@ class Api:
     def ws_tg_test_message(self):
         return workspace_bridge.tg_test_message()
 
+    def quick_selection_action(self, action, text):
+        res = workspace_bridge.run_selection_action(str(action or ""), str(text or ""))
+        if not res.get("ok"):
+            return res.get("error") or "Не удалось выполнить действие."
+        if res.get("needs_llm") and res.get("prompt") and self._ui.on_quick:
+            return self._ui.on_quick(res["prompt"]) or ""
+        return res.get("reply") or "Готово."
+
+    def ws_no_ai_list(self):
+        return workspace_bridge.no_ai_list()
+
+    def ws_no_ai_add(self, trigger, response):
+        return workspace_bridge.no_ai_add(str(trigger or ""), str(response or ""))
+
+    def ws_no_ai_remove(self, trigger_or_key):
+        return workspace_bridge.no_ai_remove(str(trigger_or_key or ""))
+
+    def ws_no_ai_stats(self):
+        return workspace_bridge.no_ai_stats()
+
+    def ws_pattern_promote_no_ai(self, signature, response=None):
+        return workspace_bridge.pattern_promote_no_ai(str(signature or ""), response=response)
+
+    def ws_repo_map_symbols(self, project_root):
+        return workspace_bridge.get_repo_map(str(project_root or ""))
+
+    def ws_create_mike_md(self, project_root):
+        return workspace_bridge.create_mike_md(str(project_root or ""))
+
+    def ws_run_project_cmd(self, project_root, command, timeout=60):
+        return workspace_bridge.run_project_cmd(str(project_root or ""), str(command or ""), timeout=int(timeout or 60))
+
+    def ws_last_crash(self, project_root):
+        return workspace_bridge.get_last_crash(str(project_root or ""))
+
+    def ws_crash_fix_prompt(self, project_root):
+        return workspace_bridge.build_crash_fix_prompt(str(project_root or ""))
+
+    def ws_understand_screen(self, prompt="", capture=True):
+        return workspace_bridge.understand_screen(str(prompt or ""), capture=bool(capture))
+
+    def ws_selection_action(self, action, selected_text):
+        return workspace_bridge.run_selection_action(str(action or ""), str(selected_text or ""))
+
+    def ws_vram_snapshot(self, force=False):
+        return workspace_bridge.vram_snapshot(force=bool(force))
+
+    def ws_vram_unload(self):
+        return workspace_bridge.vram_unload_now()
+
+    def ws_vram_auto_unload_config(self, enabled=None, idle_minutes=None):
+        return workspace_bridge.vram_auto_unload_config(enabled=enabled, idle_minutes=idle_minutes)
+
+    def ws_daily_review(self, date_str=""):
+        return workspace_bridge.get_daily_review(str(date_str or ""))
+
+    def ws_carry_over_events(self, event_ids=None, to_date=""):
+        return workspace_bridge.carry_over_events(event_ids or [], to_date=str(to_date or ""))
+
+
 
 class UI:
     def __init__(self):

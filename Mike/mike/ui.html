@@ -478,6 +478,10 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       </button>
       <span class="chrome-status"><span class="dot" id="statusDot"></span><span id="statusText">Готов</span></span>
       <button class="pill pill-btn" id="issuesBadge" style="display:none" onclick="toggleIssuesDrawer()">⚠ Проблемы: 0</button>
+      <span class="pill" id="vramHudChip" style="display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)" title="Видеопамять GPU и активная модель Ollama">
+        <span id="vramHudText">VRAM · —</span>
+        <button class="btn btn-sm btn-ghost" onclick="unloadVramNow()" style="padding:1px 5px;font-size:10.5px" title="Выгрузить модель из VRAM">Выгрузить</button>
+      </span>
     </div>
     <div class="chrome-right">
       <button class="chrome-pill" id="ideTogglePill" onclick="toggleIdeSplit()" title="Переключить IDE-панель файлов">
@@ -682,6 +686,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 <button class="btn btn-sm btn-ghost" onclick="captureScreenshot()" title="Скриншот экрана → в чат" style="padding:3px 6px">
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                 </button>
+                <button class="btn btn-sm btn-ghost" onclick="understandScreenToChat()" title="Прочитать активное окно (OCR / Vision) и вставить контекст в чат" style="padding:3px 7px;font-size:11.5px">
+                  Глянь экран
+                </button>
                 <button class="btn btn-sm btn-ghost" onclick="dictateNow()" title="Голосовой ввод" style="padding:3px 6px">
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
                 </button>
@@ -723,7 +730,14 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 <option value="">Чекпоинты…</option>
               </select>
               <button class="btn btn-sm" onclick="rollbackCheckpoint()">Откат</button>
+              <button class="btn btn-sm" onclick="showRepoMap()" title="Показать автоматическую карту символов проекта">Карта</button>
+              <button class="btn btn-sm" onclick="createMikeMd()" title="Создать MIKE.md с правилами проекта">MIKE.md</button>
             </div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface)">
+            <input id="ideCmdInput" class="input" placeholder="Команда проекта (например: pytest или python main.py)" style="flex:1;height:28px;font-size:12px" onkeydown="if(event.key==='Enter') runIdeProjectCmd()">
+            <button class="btn btn-sm" onclick="runIdeProjectCmd()">Запустить</button>
+            <button class="btn btn-sm" id="ideFixCrashBtn" onclick="fixLastIdeCrash()" style="display:none;background:#7f1d1d;border-color:#b91c1c;color:#fecaca" title="Запустить агента Mike для фикса последнего падения">Починить краш</button>
           </div>
           <div class="ide-body"><div class="code-viewer" id="ideCodeView">// Выбери файл слева или запусти задачу в чате</div></div>
         </div>
@@ -829,6 +843,19 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
     <!-- ── Customize Hub (Skills / Rules / Connectors / Diagnostics) ── -->
     <section class="view" id="view-customize">
       <div class="panel-scroll"><div class="panel-container">
+        <div class="card" id="noAiDictCard" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">⚡ Словарик без ИИ <span id="noAiStatsBadge" class="badge-ok" style="font-weight:500"></span></h3>
+            <button class="btn btn-sm" onclick="refreshNoAiDict()">Обновить</button>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Мгновенные ответы на частые запросы без загрузки Ollama в VRAM (можно также сказать: «запомни без ии: вопрос -&gt; ответ»).</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <input id="noAiTriggerInput" class="input" placeholder="Фраза-триггер (например: расписание звонков)" style="flex:1;min-width:180px;height:30px;font-size:12px">
+            <input id="noAiResponseInput" class="input" placeholder="Мгновенный ответ без ИИ" style="flex:2;min-width:220px;height:30px;font-size:12px">
+            <button class="btn btn-sm" onclick="addNoAiEntry()">Добавить</button>
+          </div>
+          <div id="noAiDictList" style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto"></div>
+        </div>
         <div class="subtabs">
           <button class="subtab active" id="ctSkills" onclick="switchCustomizeTab('skills')">Навыки (Skills)</button>
           <button class="subtab" id="ctRules" onclick="switchCustomizeTab('rules')">Правила (MIKE.md)</button>
@@ -843,6 +870,14 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
     <!-- ── Calendar ── -->
     <section class="view" id="view-calendar">
       <div class="panel-scroll"><div class="panel-container">
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px">
+          <div>
+            <b>Вечерний разбор дня</b>
+            <div style="font-size:12px;color:var(--muted)">Сводка по календарю, конспектам, карточкам SM-2 и словарику без ИИ (работает локально и в /review в Telegram)</div>
+          </div>
+          <button class="btn btn-sm" onclick="showDailyReview()">Итоги дня</button>
+        </div>
+        <div class="card" id="calDailyReviewBox" style="display:none;white-space:pre-wrap;font-size:12.5px;line-height:1.55"></div>
         <div class="card" id="calPendingCard" style="display:none">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <h3 style="margin:0">📌 Найдено в записях — добавить в календарь?</h3>
@@ -2779,6 +2814,213 @@ async function scanHandnotes() {
     toast((res && res.error) || "Рукописные заметки не настроены");
   }
 }
+
+
+// === v16: VRAM HUD, Глянь экран, Repo Map + MIKE.md, Фикс крашей, Итоги дня, Словарик без ИИ ===
+async function refreshVramHud() {
+  const el = document.getElementById("vramHudText");
+  if (!el || !api() || typeof api().ws_vram_snapshot !== "function") return;
+  try {
+    const snap = await api().ws_vram_snapshot(false);
+    if (!snap || !snap.ok) return;
+    const parts = [];
+    if (snap.vram && snap.vram.available) {
+      parts.push(`VRAM ${(snap.vram.used_mb / 1024).toFixed(1)}/${(snap.vram.total_mb / 1024).toFixed(1)} ГБ`);
+    } else if (snap.ram && snap.ram.available) {
+      parts.push(`RAM ${snap.ram.used_gb}/${snap.ram.total_gb} ГБ`);
+    }
+    const mods = Array.isArray(snap.loaded_models) ? snap.loaded_models : [];
+    if (mods.length) {
+      parts.push(mods[0].name);
+    } else {
+      parts.push("VRAM свободна");
+    }
+    el.textContent = parts.join(" · ");
+  } catch (e) {}
+}
+
+async function unloadVramNow() {
+  if (!api() || typeof api().ws_vram_unload !== "function") return;
+  toast("Выгружаю модель из VRAM…");
+  const res = await api().ws_vram_unload();
+  toast(res && res.ok ? "Модель выгружена — VRAM свободна" : "Не удалось выгрузить модель");
+  refreshVramHud();
+}
+
+async function understandScreenToChat() {
+  if (!api() || typeof api().ws_understand_screen !== "function") return;
+  toast("Читаю активное окно (OCR / Vision)…");
+  const res = await api().ws_understand_screen("", true);
+  if (res && res.ok && res.summary) {
+    const inp = document.getElementById("chatInput");
+    if (inp) {
+      const prefix = inp.value.trim() ? inp.value.trim() + "\n\n" : "Посмотри, что у меня на экране и помоги разобраться:\n\n";
+      inp.value = prefix + res.summary;
+      inp.focus();
+    }
+    toast("Контекст экрана добавлен в поле чата");
+  } else {
+    toast((res && res.error) || "Не удалось прочитать экран");
+  }
+}
+
+async function showRepoMap() {
+  if (!api() || !activeProjectRoot || typeof api().ws_repo_map_symbols !== "function") {
+    toast("Сначала выберите папку проекта");
+    return;
+  }
+  const res = await api().ws_repo_map_symbols(activeProjectRoot);
+  const viewer = document.getElementById("ideCodeView");
+  if (res && res.ok && viewer) {
+    const header = `// Карта проекта (${res.files_indexed} из ${res.total_code_files} файлов)` +
+      (res.instructions && res.instructions.found ? ` · инструкции: ${res.instructions.file}` : " · MIKE.md не найден");
+    viewer.textContent = header + "\n\n" + (res.map_text || "(нет файлов кода)");
+    toast("Карта репозитория обновлена");
+  } else {
+    toast((res && res.error) || "Не удалось построить карту проекта");
+  }
+}
+
+async function createMikeMd() {
+  if (!api() || !activeProjectRoot || typeof api().ws_create_mike_md !== "function") {
+    toast("Сначала выберите папку проекта");
+    return;
+  }
+  const res = await api().ws_create_mike_md(activeProjectRoot);
+  toast((res && (res.message || res.error)) || "Готово");
+  if (res && res.ok) showRepoMap();
+}
+
+async function runIdeProjectCmd() {
+  const inp = document.getElementById("ideCmdInput");
+  const cmd = inp ? inp.value.trim() : "";
+  if (!cmd || !api() || !activeProjectRoot || typeof api().ws_run_project_cmd !== "function") {
+    toast("Укажите проект и команду для запуска");
+    return;
+  }
+  toast("Запускаю: " + cmd);
+  const res = await api().ws_run_project_cmd(activeProjectRoot, cmd, 60);
+  const viewer = document.getElementById("ideCodeView");
+  const fixBtn = document.getElementById("ideFixCrashBtn");
+  if (viewer) {
+    const out = [
+      `$ ${cmd}  (exit=${res.exit_code}, ${res.duration_sec || 0}s)`,
+      res.stdout || "",
+      res.stderr ? "\n[stderr]\n" + res.stderr : "",
+      res.error ? "\n[error] " + res.error : "",
+    ].join("\n").trim();
+    viewer.textContent = out;
+  }
+  if (fixBtn) {
+    fixBtn.style.display = (res && res.exit_code !== 0 && res.crash) ? "inline-flex" : "none";
+  }
+  toast(res && res.ok ? "Команда выполнена без ошибок" : "Команда упала — можно нажать «Починить краш»");
+}
+
+async function fixLastIdeCrash() {
+  if (!api() || !activeProjectRoot || typeof api().ws_crash_fix_prompt !== "function") return;
+  const res = await api().ws_crash_fix_prompt(activeProjectRoot);
+  if (!res || !res.ok || !res.prompt) {
+    toast("Нет сохранённого краша для фикса");
+    return;
+  }
+  const inp = document.getElementById("ideGoalInput") || document.getElementById("chatInput");
+  if (inp) {
+    inp.value = res.prompt;
+    inp.focus();
+  }
+  toast("Контекст падения подставлен — запускаю агента Mike");
+  if (typeof runIdeAgent === "function") {
+    runIdeAgent();
+  }
+}
+
+async function showDailyReview() {
+  if (!api() || typeof api().ws_daily_review !== "function") return;
+  const res = await api().ws_daily_review("");
+  const box = document.getElementById("calDailyReviewBox");
+  if (box && res && res.ok) {
+    box.textContent = res.text || "Итоги дня пока пусты.";
+    box.style.display = "block";
+  }
+}
+
+async function refreshNoAiDict() {
+  const listEl = document.getElementById("noAiDictList");
+  const badge = document.getElementById("noAiStatsBadge");
+  if (!listEl || !api() || typeof api().ws_no_ai_list !== "function") return;
+  const [items, stats] = await Promise.all([
+    api().ws_no_ai_list(),
+    typeof api().ws_no_ai_stats === "function" ? api().ws_no_ai_stats() : Promise.resolve(null),
+  ]);
+  if (badge && stats) {
+    badge.textContent = `${stats.entries_count || 0} зап. · сегодня ${stats.today_hits || 0}×`;
+  }
+  const arr = Array.isArray(items) ? items : [];
+  if (!arr.length) {
+    listEl.innerHTML = `<div style="font-size:12px;color:var(--muted)">Словарик пока пуст. Добавьте частый запрос выше или нажмите «В словарик без ИИ» у повторяющейся задачи.</div>`;
+    return;
+  }
+  listEl.innerHTML = arr.map(e => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)">
+      <div style="min-width:0;flex:1">
+        <div style="font-size:12px;font-weight:600">${escHtml(e.trigger)} <span style="color:var(--muted);font-weight:400">(${e.hits || 0}×)</span></div>
+        <div style="font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(e.response)}</div>
+      </div>
+      <button class="btn btn-sm btn-ghost" onclick="removeNoAiEntry(${JSON.stringify(e.key)})" title="Удалить">✕</button>
+    </div>
+  `).join("");
+}
+
+async function addNoAiEntry() {
+  const tEl = document.getElementById("noAiTriggerInput");
+  const rEl = document.getElementById("noAiResponseInput");
+  const trig = tEl ? tEl.value.trim() : "";
+  const resp = rEl ? rEl.value.trim() : "";
+  if (!trig || !resp || !api()) {
+    toast("Заполните фразу-триггер и ответ");
+    return;
+  }
+  const res = await api().ws_no_ai_add(trig, resp);
+  if (res && res.ok) {
+    if (tEl) tEl.value = "";
+    if (rEl) rEl.value = "";
+    toast("Добавлено в словарик без ИИ");
+    refreshNoAiDict();
+  } else {
+    toast((res && res.error) || "Не удалось добавить");
+  }
+}
+
+async function removeNoAiEntry(key) {
+  if (!api()) return;
+  await api().ws_no_ai_remove(key);
+  toast("Удалено из словарика без ИИ");
+  refreshNoAiDict();
+}
+
+async function promotePatternNoAi(signature, existingReply) {
+  if (!api() || typeof api().ws_pattern_promote_no_ai !== "function") return;
+  let resp = (existingReply || "").trim();
+  if (!resp) {
+    resp = (prompt("Какой мгновенный ответ без ИИ закрепить за этой фразой?") || "").trim();
+    if (!resp) return;
+  }
+  const res = await api().ws_pattern_promote_no_ai(signature, resp);
+  if (res && res.ok) {
+    toast("Перенесено в словарик без ИИ!");
+    refreshNoAiDict();
+    if (typeof loadCustomize === "function") loadCustomize();
+  } else {
+    toast((res && res.error) || "Не удалось перенести");
+  }
+}
+
+setInterval(() => { refreshVramHud(); }, 15000);
+window.addEventListener("pywebviewready", () => {
+  setTimeout(refreshVramHud, 600);
+  setTimeout(refreshNoAiDict, 1200);
+});
 
 </script>
 </body>

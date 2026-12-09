@@ -1085,6 +1085,35 @@ def try_local_command(text: str, voice: bool = False):
     t = re.sub(r"^(майк|mike)\s+", "", t)
     t = canonical_verbs(t)
 
+    # --- самообучаемый «Словарик без ИИ» (мгновенный ответ без нагрузки на VRAM) ---
+    try:
+        import no_ai_dict
+        _cmd_no_ai = no_ai_dict.parse_inline_command(text)
+        if _cmd_no_ai:
+            if _cmd_no_ai["action"] == "add":
+                _res = no_ai_dict.add_entry(_cmd_no_ai["trigger"], _cmd_no_ai["response"], source="voice" if voice else "chat")
+                if _res.get("ok"):
+                    return f"Запомнил в словарик без ИИ: «{_cmd_no_ai['trigger']}»."
+                return _res.get("error") or "Не удалось добавить запись."
+            if _cmd_no_ai["action"] == "remove":
+                _res = no_ai_dict.remove_entry(_cmd_no_ai["trigger"])
+                return f"Удалил из словарика без ИИ: «{_cmd_no_ai['trigger']}»." if _res.get("ok") else (_res.get("error") or "Запись не найдена.")
+        _hit = no_ai_dict.match(text)
+        if _hit and _hit.get("response"):
+            return str(_hit["response"])
+    except Exception:
+        pass
+
+    # --- быстрая команда «глянь экран / что на экране» ---
+    if re.search(r"^(?:глянь|посмотри|прочитай|что)\s+(?:на\s+)?экран(?:е)?(?:\s+|$)", t):
+        try:
+            import vision
+            _scr = vision.understand_screen(text, capture=True)
+            if _scr.get("ok") and _scr.get("summary"):
+                return str(_scr["summary"])
+        except Exception:
+            pass
+
     # --- голосовые команды управления процессом (Подожди / Продолжай / Отмени / Остановись) ---
     vctrl = parse_voice_control_command(t)
     if vctrl == "pause":
@@ -2849,6 +2878,12 @@ def _start_background_task(target, name, *args):
         return False
     if not started:
         print(f"[{name}] Mike завершает работу; операция не запущена.")
+    if started:
+        try:
+            import vram_guard
+            vram_guard.get_idle_guard().start()
+        except Exception:
+            pass
     return started
 
 

@@ -63,6 +63,11 @@ def handle_local_slash_command(text: str, *, cal_store=None, cards_store=None) -
     """Локальные слэш-команды Telegram-бота: /briefing, /cal, /study."""
     raw = str(text or "").strip()
     low = raw.lower()
+    if low in ("/review", "/evening", "/итоги"):
+        import daily_review
+        rev = daily_review.build_evening_review(cal_store=cal_store, cards_store=cards_store)
+        return rev.get("text") or "Итоги дня пока пусты."
+
     if low == "/briefing":
         import calendar_store
         st = cal_store or calendar_store.get_calendar_store()
