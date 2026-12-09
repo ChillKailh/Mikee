@@ -289,68 +289,105 @@ class TestMCPHubCleanup(unittest.TestCase):
         self.assertTrue(resource.closed)
 
     def test_mixed_partial_failure_rolls_back_failed_server_immediately_and_closes_healthy_once(self):
+        import types
+
         events = []
 
-        class TrackedResource:
-            def __init__(self, name):
-                self.name = name
+        class TrackedTransport:
+            def __init__(self, label):
+                self.label = label
                 self.close_count = 0
 
             async def __aenter__(self):
-                events.append(("enter", self.name))
+                events.append(("enter", f"{self.label}_transport"))
+                return (f"{self.label}_r", f"{self.label}_w")
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                self.close_count += 1
+                events.append(("exit", f"{self.label}_transport"))
+
+        class TrackedSession:
+            def __init__(self, read_stream, write_stream):
+                self.label = read_stream.split("_", 1)[0]
+                self.close_count = 0
+                sessions[self.label] = self
+
+            async def __aenter__(self):
+                events.append(("enter", f"{self.label}_session"))
                 return self
 
             async def __aexit__(self, exc_type, exc, traceback):
                 self.close_count += 1
-                events.append(("exit", self.name))
+                events.append(("exit", f"{self.label}_session"))
 
-        a_outer = TrackedResource("a_outer")
-        a_inner = TrackedResource("a_inner")
-        b_outer = TrackedResource("b_outer")
-        b_inner = TrackedResource("b_inner")
+            async def initialize(self):
+                if self.label == "a":
+                    raise RuntimeError("session init failed")
 
-        async def connect_with_stack(hub, server, server_stack):
-            if server["name"] == "server_a":
-                await server_stack.enter_async_context(a_outer)
-                await server_stack.enter_async_context(a_inner)
-                raise RuntimeError("session init failed")
-            await server_stack.enter_async_context(b_outer)
-            await server_stack.enter_async_context(b_inner)
-            fn_name, definition = mcp_connectors._mcp_tool_definition(
-                "server_b", "ping", {"type": "object", "properties": {}},
-            )
-            hub.sessions["server_b"] = object()
-            hub.tools.append(definition)
-            hub.tool_map[fn_name] = (server, "ping", hub.sessions["server_b"], True, "mcp")
+            async def list_tools(self):
+                tool = types.SimpleNamespace(
+                    name="ping", inputSchema={"type": "object", "properties": {}},
+                )
+                return types.SimpleNamespace(tools=[tool])
+
+        transports = {"cmd_a": TrackedTransport("a"), "cmd_b": TrackedTransport("b")}
+        sessions = {}
+
+        class FakeStdioParams:
+            def __init__(self, command, args, env=None, cwd=None):
+                self.command = command
+
+        def fake_stdio_client(params):
+            return transports[params.command]
+
+        fake_mcp = types.ModuleType("mcp")
+        fake_mcp.ClientSession = TrackedSession
+        fake_mcp.StdioServerParameters = FakeStdioParams
+        fake_mcp_client = types.ModuleType("mcp.client")
+        fake_mcp_stdio = types.ModuleType("mcp.client.stdio")
+        fake_mcp_stdio.stdio_client = fake_stdio_client
+        fake_mcp_http = types.ModuleType("mcp.client.streamable_http")
+        fake_mcp_http.streamable_http_client = mock.MagicMock()
 
         async def scenario():
             servers = [
-                {"name": "server_a", "readonly_tools": [], "include_tools": []},
-                {"name": "server_b", "readonly_tools": ["ping"], "include_tools": []},
+                {"name": "server_a", "transport": "stdio", "command": "cmd_a", "args": [],
+                 "cwd": "", "env": {}, "readonly_tools": [], "include_tools": []},
+                {"name": "server_b", "transport": "stdio", "command": "cmd_b", "args": [],
+                 "cwd": "", "env": {}, "readonly_tools": ["ping"], "include_tools": []},
             ]
             hub = mcp_connectors._Hub(servers)
-            with mock.patch.object(mcp_connectors._Hub, "_connect_with_stack", new=connect_with_stack):
+            with mock.patch.dict(sys.modules, {
+                "mcp": fake_mcp,
+                "mcp.client": fake_mcp_client,
+                "mcp.client.stdio": fake_mcp_stdio,
+                "mcp.client.streamable_http": fake_mcp_http,
+            }):
                 await hub.open()
-                # Ресурсы упавшего server_a закрыты в обратном порядке ещё до работы с server_b.
-                self.assertEqual([e for e in events if e[0] == "exit"], [("exit", "a_inner"), ("exit", "a_outer")])
-                self.assertEqual(a_outer.close_count, 1)
-                self.assertEqual(a_inner.close_count, 1)
+                # Ресурсы упавшего server_a закрыты в обратном порядке до работы с server_b.
+                self.assertEqual(
+                    [e for e in events if e[0] == "exit"],
+                    [("exit", "a_session"), ("exit", "a_transport")],
+                )
+                self.assertEqual(sessions["a"].close_count, 1)
+                self.assertEqual(transports["cmd_a"].close_count, 1)
                 # Здоровый server_b остаётся активным и доступен для вызовов.
-                self.assertEqual(b_outer.close_count, 0)
-                self.assertEqual(b_inner.close_count, 0)
+                self.assertEqual(sessions["b"].close_count, 0)
+                self.assertEqual(transports["cmd_b"].close_count, 0)
                 self.assertIn("mcp_server_b_ping", hub.tool_map)
                 self.assertNotIn("server_a", hub.sessions)
                 self.assertEqual(hub.failures, ["server_a"])
                 await hub.close()
 
         asyncio.run(scenario())
-        self.assertEqual(a_outer.close_count, 1)
-        self.assertEqual(a_inner.close_count, 1)
-        self.assertEqual(b_outer.close_count, 1)
-        self.assertEqual(b_inner.close_count, 1)
+        self.assertEqual(sessions["a"].close_count, 1)
+        self.assertEqual(transports["cmd_a"].close_count, 1)
+        self.assertEqual(sessions["b"].close_count, 1)
+        self.assertEqual(transports["cmd_b"].close_count, 1)
         self.assertEqual(
             [e for e in events if e[0] == "exit"],
-            [("exit", "a_inner"), ("exit", "a_outer"), ("exit", "b_inner"), ("exit", "b_outer")],
+            [("exit", "a_session"), ("exit", "a_transport"),
+             ("exit", "b_session"), ("exit", "b_transport")],
         )
 
 
