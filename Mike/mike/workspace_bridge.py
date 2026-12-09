@@ -252,15 +252,24 @@ def run_multi_agent(
     model: str = "",
     profile: str = None,
     runner=None,
+    project_root: str = "",
+    allow_edits: bool = False,
+    test_command: str = "",
 ) -> dict:
-    """Запустить динамическую мультиагентную систему Mike с учётом контекста проекта и квот ресурсов."""
+    """Запустить динамическую мультиагентную систему Mike с учётом контекста проекта, правок, тестов и квот ресурсов."""
     ctx_info = build_chat_context(project_id=project_id, question=task)
+    eff_root = str(project_root or "").strip()
+    if not eff_root and isinstance(ctx_info.get("project"), dict):
+        eff_root = str(ctx_info["project"].get("folder_path") or "").strip()
     coord = multi_agent.MultiAgentCoordinator(activity=get_activity(), runner=runner)
     res = coord.run_task(
         str(task or ""),
         model=str(model or "").strip() or None,
         context=ctx_info.get("system_extra", ""),
         profile=profile,
+        project_root=eff_root,
+        allow_edits=bool(allow_edits),
+        test_command=str(test_command or ""),
     )
     hooks.get_manager().emit(
         "on_multi_agent_done",
