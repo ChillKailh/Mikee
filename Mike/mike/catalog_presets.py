@@ -239,6 +239,22 @@ SKILL_PRESETS = [
         "triggers": ["коммит", "commit", "git", "ветка", "pr"],
         "prompt": "Перед коммитом проверь git diff, убедись что тесты зелёные, не трогай ветку main и пиши ясные сообщения коммитов.",
     },
+    {
+        "id": "skill_office_and_powershell",
+        "name": "Word, Excel, PowerShell и локальные файлы",
+        "title": "Word, Excel, PowerShell и локальные файлы",
+        "description": "Документация и правила создания/редактирования .docx, .xlsx, .ps1 и любых локальных файлов через office_tools.",
+        "default_enabled": True,
+        "triggers": ["word", "docx", "excel", "xlsx", "таблиц", "документ", "powershell", "ps1", "создай файл", "отредактируй файл"],
+        "prompt": (
+            "Для работы с файлами на ПК используй встроенные инструменты office_tools: "
+            "office_read_file (чтение .docx/.xlsx/.ps1/текста), office_create_docx / office_edit_docx (Word), "
+            "office_create_xlsx / office_edit_xlsx (Excel — используй настоящие формулы =SUM, =AVERAGE, =IF вместо ручных чисел), "
+            "office_write_file (создание/правка .ps1/.md/.txt/.csv/.json — .ps1 сохраняется в UTF-8 BOM), "
+            "run_powershell (только с явным разрешением пользователя, без деструктивных команд). "
+            "Перед правкой существующего документа сначала прочитай его через office_read_file."
+        ),
+    },
 ]
 
 
@@ -305,6 +321,20 @@ RULE_PRESETS = [
         "content": (
             "- Экранируй пользовательские строки перед вставкой в innerHTML.\n"
             "- Проверяй синтаксис JS и не допускай лишних перерисовок DOM в циклах."
+        ),
+    },
+    {
+        "id": "rule_office_file_safety",
+        "name": "Безопасность файлов, Word/Excel и PowerShell",
+        "title": "Безопасность файлов, Word/Excel и PowerShell",
+        "description": "Никогда не писать в системные папки, всегда читать файл перед правкой и использовать формулы в Excel.",
+        "default_enabled": True,
+        "content": (
+            "При создании или редактировании файлов (Word, Excel, PowerShell, текст): "
+            "1) Никогда не изменяй системные каталоги Windows; "
+            "2) Перед редактированием существующего файла обязательно прочитай его; "
+            "3) В Excel всегда пиши живые формулы (=SUM, =AVERAGE); "
+            "4) Для PowerShell-скриптов используй безопасные неразрушающие команды и кодировку UTF-8."
         ),
     },
 ]

@@ -745,6 +745,28 @@ class Api:
         ok = self._authorize_action("settings_save", [str(worktree_path or "")])
         return workspace_bridge.worktree_merge(str(project_root or ""), str(worktree_path or ""), explicit_consent=ok)
 
+    def ws_office_read(self, path, sheet=""):
+        return workspace_bridge.office_read(str(path or ""), str(sheet or ""))
+
+    def ws_office_create_docx(self, path, title="", paragraphs=None, tables=None):
+        return workspace_bridge.office_create_docx(str(path or ""), str(title or ""), paragraphs, tables)
+
+    def ws_office_edit_docx(self, path, replace_map=None, append_paragraphs=None, append_table=None):
+        return workspace_bridge.office_edit_docx(str(path or ""), replace_map, append_paragraphs, append_table)
+
+    def ws_office_create_xlsx(self, path, sheets=None):
+        return workspace_bridge.office_create_xlsx(str(path or ""), sheets)
+
+    def ws_office_edit_xlsx(self, path, sheet="", set_cells=None, append_rows=None):
+        return workspace_bridge.office_edit_xlsx(str(path or ""), str(sheet or ""), set_cells, append_rows)
+
+    def ws_office_write_file(self, path, content="", mode="write", replace_old="", replace_new=""):
+        return workspace_bridge.office_write_file(str(path or ""), str(content or ""), str(mode or "write"), str(replace_old or ""), str(replace_new or ""))
+
+    def ws_office_run_powershell(self, script, timeout=20, cwd=""):
+        ok = self._authorize_action("settings_save", [str(script or "")[:80]])
+        return workspace_bridge.office_run_powershell(str(script or ""), int(timeout or 20), explicit_consent=ok, cwd=str(cwd or ""))
+
     def ws_rec_status(self):
         return workspace_bridge.rec_status()
 

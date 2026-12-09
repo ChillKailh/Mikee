@@ -19,6 +19,7 @@ fastembed
 sqlite-vec
 pypdf
 python-docx
+openpyxl
 
 # Календарь (ICS) и конспекты с планшета (PDF)
 icalendar

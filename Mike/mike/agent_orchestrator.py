@@ -14,6 +14,7 @@ import chrome_control
 import computer_control
 import local_llm
 import performance
+import office_tools
 import study_engine
 import vision
 from tool_registry import ToolDescriptor, ToolRegistry
@@ -293,9 +294,123 @@ ORCHESTRATOR_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_read_file",
+            "description": "Прочитать локальный файл на ПК: Word (.docx), Excel (.xlsx), PowerShell (.ps1), текст, Markdown, CSV, JSON.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Полный или относительный путь к файлу"},
+                    "sheet": {"type": "string", "description": "Имя листа (только для .xlsx, опционально)"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_create_docx",
+            "description": "Создать новый документ Word (.docx) с заголовком, абзацами (# / ## / - списки) и таблицами.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к новому .docx файлу"},
+                    "title": {"type": "string", "description": "Заголовок документа"},
+                    "paragraphs": {"type": "array", "items": {"type": "string"}, "description": "Список абзацев / заголовков / пунктов"},
+                    "tables": {"type": "array", "description": "Список таблиц (каждая таблица — список строк)"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_edit_docx",
+            "description": "Отредактировать существующий Word (.docx): заменить текст (replace_map), дописать абзацы или таблицу.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к .docx файлу"},
+                    "replace_map": {"type": "object", "description": "Словарь замен {старый_текст: новый_текст}"},
+                    "append_paragraphs": {"type": "array", "items": {"type": "string"}, "description": "Абзацы для добавления в конец"},
+                    "append_table": {"type": "array", "description": "Таблица [[заголовки], [строка1], ...]"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_create_xlsx",
+            "description": "Создать Excel-таблицу (.xlsx) с листами, формулами (=SUM, =AVERAGE) и автошириной столбцов.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к новому .xlsx файлу"},
+                    "sheets": {"type": "object", "description": "Словарь {ИмяЛиста: [[строка1], [строка2]]}"},
+                },
+                "required": ["path", "sheets"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_edit_xlsx",
+            "description": "Отредактировать существующий Excel (.xlsx): обновить ячейки/формулы (set_cells) или дописать строки (append_rows).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к .xlsx файлу"},
+                    "sheet": {"type": "string", "description": "Имя листа (по умолчанию активный)"},
+                    "set_cells": {"type": "object", "description": "Словарь {A1: значение_или_формула}"},
+                    "append_rows": {"type": "array", "description": "Список строк для добавления"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "office_write_file",
+            "description": "Создать, дописать или точечно отредактировать локальный файл (.ps1, .txt, .md, .csv, .json, .py).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к файлу"},
+                    "content": {"type": "string", "description": "Содержимое файла (для write/append)"},
+                    "mode": {"type": "string", "description": "write | append | replace"},
+                    "replace_old": {"type": "string", "description": "Фрагмент для замены (при mode=replace)"},
+                    "replace_new": {"type": "string", "description": "Новый текст (при mode=replace)"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_powershell",
+            "description": "Безопасно выполнить PowerShell-скрипт на ПК (требует разрешения пользователя; опасные команды блокируются).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "script": {"type": "string", "description": "Команда или скрипт PowerShell"},
+                    "timeout": {"type": "integer", "description": "Таймаут в секундах (до 120)"},
+                },
+                "required": ["script"],
+            },
+        },
+    },
 ]
 
-_MUTATING_TOOLS = frozenset({"edit_project_file", "run_project_tests", "uia_click_control"})
+_MUTATING_TOOLS = frozenset({"edit_project_file", "run_project_tests", "uia_click_control", "office_create_docx", "office_edit_docx", "office_create_xlsx", "office_edit_xlsx", "office_write_file", "run_powershell"})
 _UNTRUSTED_READ_TOOLS = frozenset({"chrome_extract_text", "chrome_list_tabs"})
 
 
@@ -573,6 +688,60 @@ class AgentOrchestrator:
                 res = dict(res)
                 res.update(self._uia_hybrid_fallback(str(args.get("window_title") or ""), str(args.get("control_name") or "")))
             return res
+
+
+        if name == "office_read_file":
+            p = str(args.get("path") or "")
+            if p.lower().endswith(".xlsx") and args.get("sheet"):
+                return office_tools.read_xlsx(p, sheet=str(args.get("sheet") or ""))
+            return office_tools.read_local_file(p)
+
+        if name == "office_create_docx":
+            return office_tools.create_docx(
+                str(args.get("path") or ""),
+                title=str(args.get("title") or ""),
+                paragraphs=args.get("paragraphs") or [],
+                tables=args.get("tables") or [],
+            )
+
+        if name == "office_edit_docx":
+            return office_tools.edit_docx(
+                str(args.get("path") or ""),
+                replace_map=args.get("replace_map") or None,
+                append_paragraphs=args.get("append_paragraphs") or None,
+                append_table=args.get("append_table") or None,
+            )
+
+        if name == "office_create_xlsx":
+            return office_tools.create_xlsx(
+                str(args.get("path") or ""),
+                sheets=args.get("sheets") or {},
+            )
+
+        if name == "office_edit_xlsx":
+            return office_tools.edit_xlsx(
+                str(args.get("path") or ""),
+                sheet=str(args.get("sheet") or ""),
+                set_cells=args.get("set_cells") or None,
+                append_rows=args.get("append_rows") or None,
+            )
+
+        if name == "office_write_file":
+            return office_tools.write_local_file(
+                str(args.get("path") or ""),
+                content=str(args.get("content") or ""),
+                mode=str(args.get("mode") or "write"),
+                replace_old=str(args.get("replace_old") or ""),
+                replace_new=str(args.get("replace_new") or ""),
+            )
+
+        if name == "run_powershell":
+            return office_tools.run_powershell(
+                str(args.get("script") or ""),
+                timeout=int(args.get("timeout") or 20),
+                explicit_consent=bool(allow_mutations),
+                cwd=self.project_root or None,
+            )
 
         if name == "search_playbooks":
             if self.playbook_store is None:

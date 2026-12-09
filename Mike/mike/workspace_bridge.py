@@ -1080,3 +1080,43 @@ def worktree_discard(project_root: str, worktree_path: str) -> dict:
 def worktree_merge(project_root: str, worktree_path: str, explicit_consent: bool = False) -> dict:
     import git_worktree
     return git_worktree.merge_worktree(str(project_root or ""), str(worktree_path or ""), explicit_consent=bool(explicit_consent))
+
+
+# ── Офисные документы (Word, Excel, PowerShell, локальные файлы) ──
+
+def office_read(path: str, sheet: str = "") -> dict:
+    import office_tools
+    p = str(path or "")
+    if p.lower().endswith(".xlsx") and sheet:
+        return office_tools.read_xlsx(p, sheet=str(sheet))
+    return office_tools.read_local_file(p)
+
+
+def office_create_docx(path: str, title: str = "", paragraphs=None, tables=None) -> dict:
+    import office_tools
+    return office_tools.create_docx(str(path or ""), title=str(title or ""), paragraphs=paragraphs or [], tables=tables or [])
+
+
+def office_edit_docx(path: str, replace_map=None, append_paragraphs=None, append_table=None) -> dict:
+    import office_tools
+    return office_tools.edit_docx(str(path or ""), replace_map=replace_map, append_paragraphs=append_paragraphs, append_table=append_table)
+
+
+def office_create_xlsx(path: str, sheets=None) -> dict:
+    import office_tools
+    return office_tools.create_xlsx(str(path or ""), sheets=sheets or {})
+
+
+def office_edit_xlsx(path: str, sheet: str = "", set_cells=None, append_rows=None) -> dict:
+    import office_tools
+    return office_tools.edit_xlsx(str(path or ""), sheet=str(sheet or ""), set_cells=set_cells, append_rows=append_rows)
+
+
+def office_write_file(path: str, content: str = "", mode: str = "write", replace_old: str = "", replace_new: str = "") -> dict:
+    import office_tools
+    return office_tools.write_local_file(str(path or ""), content=str(content or ""), mode=str(mode or "write"), replace_old=str(replace_old or ""), replace_new=str(replace_new or ""))
+
+
+def office_run_powershell(script: str, timeout: int = 20, explicit_consent: bool = False, cwd: str = "") -> dict:
+    import office_tools
+    return office_tools.run_powershell(str(script or ""), timeout=int(timeout or 20), explicit_consent=bool(explicit_consent), cwd=str(cwd or "") or None)
