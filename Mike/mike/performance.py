@@ -42,6 +42,54 @@ PROFILES = {
 }
 
 
+
+def is_on_battery() -> bool:
+    """Проверить, работает ли ноутбук от батареи (Win32 GetSystemPowerStatus / Linux power_supply)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class SYSTEM_POWER_STATUS(ctypes.Structure):
+                _fields_ = [
+                    ("ACLineStatus", ctypes.c_byte),
+                    ("BatteryFlag", ctypes.c_byte),
+                    ("BatteryLifePercent", ctypes.c_byte),
+                    ("SystemStatusFlag", ctypes.c_byte),
+                    ("BatteryLifeTime", ctypes.c_ulong),
+                    ("BatteryFullLifeTime", ctypes.c_ulong),
+                ]
+
+            st = SYSTEM_POWER_STATUS()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+                return st.ACLineStatus == 0
+        except Exception:
+            return False
+    else:
+        ps_dir = "/sys/class/power_supply"
+        if os.path.isdir(ps_dir):
+            try:
+                for name in os.listdir(ps_dir):
+                    if name.startswith(("AC", "ADP", "ACAD")):
+                        online_p = os.path.join(ps_dir, name, "online")
+                        if os.path.isfile(online_p):
+                            with open(online_p, "r", encoding="utf-8") as f:
+                                return f.read().strip() == "0"
+            except Exception:
+                return False
+    return False
+
+
+def recommended_keep_alive(profile: str = None, *, on_battery: bool = None) -> str:
+    """Рекомендуемый OLLAMA keep_alive для быстрого освобождения VRAM при простое."""
+    bat = is_on_battery() if on_battery is None else bool(on_battery)
+    prof = "eco" if bat else get_profile(profile)
+    if prof == "eco":
+        return "60s"
+    if prof == "balanced":
+        return "2m"
+    return "5m"
+
+
 def get_profile(name: str = None) -> str:
     raw = str(name or getattr(config, "PERFORMANCE_PROFILE", "balanced") or "balanced").strip().lower()
     return raw if raw in PROFILES else "balanced"
@@ -146,9 +194,10 @@ def sample_resources() -> dict:
     }
 
 
-def recommend_execution_limits(profile: str = None, *, resources: dict = None) -> dict:
+def recommend_execution_limits(profile: str = None, *, resources: dict = None, on_battery: bool = None) -> dict:
     """Вычислить безопасные лимиты очереди/параллелизма без переключения выбранной модели."""
-    prof_key = get_profile(profile)
+    bat = is_on_battery() if on_battery is None else bool(on_battery)
+    prof_key = "eco" if (bat and profile is None) else get_profile(profile)
     spec = PROFILES[prof_key]
     res = resources if isinstance(resources, dict) else sample_resources()
 
@@ -156,6 +205,11 @@ def recommend_execution_limits(profile: str = None, *, resources: dict = None) -
     context_cap = spec["context_cap"]
     constrained = False
     reason = ""
+    if bat:
+        max_agents = 1
+        context_cap = min(context_cap, 4096)
+        constrained = True
+        reason = "Работа от батареи (режим экономии)"
 
     if res.get("ram_pct", 0.0) >= spec["throttle_ram_pct"]:
         max_agents = 1
@@ -181,6 +235,8 @@ def recommend_execution_limits(profile: str = None, *, resources: dict = None) -
         "context_cap": context_cap,
         "allow_parallel_heavy": spec["allow_parallel_heavy"] and not constrained,
         "constrained": constrained,
+        "on_battery": bat,
+        "keep_alive": recommended_keep_alive(prof_key, on_battery=bat),
         "reason": reason,
         "resources": res,
     }

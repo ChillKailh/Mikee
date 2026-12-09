@@ -177,9 +177,20 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
     if not math.isfinite(request_timeout) or request_timeout <= 0:
         raise LocalModelError("Тайм-аут запроса к Ollama должен быть положительным числом.")
     request_timeout = min(request_timeout, MAX_REQUEST_TIMEOUT)
+    eff_options = dict(options or {})
+    eff_keep_alive = getattr(config, "OLLAMA_KEEP_ALIVE", "60s")
+    try:
+        import performance as _perf
+        _lim = _perf.recommend_execution_limits()
+        if "num_ctx" not in eff_options and _lim.get("context_cap"):
+            eff_options["num_ctx"] = int(_lim["context_cap"])
+        if _lim.get("keep_alive"):
+            eff_keep_alive = _lim["keep_alive"]
+    except Exception:
+        pass
     data = {"model": model, "messages": messages, "stream": on_text is not None,
-            "keep_alive": getattr(config, "OLLAMA_KEEP_ALIVE", "5m"),
-            "think": bool(think), "options": options or {}}
+            "keep_alive": eff_keep_alive,
+            "think": bool(think), "options": eff_options}
     if tools:
         data["tools"] = tools
     req = urllib.request.Request(
@@ -371,3 +382,23 @@ def resolve_model(mode="default", *, chat_model=None, project_models=None, globa
     if isinstance(configured, dict) and configured.get(norm_mode):
         return str(configured[norm_mode])
     return str(getattr(config, "OLLAMA_MODEL", ""))
+
+
+def unload_model(model: str = None, *, timeout: float = 5.0) -> dict:
+    """Немедленно выгрузить локальную модель из VRAM (keep_alive=0), не удаляя её с диска."""
+    target = str(model or resolve_model("default") or config.OLLAMA_MODEL or "").strip()
+    if not target:
+        return {"ok": False, "error": "Не указана модель для выгрузки."}
+    payload = {"model": target, "messages": [], "keep_alive": 0}
+    req = urllib.request.Request(
+        config.OLLAMA_URL.rstrip("/") + "/api/chat",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=max(1.0, float(timeout))) as resp:
+            resp.read(4096)
+        return {"ok": True, "model": target, "unloaded": True}
+    except Exception as exc:
+        return {"ok": False, "model": target, "error": f"{type(exc).__name__}: {exc}"}

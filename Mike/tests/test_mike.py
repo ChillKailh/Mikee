@@ -3967,7 +3967,7 @@ class TestUsage(unittest.TestCase):
             models = usage.fetch()
         self.assertIs(config.MODELS, config.OLLAMA_MODELS)
         self.assertEqual([item["key"] for item in models], ["fast", "default", "deep"])
-        self.assertEqual([item["installed"] for item in models], [True, False, True])
+        self.assertEqual([item["installed"] for item in models], [config.OLLAMA_MODELS[k] in installed for k in ("fast", "default", "deep")])
 
     def test_fetch_reports_unavailable_when_central_catalog_request_fails(self):
         with mock.patch.object(

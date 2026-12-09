@@ -22,20 +22,33 @@ class TestInstallerSetup(unittest.TestCase):
             self.assertIn("ollama.com", diag["ollama_download_url"])
 
     def test_apply_wizard_choices_persists_models_and_silent_startup(self):
-        with tempfile.TemporaryDirectory() as d:
-            sf = os.path.join(d, "settings.json")
-            res = mike_setup.apply_wizard_choices(
-                fast_model="qwen3.5:2b-q4_K_M",
-                default_model="qwen3.5:4b-q4_K_M",
-                deep_model="qwen3.5:9b-q4_K_M",
-                tts_engine="piper",
-                voice_activation="wake",
-                voice_lang="ru",
-                settings_file=sf,
-            )
-            self.assertTrue(res["ok"])
-            self.assertTrue(res["saved"]["SILENT_STARTUP"])
-            self.assertEqual(res["saved"]["OLLAMA_DEEP_MODEL"], "qwen3.5:9b-q4_K_M")
+        cfg = mike_setup.config
+        saved_models = dict(cfg.OLLAMA_MODELS)
+        saved_attrs = {
+            k: getattr(cfg, k)
+            for k in ("OLLAMA_MODEL", "OLLAMA_VISION_MODEL", "CODE_MODEL", "TTS_ENGINE", "WAKE_ENABLED", "SILENT_STARTUP", "VOICE_LANG")
+            if hasattr(cfg, k)
+        }
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                sf = os.path.join(d, "settings.json")
+                res = mike_setup.apply_wizard_choices(
+                    fast_model="qwen3.5:2b-q4_K_M",
+                    default_model="qwen3.5:4b-q4_K_M",
+                    deep_model="qwen3.5:9b-q4_K_M",
+                    tts_engine="piper",
+                    voice_activation="wake",
+                    voice_lang="ru",
+                    settings_file=sf,
+                )
+                self.assertTrue(res["ok"])
+                self.assertTrue(res["saved"]["SILENT_STARTUP"])
+                self.assertEqual(res["saved"]["OLLAMA_DEEP_MODEL"], "qwen3.5:9b-q4_K_M")
+        finally:
+            cfg.OLLAMA_MODELS.clear()
+            cfg.OLLAMA_MODELS.update(saved_models)
+            for k, v in saved_attrs.items():
+                setattr(cfg, k, v)
 
     def test_installer_files_present_and_preserve_user_data(self):
         self.assertTrue(os.path.isfile(os.path.join(INSTALLER_DIR, "mike.spec")))

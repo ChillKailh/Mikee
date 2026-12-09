@@ -550,6 +550,9 @@ class Api:
     def ws_diagnostics(self):
         return workspace_bridge.run_diagnostics()
 
+    def ws_unload_model(self, model=None):
+        return workspace_bridge.unload_model(model=model)
+
     def ws_run_plan_and_execute(self, goal, project_id=None, project_root="", model="", allow_mutations=False, test_command=""):
         consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
         return workspace_bridge.run_plan_and_execute(

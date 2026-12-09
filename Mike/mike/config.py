@@ -20,7 +20,7 @@ OVERLAY_ENABLED = True        # плашка «слушаю» на экране
 OVERLAY_STATES = ("listening", "thinking", "speaking")   # пока Mike говорит — плашка с кнопкой «стоп»
 
 # Активация по слову
-WAKE_ENABLED = True
+WAKE_ENABLED = False
 WAKE_WORDS = ["майк", "mike", "майкл", "маик", "майка", "мэйк", "майки", "майкс"]
 WAKE_MODEL = "tiny"           # быстрая модель для проверки «это Майк?»
 VAD_THRESHOLD = 0.45          # уверенность детектора речи (0..1); выше = строже, меньше ложных
@@ -78,17 +78,18 @@ VOICE_CONTINUOUS_MODE = False      # непрерывный разговор с 
 # Все текстовые и визуальные запросы обрабатываются локальной Ollama.
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = {
-    "fast": "qwen3.5:2b-q4_K_M",
-    "default": "qwen3.5:4b-q4_K_M",
+    "fast": "qwen3.5:4b-q4km",
+    "default": "qwen3.5:4b-q4km",
     "deep": "qwen3.5:9b-q4_K_M",
 }
-OLLAMA_CONTEXT_BY_LEVEL = {"fast": 8192, "default": 8192, "deep": 4096}
+OLLAMA_CONTEXT_BY_LEVEL = {"fast": 4096, "default": 4096, "deep": 6144}
 OLLAMA_MODEL = OLLAMA_MODELS["default"]
 OLLAMA_VISION_MODEL = OLLAMA_MODELS["default"]
 OLLAMA_TIMEOUT = 300
-OLLAMA_CONTEXT = 8192
-CODE_OLLAMA_CONTEXT = 8192
-OLLAMA_KEEP_ALIVE = "2m"
+OLLAMA_CONTEXT = 4096
+CODE_OLLAMA_CONTEXT = 6144
+OLLAMA_KEEP_ALIVE = "60s"
+KB_SYNC_DEBOUNCE_SEC = 90
 MCP_SERVERS = {"servers": []}
 CODE_USER_MCP = True
 INTEGRATION_PATTERN = (
@@ -310,7 +311,7 @@ SILENT_STARTUP = True         # полностью тихий запуск в ф
 MORNING_BRIEFING = False      # автоозвучка утренней сводки при старте выключена для тихого запуска
 UI_THEME = "auto"             # тема интерфейса: "light", "dark", "auto" (как в Windows)
 UI_ACCENT = "#d97757"         # цветовой акцент интерфейса
-PERFORMANCE_PROFILE = "balanced"  # профиль производительности: "eco", "balanced", "max"
+PERFORMANCE_PROFILE = "eco"  # профиль производительности: "eco", "balanced", "max"
 NETWORK_ENABLED = True        # разрешён ли выход в интернет для веб-инструментов в обычной работе
 VISION_MODE = "on_demand"     # режим компьютерного зрения: "on_demand", "task", "continuous"
 VISION_MODEL = OLLAMA_VISION_MODEL  # совместимость: Vision полностью локальный

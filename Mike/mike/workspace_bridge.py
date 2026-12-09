@@ -645,3 +645,9 @@ def run_diagnostics() -> dict:
         "checks": checks,
         "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
     }
+
+
+def unload_model(model: str = None) -> dict:
+    """Выгрузить текущую или указанную модель Ollama из VRAM (keep_alive=0)."""
+    target = str(model or "").strip() or None
+    return local_llm.unload_model(model=target)

@@ -21,6 +21,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import config
 
 import numpy as np
 
@@ -697,13 +698,19 @@ class Service:
         if kb is not None and hasattr(kb.embed, "warm"):
             kb.embed.warm()
 
-    def sync_soon(self, full: bool = False):
-        """Обновить индекс сейчас: после ответа Mike — только память, заметки и историю;
-        full=True — ещё и ваши папки (обход папок дороже, обычно раз в 10 минут)."""
+    def sync_soon(self, full: bool = False, force: bool = False):
+        """Обновить индекс с debounce (по умолчанию не чаще раза в KB_SYNC_DEBOUNCE_SEC секунд при обычных ответах)."""
+        now = time.monotonic()
+        debounce = max(0.0, float(getattr(config, "KB_SYNC_DEBOUNCE_SEC", 90) or 0))
         with self._lifecycle_lock:
+            last_req = getattr(self, "_last_sync_soon_ts", 0.0)
+            if not full and not force and debounce > 0 and last_req > 0 and (now - last_req) < debounce:
+                return False
+            self._last_sync_soon_ts = now
             self._full = self._full or full
             wake_event = self._wake
         wake_event.set()
+        return True
 
     def _loop(self, delay, every, full_every, stop_event, wake_event):
         if stop_event.wait(delay):   # не мешаем запуску Mike

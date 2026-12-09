@@ -434,6 +434,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
           <div id="chromeVisionInfo" style="margin-top:8px;font-size:12px;color:var(--muted)"></div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-sm" id="visionToggleBtn" onclick="toggleVisionCapture()">Наблюдение экрана: выкл</button>
+            <button class="btn btn-sm" id="unloadModelBtn" onclick="unloadOllamaModel()">Выгрузить модель из VRAM</button>
           </div>
         </div>
         <div class="card">
@@ -468,6 +469,8 @@ let pendingAttachments = [];
 let legacyMessages = [];
 let streamingBubbleEl = null;
 let streamingBuffer = "";
+let streamRenderTimer = null;
+let visibleMsgLimit = 40;
 let visionActive = false;
 
 function escHtml(s) {
@@ -582,16 +585,31 @@ function onStreamStart(info) {
   if (sc) sc.scrollTop = sc.scrollHeight;
 }
 
-function onStreamDelta(chunk) {
-  if (!streamingBubbleEl) onStreamStart({});
-  streamingBuffer += String(chunk || "");
+function flushStreamRender() {
+  streamRenderTimer = null;
+  if (!streamingBubbleEl) return;
   const body = streamingBubbleEl.querySelector(".msg-body");
   if (body) body.innerHTML = renderMarkdown(streamingBuffer) + '<span class="stream-cursor"></span>';
   const sc = document.getElementById("chatScroll");
   if (sc) sc.scrollTop = sc.scrollHeight;
 }
 
+function onStreamDelta(chunk) {
+  if (!streamingBubbleEl) onStreamStart({});
+  streamingBuffer += String(chunk || "");
+  if (!streamRenderTimer) {
+    streamRenderTimer = setTimeout(() => {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(flushStreamRender);
+      } else {
+        flushStreamRender();
+      }
+    }, 50);
+  }
+}
+
 function onStreamEnd(info) {
+  if (streamRenderTimer) { clearTimeout(streamRenderTimer); streamRenderTimer = null; }
   if (streamingBubbleEl) {
     const body = streamingBubbleEl.querySelector(".msg-body");
     const headSpan = streamingBubbleEl.querySelector(".msg-head span");
@@ -697,14 +715,28 @@ async function resolveCodeApproval(id, decision) {
   await api().code_action("approve", { id, decision });
 }
 
+function showOlderMessages() {
+  visibleMsgLimit += 40;
+  renderMessages(legacyMessages);
+}
+
 function renderMessages(list) {
   const box = document.getElementById("chatMessages");
   box.innerHTML = "";
-  if (!(list || []).length) {
+  const all = Array.isArray(list) ? list : [];
+  if (!all.length) {
     box.innerHTML = `<div class="empty-hero"><h2>Чем помочь сегодня?</h2><p>Mike работает локально на ваших моделях Ollama. Перетащите файлы, вставьте скриншот или переключитесь в IDE.</p></div>`;
     return;
   }
-  (list || []).forEach(m => {
+  const hiddenCount = Math.max(0, all.length - visibleMsgLimit);
+  if (hiddenCount > 0) {
+    const moreWrap = document.createElement("div");
+    moreWrap.style.cssText = "text-align:center;margin-bottom:8px;";
+    moreWrap.innerHTML = `<button class="btn btn-sm" onclick="showOlderMessages()">Показать ранние (${hiddenCount})</button>`;
+    box.appendChild(moreWrap);
+  }
+  const slice = hiddenCount > 0 ? all.slice(hiddenCount) : all;
+  slice.forEach(m => {
     const div = document.createElement("div");
     div.className = "msg " + (m.role === "user" ? "user" : "assistant");
     const who = m.role === "user" ? "Вы" : "Mike";
@@ -804,6 +836,7 @@ async function newChat(category) {
 
 async function openChat(id) {
   if (!api() || !id) return;
+  if (activeChatId !== id) visibleMsgLimit = 40;
   activeChatId = id;
   const data = await api().ws_get_chat(id);
   if (data) {
@@ -1153,6 +1186,18 @@ async function refreshActivity() {
       </div>`;
     el.appendChild(row);
   });
+}
+
+async function unloadOllamaModel() {
+  if (!api()) return;
+  const sel = document.getElementById("modelSelect");
+  const model = sel && sel.value ? sel.value : null;
+  const res = await api().ws_unload_model(model);
+  if (res && res.ok) {
+    toast(`Модель ${res.model || ""} выгружена из VRAM`);
+  } else {
+    toast((res && res.error) ? `Не удалось выгрузить: ${res.error}` : "Не удалось выгрузить модель");
+  }
 }
 
 async function toggleVisionCapture() {
