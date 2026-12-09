@@ -114,12 +114,13 @@ try:
         print("автозапуск: запись в автозагрузке восстановлена")
 except Exception as _e:
     print("автозапуск:", _e)
-import apps
+import apps  # noqa: F401
 import audio_devices
 import builtin
 import code_agent
 import local_code
 import local_llm
+import mike_helpers
 import agent_extensions
 import mcp_connectors
 import commands_help
@@ -868,34 +869,11 @@ def start_teach(desc: str) -> str:
 
 # «выключи»/«отключи» тоже в списке: иначе их похожесть на «включи» подменила бы смысл на противоположный
 def app_match(name: str):
-    """Программа по названию: config.APPS, затем ярлыки меню «Пуск» (apps.py),
-    допускаем неточное распознавание («блакнот», «телеграмм»)."""
-    target, _ = apps.find(name)
-    if target:
-        return target
-    words = name.split()
-    for key, cmd in config.APPS.items():
-        if any(difflib.SequenceMatcher(None, w, key).ratio() >= 0.8 for w in words):
-            return cmd
-    return None
+    return mike_helpers.app_match(name)
 
 
 def open_app_target(name: str, target: str, *, explicit_consent=False) -> str:
-    """Open a resolved application only after the shared permission decision."""
-    descriptor = tool_registry.ToolDescriptor(
-        "desktop.app_open", "desktop", "system", title="Открыть приложение",
-    )
-    decision = tool_registry.PERMISSIONS.evaluate_descriptor(
-        descriptor, explicit_consent=explicit_consent,
-    )
-    if not decision.authorized:
-        return "Необходимо явное разрешение, чтобы открыть приложение."
-    try:
-        # Keep ShellExecute semantics for paths, installed apps and ms-settings: URIs.
-        os.startfile(target)
-        return f"Открываю {name}."
-    except Exception as exc:
-        return f"Не получилось открыть {name}: {exc}"
+    return mike_helpers.open_app_target(name, target, explicit_consent=explicit_consent, opener=os.startfile)
 
 
 def reminder_alert(text: str):
@@ -1667,8 +1645,7 @@ def _save_and_open(content: str, ext: str, app: str, title: str, explicit_consen
 
 
 def _strip_fences(s: str) -> str:
-    m = re.search(r"```[\w+#-]*\n(.*?)```", s, re.S)
-    return (m.group(1) if m else s).strip()
+    return mike_helpers.strip_markdown_fences(s)
 
 
 def write_to_app_command(t: str, text: str, explicit_consent=False):
@@ -2311,31 +2288,7 @@ def summarize_transcript(text: str, kind: str) -> str:
 
 
 def save_lecture_docx(title: str, kind: str, secs: int, summary: str, transcript: str) -> str:
-    import docx
-    os.makedirs(LECTURES_DIR, exist_ok=True)
-    stem = re.sub(r"[^\w\- .]+", "", title).strip()[:60] or kind
-    path = os.path.join(LECTURES_DIR, f"{stem} {datetime.datetime.now():%d.%m %H-%M}.docx")
-    d = docx.Document()
-    d.add_heading(title, 0)
-    d.add_paragraph(f"{kind.capitalize()} · {datetime.datetime.now():%d.%m.%Y} · {builtin.fmt_duration(secs)} · "
-                    "расшифровка GigaAM, конспект локальной модели")
-    d.add_heading("Конспект", 1)
-    for line in summary.splitlines():
-        s = line.strip()
-        if not s:
-            continue
-        if re.match(r"^#+\s", s):
-            d.add_heading(re.sub(r"^#+\s*", "", s), 2)
-        elif re.match(r"^[-•*]\s", s):
-            d.add_paragraph(re.sub(r"^[-•*]\s*", "", s).replace("**", ""), style="List Bullet")
-        else:
-            d.add_paragraph(s.replace("**", ""))
-    d.add_heading("Полная расшифровка", 1)
-    sentences = re.split(r"(?<=[.!?])\s+", transcript)
-    for i in range(0, len(sentences), 6):           # абзацы по ~6 предложений — читать легче
-        d.add_paragraph(" ".join(sentences[i:i + 6]))
-    d.save(path)
-    return path
+    return mike_helpers.save_lecture_docx(title, kind, secs, summary, transcript, lectures_dir=LECTURES_DIR)
 
 
 from commands_pc import APP_WORDS, ORDINALS, _app_key, file_command, open_found, pc_command, sound_command  # noqa: E402,F401 — звук, файлы, нагрузка
