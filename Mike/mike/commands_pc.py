@@ -307,4 +307,62 @@ def pc_command(t: str, explicit_consent=False):
             return res.get("error") or "Не удалось выполнить поиск в фоновом браузере."
         snippet = str(res.get("text") or "").strip()[:320]
         return f"Нашёл в фоновом браузере ({res.get('title') or res.get('url')}): {snippet}" if snippet else (res.get("note") or "Открыто в фоновом браузере.")
+    if re.search(r"(?:включи|начни|запусти)\s+запись\s+(?:пар|пары|лекци[ию]|урок)", t):
+        import recording_studio
+        with_sys = bool(re.search(r"звук\w*\s+(?:пк|компьютер|систем)", t))
+        res = recording_studio.get_recording_studio().start(mode="lecture", include_system_audio=with_sys)
+        return res.get("message") or res.get("error") or "Не удалось начать запись пар."
+    if re.search(r"(?:включи|начни|запусти)\s+запись\s+мысл", t):
+        import recording_studio
+        res = recording_studio.get_recording_studio().start(mode="thoughts", include_system_audio=False)
+        return res.get("message") or res.get("error") or "Не удалось начать запись мыслей."
+    m_mark = re.search(r"(?:новая\s+пара|поставь\s+метку)(?:\s+(.+))?", t)
+    if m_mark:
+        import recording_studio
+        lbl = (m_mark.group(1) or "").strip()
+        res = recording_studio.get_recording_studio().add_marker(lbl)
+        if res.get("ok"):
+            m = res["marker"]
+            return f"Метка «{m['label']}» добавлена на {m.get('offset_sec', 0)} сек."
+        return res.get("error") or "Сейчас запись не идёт."
+    if re.search(r"(?:останови|заверши|стоп)\s+запись(?:\s+(?:пар|лекци|мысл))?", t):
+        import recording_studio
+        res = recording_studio.get_recording_studio().stop()
+        if res.get("ok"):
+            return f"Запись остановлена ({res.get('duration_sec', 0)} сек). Откройте вкладку «Запись» в Mike для разбора."
+        return res.get("error") or "Сейчас запись не идёт."
+    if re.search(r"(?:что\s+в\s+календар[ея]|календарь\s+на\s+(сегодня|завтра)|покажи\s+календарь)", t):
+        import datetime
+        import calendar_store
+        day = datetime.date.today()
+        if "завтра" in t:
+            day = day + datetime.timedelta(days=1)
+        return calendar_store.get_calendar_store().get_day_digest(day.isoformat())
+    m_cal_add = re.search(r"добавь\s+в\s+календарь\s+(.+)", t)
+    if m_cal_add:
+        import datetime
+        import calendar_store
+        raw = m_cal_add.group(1).strip()
+        day = datetime.date.today()
+        if "завтра" in raw:
+            day = day + datetime.timedelta(days=1)
+            raw = re.sub(r"\bна\s+завтра\b|\bзавтра\b", "", raw).strip()
+        elif "послезавтра" in raw:
+            day = day + datetime.timedelta(days=2)
+            raw = re.sub(r"\bна\s+послезавтра\b|\bпослезавтра\b", "", raw).strip()
+        m_tm = re.search(r"\b(?:в\s+)?(\d{1,2}[:.]\d{2})\b", raw)
+        start_time = m_tm.group(1).replace(".", ":") if m_tm else ""
+        if m_tm:
+            raw = (raw[:m_tm.start()] + " " + raw[m_tm.end():]).strip()
+        res = calendar_store.get_calendar_store().add_event(
+            title=raw or "Событие",
+            event_date=day.isoformat(),
+            start_time=start_time,
+            source="voice",
+        )
+        if res.get("ok"):
+            ev = res["event"]
+            tm = f" в {ev['start_time']}" if ev.get("start_time") else ""
+            return f"Добавил в календарь на {ev['event_date']}{tm}: {ev['title']}."
+        return res.get("error") or "Не удалось добавить событие в календарь."
     return None

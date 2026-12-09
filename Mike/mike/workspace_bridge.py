@@ -22,6 +22,10 @@ import catalog_presets
 import hotkey_ptt
 import issue_watcher
 import pc_modes
+import calendar_store
+import pattern_learner
+import recording_studio
+import telegram_bridge
 from workspace_store import WorkspaceStore
 
 _STORE = None
@@ -796,3 +800,190 @@ def run_architect_coder(
         allow_mutations=bool(allow_mutations),
         test_command=str(test_command or ""),
     )
+
+
+# ── Календарь Mike ──────────────────────────────────────────────────────────
+
+def calendar_list(month: str = "", event_date: str = "") -> dict:
+    store = calendar_store.get_calendar_store()
+    return {
+        "events": store.list_events(
+            month=str(month or "").strip() or None,
+            event_date=str(event_date or "").strip() or None,
+        ),
+        "pending": store.list_pending_events(),
+    }
+
+
+def calendar_add(payload: dict) -> dict:
+    data = payload if isinstance(payload, dict) else {}
+    store = calendar_store.get_calendar_store()
+    return store.add_event(
+        title=str(data.get("title") or ""),
+        event_date=str(data.get("event_date") or ""),
+        start_time=str(data.get("start_time") or ""),
+        end_time=str(data.get("end_time") or ""),
+        description=str(data.get("description") or ""),
+        category=str(data.get("category") or "general"),
+        remind_before_min=int(data.get("remind_before_min") or 30),
+        source=str(data.get("source") or "manual"),
+    )
+
+
+def calendar_delete(event_id: int) -> dict:
+    return calendar_store.get_calendar_store().delete_event(int(event_id))
+
+
+def calendar_pending() -> list:
+    return calendar_store.get_calendar_store().list_pending_events()
+
+
+def calendar_approve_pending(pending_id: int) -> dict:
+    return calendar_store.get_calendar_store().approve_pending_event(int(pending_id))
+
+
+def calendar_dismiss_pending(pending_id: int) -> dict:
+    return calendar_store.get_calendar_store().dismiss_pending_event(int(pending_id))
+
+
+def calendar_digest(date_str: str = "") -> str:
+    return calendar_store.get_calendar_store().get_day_digest(str(date_str or "").strip() or None)
+
+
+# ── Студия записи («Пары / Лекции» и «Мысли вслух») ────────────────────────
+
+def rec_status() -> dict:
+    return recording_studio.get_recording_studio().status()
+
+
+def rec_start(mode: str = "lecture", include_system_audio: bool = False) -> dict:
+    return recording_studio.get_recording_studio().start(
+        mode=str(mode or "lecture"),
+        include_system_audio=bool(include_system_audio),
+    )
+
+
+def rec_marker(label: str = "") -> dict:
+    return recording_studio.get_recording_studio().add_marker(str(label or ""))
+
+
+def rec_stop() -> dict:
+    return recording_studio.get_recording_studio().stop()
+
+
+def rec_process(
+    audio_path: str = "",
+    mode: str = "lecture",
+    *,
+    transcript: str = "",
+    delete_audio: bool = True,
+    send_to_telegram: bool = True,
+    model_override: str = "",
+) -> dict:
+    """Расшифровать аудио (или взять готовый текст), разобрать через 9B, сохранить конспект, удалить WAV и отправить в Telegram."""
+    import json
+
+    raw_text = str(transcript or "").strip()
+    markers = []
+    if audio_path and os.path.isfile(audio_path):
+        meta_json = os.path.splitext(audio_path)[0] + ".json"
+        if os.path.isfile(meta_json):
+            try:
+                with open(meta_json, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                markers = meta.get("markers") or []
+                if not mode:
+                    mode = meta.get("mode") or "lecture"
+            except Exception:
+                pass
+        if not raw_text:
+            try:
+                import lecture as _lec
+                raw_text = str(_lec.transcribe_file(audio_path) or "").strip()
+            except Exception as exc:
+                return {"ok": False, "error": f"Не удалось расшифровать аудио: {exc}"}
+
+    if not raw_text:
+        return {"ok": False, "error": "Нет текста или аудио для разбора."}
+
+    analysis = recording_studio.analyze_transcript(
+        raw_text,
+        mode=str(mode or "lecture"),
+        markers=markers,
+        model=str(model_override or "").strip() or None,
+    )
+    if not analysis.get("ok"):
+        return analysis
+
+    saved = recording_studio.save_conspect_and_cleanup(
+        analysis,
+        source_audio_path=audio_path,
+        delete_source_after_extract=bool(delete_audio),
+    )
+    if not saved.get("ok"):
+        return saved
+
+    # Сохраняем важные факты в долгосрочную память Mike
+    store = get_store()
+    for fact in saved.get("memory_facts") or []:
+        try:
+            store.remember(fact, scope="global")
+        except Exception:
+            pass
+
+    # Опционально отправляем готовый конспект и предложенные события в Telegram
+    tg_res = {"ok": False, "skipped": True}
+    if send_to_telegram:
+        st = telegram_bridge.status()
+        if st.get("token_configured") and st.get("paired"):
+            tg_res = telegram_bridge.send_conspect_summary(
+                saved["title"],
+                saved["summary_md"],
+                pending_events=saved.get("pending_events") or [],
+            )
+    saved["telegram"] = tg_res
+    return saved
+
+
+# ── Детектор повторяющихся задач (авто-навыки/правила) ──────────────────────
+
+def pattern_record(text: str) -> dict:
+    return pattern_learner.record_task(str(text or ""))
+
+
+def pattern_suggestions() -> list:
+    return pattern_learner.list_suggestions()
+
+
+def pattern_promote(signature: str, name: str = "", kind: str = "skills") -> dict:
+    return pattern_learner.promote_to_skill(
+        str(signature or ""),
+        name=str(name or ""),
+        kind=str(kind or "skills"),
+    )
+
+
+def pattern_dismiss(signature: str) -> dict:
+    return pattern_learner.dismiss_suggestion(str(signature or ""))
+
+
+# ── Telegram-бот (настройка и отправка) ─────────────────────────────────────
+
+def tg_status() -> dict:
+    return telegram_bridge.status()
+
+
+def tg_save_token(token: str) -> dict:
+    return telegram_bridge.save_token(str(token or ""))
+
+
+def tg_pair_code() -> dict:
+    return telegram_bridge.generate_pair_code()
+
+
+def tg_send_digest(date_str: str = "") -> dict:
+    return telegram_bridge.send_daily_digest(str(date_str or "").strip() or None)
+
+
+def tg_test_message() -> dict:
+    return telegram_bridge.send_text("👋 Mike на связи! Уведомления, календарь и конспекты подключены.")

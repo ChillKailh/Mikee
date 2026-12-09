@@ -387,6 +387,19 @@ button { cursor: pointer; }
   border: 1px solid var(--border); padding: 9px 14px; border-radius: 9px; font-size: 12.5px;
   display: none; z-index: 99; box-shadow: 0 8px 24px rgba(0,0,0,.45);
 }
+
+  .cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-top:8px; }
+  .cal-head { text-align:center; font-size:11px; color:var(--muted); padding:4px 0; }
+  .cal-cell { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; min-height:46px; padding:5px 6px; cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; transition:border-color .12s; }
+  .cal-cell:hover { border-color:var(--accent); }
+  .cal-cell.empty { background:transparent; border-color:transparent; cursor:default; }
+  .cal-cell.today { border-color:var(--accent); }
+  .cal-cell.selected { background:rgba(217,119,87,.16); border-color:var(--accent); }
+  .cal-day-num { font-size:12px; font-weight:600; }
+  .cal-dots { display:flex; gap:3px; flex-wrap:wrap; }
+  .cal-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); }
+  .rec-dot-live { display:inline-block; width:8px; height:8px; border-radius:50%; background:#ef4444; margin-right:6px; }
+
 </style>
 </head>
 <body data-theme="dark">
@@ -409,6 +422,12 @@ button { cursor: pointer; }
       </button>
       <button class="nav-item" id="navCustomize" onclick="switchTab('customize')">
         <span class="nav-left"><span>🎛</span><span>Customize</span></span>
+      </button>
+      <button class="nav-item" id="navCalendar" onclick="switchTab('calendar')">
+        <span class="nav-left"><span>📅</span><span>Календарь</span></span>
+      </button>
+      <button class="nav-item" id="navRecorder" onclick="switchTab('recorder')">
+        <span class="nav-left"><span>🎙</span><span>Запись</span></span>
       </button>
       <button class="nav-item" id="navMoreToggle" onclick="toggleMoreDrawer()">
         <span class="nav-left"><span id="moreArrow">⌄</span><span>More</span></span>
@@ -675,8 +694,85 @@ button { cursor: pointer; }
           <button class="subtab" id="ctRules" onclick="switchCustomizeTab('rules')">Правила (MIKE.md)</button>
           <button class="subtab" id="ctMcp" onclick="switchCustomizeTab('mcp')">Коннекторы (MCP)</button>
           <button class="subtab" id="ctDiag" onclick="switchCustomizeTab('diag')">Диагностика и VRAM</button>
+          <button class="subtab" id="ctTelegram" onclick="switchCustomizeTab('telegram')">Telegram-бот</button>
         </div>
         <div id="customizeBody"></div>
+      </div></div>
+    </section>
+
+    <!-- ── Calendar ── -->
+    <section class="view" id="view-calendar">
+      <div class="panel-scroll"><div class="panel-container">
+        <div class="card" id="calPendingCard" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">📌 Найдено в записях — добавить в календарь?</h3>
+            <button class="btn btn-sm" onclick="refreshCalendar()">Обновить</button>
+          </div>
+          <div id="calPendingList"></div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px">
+              <button class="btn btn-sm" onclick="shiftCalMonth(-1)">◀</button>
+              <h3 id="calMonthLabel" style="margin:0;min-width:140px;text-align:center">—</h3>
+              <button class="btn btn-sm" onclick="shiftCalMonth(1)">▶</button>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm" onclick="sendDigestToTelegram()">✈ Сводка в Telegram</button>
+              <button class="btn btn-sm btn-primary" onclick="refreshCalendar()">Обновить</button>
+            </div>
+          </div>
+          <div class="cal-grid" id="calGrid"></div>
+        </div>
+        <div class="card">
+          <h3 id="calDayTitle">События</h3>
+          <div id="calDayEvents" style="margin-bottom:12px"></div>
+          <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px">
+            <input class="input-full" id="calNewTitle" placeholder="Новое событие (например: Экзамен по Python)">
+            <input class="input-full" id="calNewTime" placeholder="14:00">
+            <button class="btn btn-primary" onclick="addCalendarEvent()">＋ Добавить</button>
+          </div>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ── Recorder Studio (Пары / Мысли вслух) ── -->
+    <section class="view" id="view-recorder">
+      <div class="panel-scroll"><div class="panel-container">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0">🎙 Студия записи Mike (Пары и Мысли вслух)</h3>
+            <span id="recStatusPill" class="pill">Остановлена</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <select class="select-clean" id="recModeSelect" style="border:1px solid var(--border);padding:6px 10px">
+              <option value="lecture">🎓 Пары / Лекция (конспект + события)</option>
+              <option value="thoughts">💭 Мысли вслух (идеи + задачи + память)</option>
+            </select>
+            <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="recIncludeSys"> + звук с ПК (WASAPI)
+            </label>
+            <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="recSendTg" checked> отправлять конспект в Telegram
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btnRecStart" onclick="startRecordingStudio()">● Начать запись</button>
+            <button class="btn" id="btnRecMarker" onclick="addRecordingMarker()">🏷 Новая пара (метка)</button>
+            <button class="btn" id="btnRecStop" onclick="stopRecordingStudio()">⏹ Остановить</button>
+          </div>
+          <div id="recMarkersList" style="margin-top:10px;font-size:12px;color:var(--muted)"></div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">Сохранённые записи (хранятся 3 дня)</h3>
+            <button class="btn btn-sm" onclick="refreshRecorder()">Обновить</button>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+            После разбора через качественную модель (9B) конспект сохраняется в <code>conspects/</code>, события предлагаются в календарь, а исходный WAV автоматически удаляется для экономии места.
+          </div>
+          <div id="recFilesList"></div>
+        </div>
       </div></div>
     </section>
 
@@ -910,7 +1006,7 @@ function toggleIdeSplit() {
 function switchTab(tab) {
   activeTab = tab;
   document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
-  const navMap = { routines: "navRoutines", customize: "navCustomize", memory: "navMemory", activity: "navActivity", settings: "navSettings" };
+  const navMap = { routines: "navRoutines", customize: "navCustomize", calendar: "navCalendar", recorder: "navRecorder", memory: "navMemory", activity: "navActivity", settings: "navSettings" };
   if (navMap[tab]) {
     const el = document.getElementById(navMap[tab]);
     if (el) el.classList.add("active");
@@ -924,6 +1020,8 @@ function switchTab(tab) {
   if (tab === "customize") { onboardingState.customize = true; updateOnboardingUi(); refreshCustomize(); }
   if (tab === "memory") refreshMemory();
   if (tab === "activity") refreshActivity();
+  if (tab === "calendar") refreshCalendar();
+  if (tab === "recorder") refreshRecorder();
   if (tab === "settings") refreshSettings();
 }
 
@@ -1569,9 +1667,10 @@ async function runVirtualDesktop(action) {
 /* ── Customize Hub (Skills / Rules / Connectors / Diagnostics) ── */
 function switchCustomizeTab(sub) {
   customizeSubtab = sub;
-  ["skills", "rules", "mcp", "diag"].forEach(k => {
-    const id = { skills: "ctSkills", rules: "ctRules", mcp: "ctMcp", diag: "ctDiag" }[k];
-    document.getElementById(id).classList.toggle("active", k === sub);
+  ["skills", "rules", "mcp", "diag", "telegram"].forEach(k => {
+    const id = { skills: "ctSkills", rules: "ctRules", mcp: "ctMcp", diag: "ctDiag", telegram: "ctTelegram" }[k];
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("active", k === sub);
   });
   renderCustomizeBody();
 }
@@ -1585,6 +1684,30 @@ async function refreshCustomize() {
 async function renderCustomizeBody() {
   const el = document.getElementById("customizeBody");
   if (!el) return;
+  if (customizeSubtab === "telegram") {
+    const st = api() ? await api().ws_tg_status() : {};
+    const pairHtml = st.pair_code
+      ? `<div style="margin-top:8px;padding:8px 10px;background:var(--panel-2);border-radius:8px;font-size:12px">Код привязки (10 мин): <b><code>/pair ${escHtml(st.pair_code)}</code></b> — отправьте боту в Telegram</div>`
+      : "";
+    el.innerHTML = `<div class="card">
+      <h3>Telegram-бот Mike</h3>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+        Статус: ${st.token_configured ? `<span class="badge-ok">● токен сохранён</span>` : `<span class="badge-warn">● токен не задан</span>`}
+        · Привязка: <b>${st.paired ? escHtml(st.owner_label || "подключён") : "не привязан"}</b>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <input class="input-full" id="tgTokenInput" type="password" placeholder="Токен от @BotFather (например 123456:ABC...)">
+        <button class="btn btn-primary" onclick="saveTgToken()">Сохранить токен</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="genTgPairCode()">🔗 Получить код /pair</button>
+        <button class="btn btn-sm" onclick="sendTgTest()">✈ Тестовое сообщение</button>
+        <button class="btn btn-sm" onclick="sendDigestToTelegram()">📅 Сводка дня в Telegram</button>
+      </div>
+      ${pairHtml}
+    </div>`;
+    return;
+  }
   if (customizeSubtab === "diag") {
     const d = api() ? await api().ws_diagnostics() : null;
     const rows = ((d && d.checks) || []).map(c => `
@@ -1617,7 +1740,25 @@ async function renderCustomizeBody() {
         </div>
       </div>`
     : "";
-  el.innerHTML = `<div class="card">${toolbar}${items.map(it => {
+  let patternHtml = "";
+  if (customizeSubtab === "skills" && api()) {
+    const suggs = (await api().ws_pattern_suggestions()) || [];
+    if (suggs.length) {
+      patternHtml = `<div class="card"><h3>♻ Повторяющиеся задачи — сделать навыком?</h3>` + suggs.map(s => `
+        <div class="preset-row">
+          <div>
+            <b>${escHtml(s.sample)}</b> <span class="badge-ok">×${s.count}</span>
+            <div class="preset-meta">Повторяется регулярно — можно оформить как постоянный навык или правило Mike</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm btn-primary" onclick="promotePattern('${escHtml(s.signature)}','skills')">＋ Навык</button>
+            <button class="btn btn-sm" onclick="promotePattern('${escHtml(s.signature)}','rules')">＋ Правило</button>
+            <button class="btn btn-sm btn-ghost" onclick="dismissPattern('${escHtml(s.signature)}')">✕</button>
+          </div>
+        </div>`).join("") + `</div>`;
+    }
+  }
+  el.innerHTML = patternHtml + `<div class="card">${toolbar}${items.map(it => {
     const rtBadge = customizeSubtab === "mcp"
       ? (it.runtime_available
           ? `<span class="badge-ok">● среда ${escHtml(it.runtime)} готова</span>`
@@ -1907,6 +2048,251 @@ async function initApp() {
 
 window.addEventListener("pywebviewready", initApp);
 window.addEventListener("DOMContentLoaded", () => { renderMessages([]); updateOnboardingUi(); });
+
+// ── Calendar, Recorder Studio, Telegram & Pattern Learner ───────────────────
+let calYear = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+let calSelectedDate = new Date().toISOString().slice(0, 10);
+
+function shiftCalMonth(delta) {
+  calMonth += delta;
+  if (calMonth < 0) { calMonth = 11; calYear--; }
+  if (calMonth > 11) { calMonth = 0; calYear++; }
+  refreshCalendar();
+}
+
+async function refreshCalendar() {
+  if (!api()) return;
+  const ym = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
+  const data = await api().ws_calendar_list(ym, "");
+  const events = (data && data.events) || [];
+  const pending = (data && data.pending) || [];
+
+  const pCard = document.getElementById("calPendingCard");
+  const pList = document.getElementById("calPendingList");
+  if (pCard && pList) {
+    pCard.style.display = pending.length ? "block" : "none";
+    pList.innerHTML = pending.map(x => `
+      <div class="preset-row">
+        <div>
+          <b>${escHtml(x.title)}</b>
+          <div class="preset-meta">${escHtml(x.event_date)} ${escHtml(x.start_time || "")} · ${escHtml(x.description || x.source_recording || "")}</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="approvePendingEvent(${x.id})">✓ В календарь</button>
+          <button class="btn btn-sm btn-ghost" onclick="dismissPendingEvent(${x.id})">✕ Пропустить</button>
+        </div>
+      </div>`).join("");
+  }
+
+  const monthsRu = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+  const lbl = document.getElementById("calMonthLabel");
+  if (lbl) lbl.textContent = `${monthsRu[calMonth]} ${calYear}`;
+
+  const byDate = {};
+  events.forEach(ev => {
+    if (!byDate[ev.event_date]) byDate[ev.event_date] = [];
+    byDate[ev.event_date].push(ev);
+  });
+
+  const grid = document.getElementById("calGrid");
+  if (grid) {
+    const heads = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(d => `<div class="cal-head">${d}</div>`).join("");
+    const first = new Date(calYear, calMonth, 1);
+    const pad = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let cells = heads;
+    for (let i = 0; i < pad; i++) cells += `<div class="cal-cell empty"></div>`;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${ym}-${String(d).padStart(2, "0")}`;
+      const evs = byDate[iso] || [];
+      const cls = ["cal-cell", iso === todayIso ? "today" : "", iso === calSelectedDate ? "selected" : ""].filter(Boolean).join(" ");
+      const dots = evs.slice(0, 4).map(() => `<span class="cal-dot"></span>`).join("");
+      cells += `<div class="${cls}" onclick="selectCalDay('${iso}')"><span class="cal-day-num">${d}</span><div class="cal-dots">${dots}</div></div>`;
+    }
+    grid.innerHTML = cells;
+  }
+
+  const dayTitle = document.getElementById("calDayTitle");
+  const dayEl = document.getElementById("calDayEvents");
+  if (dayTitle) dayTitle.textContent = `События на ${calSelectedDate}`;
+  if (dayEl) {
+    const dayEvs = byDate[calSelectedDate] || [];
+    dayEl.innerHTML = dayEvs.length
+      ? dayEvs.map(ev => `
+        <div class="preset-row">
+          <div>
+            <b>${ev.start_time ? escHtml(ev.start_time) + " — " : ""}${escHtml(ev.title)}</b>
+            <div class="preset-meta">${escHtml(ev.description || ev.category || "")}</div>
+          </div>
+          <button class="btn btn-sm btn-ghost" onclick="deleteCalendarEvent(${ev.id})">×</button>
+        </div>`).join("")
+      : `<div style="font-size:12px;color:var(--muted)">На эту дату событий пока нет.</div>`;
+  }
+}
+
+function selectCalDay(iso) {
+  calSelectedDate = iso;
+  refreshCalendar();
+}
+
+async function addCalendarEvent() {
+  if (!api()) return;
+  const titleEl = document.getElementById("calNewTitle");
+  const timeEl = document.getElementById("calNewTime");
+  const title = (titleEl && titleEl.value || "").trim();
+  if (!title) { toast("Введите название события"); return; }
+  const res = await api().ws_calendar_add({
+    title,
+    event_date: calSelectedDate,
+    start_time: (timeEl && timeEl.value || "").trim(),
+  });
+  if (res && res.ok) {
+    if (titleEl) titleEl.value = "";
+    if (timeEl) timeEl.value = "";
+    toast("Добавлено в календарь");
+    refreshCalendar();
+  } else {
+    toast((res && res.error) || "Ошибка добавления");
+  }
+}
+
+async function deleteCalendarEvent(id) {
+  if (!api()) return;
+  await api().ws_calendar_delete(id);
+  refreshCalendar();
+}
+
+async function approvePendingEvent(id) {
+  if (!api()) return;
+  const res = await api().ws_calendar_approve_pending(id);
+  toast((res && res.ok) ? "Событие добавлено в календарь" : ((res && res.error) || "Ошибка"));
+  refreshCalendar();
+}
+
+async function dismissPendingEvent(id) {
+  if (!api()) return;
+  await api().ws_calendar_dismiss_pending(id);
+  refreshCalendar();
+}
+
+async function refreshRecorder() {
+  if (!api()) return;
+  const st = await api().ws_rec_status();
+  const pill = document.getElementById("recStatusPill");
+  if (pill) {
+    pill.innerHTML = st && st.recording
+      ? `<span class="rec-dot-live"></span>Идёт запись (${st.elapsed_sec || 0} сек · ${st.mode === "lecture" ? "Пары" : "Мысли"})`
+      : "Остановлена";
+  }
+  const mEl = document.getElementById("recMarkersList");
+  if (mEl) {
+    const ms = (st && st.markers) || [];
+    mEl.innerHTML = ms.length
+      ? "Метки: " + ms.map(m => `<span class="pill" style="margin-right:4px">${escHtml(m.label)} (${m.offset_sec ?? m.at_sec ?? 0}с)</span>`).join("")
+      : "";
+  }
+  const listEl = document.getElementById("recFilesList");
+  if (listEl) {
+    const recs = (st && st.recordings) || [];
+    listEl.innerHTML = recs.length
+      ? recs.map(r => `
+        <div class="preset-row">
+          <div>
+            <b>${escHtml(r.name)}</b> <span class="badge-ok">${r.mode === "lecture" ? "Пары" : "Мысли"}</span>
+            <div class="preset-meta">${r.size_mb} МБ · меток: ${(r.markers || []).length}</div>
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="processRecording('${escHtml(r.path).replace(/\\/g, "\\\\")}','${escHtml(r.mode)}')">✨ Разобрать (9B) и удалить WAV</button>
+        </div>`).join("")
+      : `<div style="font-size:12px;color:var(--muted)">Неразобранных записей нет.</div>`;
+  }
+}
+
+async function startRecordingStudio() {
+  if (!api()) return;
+  const mode = (document.getElementById("recModeSelect") || {}).value || "lecture";
+  const incSys = !!(document.getElementById("recIncludeSys") || {}).checked;
+  const res = await api().ws_rec_start(mode, incSys);
+  toast((res && (res.message || res.error)) || "Статус обновлён");
+  refreshRecorder();
+}
+
+async function addRecordingMarker() {
+  if (!api()) return;
+  const lbl = prompt("Название метки / пары (можно оставить пустым):", "") || "";
+  const res = await api().ws_rec_marker(lbl);
+  toast((res && res.ok) ? `Метка добавлена: ${res.marker.label}` : ((res && res.error) || "Запись не активна"));
+  refreshRecorder();
+}
+
+async function stopRecordingStudio() {
+  if (!api()) return;
+  const res = await api().ws_rec_stop();
+  toast((res && res.ok) ? `Запись сохранена (${res.duration_sec} сек)` : ((res && res.error) || "Запись не активна"));
+  refreshRecorder();
+}
+
+async function processRecording(audioPath, mode) {
+  if (!api()) return;
+  const sendTg = !!(document.getElementById("recSendTg") || {}).checked;
+  toast("Расшифровываю и разбираю через 9B…");
+  const res = await api().ws_rec_process(audioPath, mode, sendTg);
+  if (res && res.ok) {
+    const pCnt = (res.pending_events || []).length;
+    const delTxt = res.deleted_audio ? "WAV удалён." : "";
+    const calTxt = pCnt ? ` Найдено событий для календаря: ${pCnt}.` : "";
+    toast(`Конспект готов: ${res.title}. ${delTxt}${calTxt}`);
+    refreshRecorder();
+    if (pCnt) refreshCalendar();
+  } else {
+    toast((res && res.error) || "Не удалось разобрать запись");
+  }
+}
+
+async function saveTgToken() {
+  if (!api()) return;
+  const inp = document.getElementById("tgTokenInput");
+  const tok = (inp && inp.value || "").trim();
+  const res = await api().ws_tg_save_token(tok);
+  toast((res && res.ok) ? "Токен Telegram сохранён" : ((res && res.error) || "Ошибка"));
+  if (inp) inp.value = "";
+  renderCustomizeBody();
+}
+
+async function genTgPairCode() {
+  if (!api()) return;
+  const res = await api().ws_tg_pair_code();
+  toast((res && res.ok) ? `Код привязки: /pair ${res.code}` : ((res && res.error) || "Ошибка"));
+  renderCustomizeBody();
+}
+
+async function sendTgTest() {
+  if (!api()) return;
+  const res = await api().ws_tg_test_message();
+  toast((res && res.ok) ? "Сообщение отправлено в Telegram" : ((res && res.error) || "Ошибка отправки"));
+}
+
+async function sendDigestToTelegram() {
+  if (!api()) return;
+  const res = await api().ws_tg_send_digest("");
+  toast((res && res.ok) ? "Сводка дня отправлена в Telegram" : ((res && res.error) || "Ошибка отправки"));
+}
+
+async function promotePattern(signature, kind) {
+  if (!api()) return;
+  const name = prompt("Название навыка/правила (можно оставить пустым):", "") || "";
+  const res = await api().ws_pattern_promote(signature, name, kind);
+  toast((res && res.ok) ? "Создано и включено!" : ((res && res.error) || "Ошибка"));
+  await refreshCustomize();
+}
+
+async function dismissPattern(signature) {
+  if (!api()) return;
+  await api().ws_pattern_dismiss(signature);
+  await refreshCustomize();
+}
+
 </script>
 </body>
 </html>

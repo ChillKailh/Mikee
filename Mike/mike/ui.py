@@ -382,6 +382,10 @@ class Api:
 
     def ws_send_chat(self, chat_id, text, project_id=None, model_override="", attachments_list=None):
         """Отправить сообщение в конкретный чат с учётом проекта, 3-уровневой памяти, вложений и модели."""
+        try:
+            workspace_bridge.pattern_record(str(text or ""))
+        except Exception:
+            pass
         payload = {
             "chat_id": str(chat_id or ""),
             "text": str(text or ""),
@@ -661,6 +665,71 @@ class Api:
             project_id=str(project_id) if project_id else None,
             chat_id=str(chat_id) if chat_id else None,
         )
+
+    def ws_calendar_list(self, month="", event_date=""):
+        return workspace_bridge.calendar_list(str(month or ""), str(event_date or ""))
+
+    def ws_calendar_add(self, payload):
+        return workspace_bridge.calendar_add(payload if isinstance(payload, dict) else {})
+
+    def ws_calendar_delete(self, event_id):
+        return workspace_bridge.calendar_delete(int(event_id))
+
+    def ws_calendar_pending(self):
+        return workspace_bridge.calendar_pending()
+
+    def ws_calendar_approve_pending(self, pending_id):
+        return workspace_bridge.calendar_approve_pending(int(pending_id))
+
+    def ws_calendar_dismiss_pending(self, pending_id):
+        return workspace_bridge.calendar_dismiss_pending(int(pending_id))
+
+    def ws_calendar_digest(self, date_str=""):
+        return {"digest": workspace_bridge.calendar_digest(str(date_str or ""))}
+
+    def ws_rec_status(self):
+        return workspace_bridge.rec_status()
+
+    def ws_rec_start(self, mode="lecture", include_system_audio=False):
+        return workspace_bridge.rec_start(str(mode or "lecture"), bool(include_system_audio))
+
+    def ws_rec_marker(self, label=""):
+        return workspace_bridge.rec_marker(str(label or ""))
+
+    def ws_rec_stop(self):
+        return workspace_bridge.rec_stop()
+
+    def ws_rec_process(self, audio_path="", mode="lecture", send_to_telegram=True):
+        return workspace_bridge.rec_process(
+            str(audio_path or ""),
+            str(mode or "lecture"),
+            delete_audio=True,
+            send_to_telegram=bool(send_to_telegram),
+        )
+
+    def ws_pattern_suggestions(self):
+        return workspace_bridge.pattern_suggestions()
+
+    def ws_pattern_promote(self, signature, name="", kind="skills"):
+        return workspace_bridge.pattern_promote(str(signature or ""), str(name or ""), str(kind or "skills"))
+
+    def ws_pattern_dismiss(self, signature):
+        return workspace_bridge.pattern_dismiss(str(signature or ""))
+
+    def ws_tg_status(self):
+        return workspace_bridge.tg_status()
+
+    def ws_tg_save_token(self, token):
+        return workspace_bridge.tg_save_token(str(token or ""))
+
+    def ws_tg_pair_code(self):
+        return workspace_bridge.tg_pair_code()
+
+    def ws_tg_send_digest(self, date_str=""):
+        return workspace_bridge.tg_send_digest(str(date_str or ""))
+
+    def ws_tg_test_message(self):
+        return workspace_bridge.tg_test_message()
 
 
 class UI:
