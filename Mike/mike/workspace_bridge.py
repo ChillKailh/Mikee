@@ -203,8 +203,7 @@ def build_chat_context(
             if project.get(field):
                 project_overrides[mode_key] = project[field]
 
-    mem_ctx = store.build_memory_context(
-        str(question or ""),
+    mem_ctx = store.get_memory_context(
         project_id=eff_project_id,
         chat_id=chat_id,
     )

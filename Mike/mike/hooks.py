@@ -9,7 +9,13 @@ VALID_EVENTS = frozenset({
     "before_tool",
     "after_tool",
     "on_chat_start",
+    "on_chat_message",
     "on_file_edit",
+    "on_code_task",
+    "on_multi_agent_done",
+    "on_chrome_open",
+    "on_startup",
+    "on_shutdown",
     "on_error",
     "on_session_end",
 })

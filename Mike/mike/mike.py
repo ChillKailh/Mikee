@@ -1403,8 +1403,8 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None,
     eff_override = str(model_override or ws_ctx.get("model_override") or "").strip()
     chosen_model = _local_llm.resolve_model(
         level,
-        project_overrides=ws_ctx.get("project_overrides") or None,
-        chat_override=eff_override or None,
+        project_models=ws_ctx.get("project_overrides") or None,
+        chat_model=eff_override or None,
     )
     state["last_model"] = chosen_model
     effort, effort_why = router.route_assist_effort(prompt, level, config.ASSIST_EFFORT)

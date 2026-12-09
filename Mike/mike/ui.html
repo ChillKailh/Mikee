@@ -200,6 +200,7 @@
             </div>
             <div style="display:flex;gap:6px">
               <button class="btn btn-sm" onclick="regenerateLast()">Повторить</button>
+            <button class="btn btn-sm" onclick="continueLast()">Продолжить</button>
               <button class="btn btn-primary btn-sm" onclick="sendPrompt()">Отправить</button>
             </div>
           </div>
@@ -238,11 +239,10 @@
         <div class="ide-pane">
           <div class="pane-head">
             <span>Coding Agent</span>
-            <select class="select-sm" id="codeModeSelect" onchange="api().code_action('mode', this.value)">
+            <select class="select-sm" id="codeModeSelect" onchange="api().ws_set_code_mode(this.value)">
               <option value="plan">Plan Mode</option>
-              <option value="autonomous">Autonomous Mode</option>
+              <option value="autonomous" selected>Autonomous Mode</option>
               <option value="review">Review Mode</option>
-              <option value="default">Спрашивать</option>
             </select>
           </div>
           <div class="pane-body" id="ideLog"></div>
@@ -250,8 +250,23 @@
             <input class="input-full" id="codePromptInput" placeholder="Задача для Coding Agent…" onkeydown="if(event.key==='Enter') sendCodeTask()">
             <button class="btn btn-primary btn-sm" onclick="sendCodeTask()">Запуск</button>
           </div>
-          <div class="pane-head"><span>Git / Diff / Контрольные точки</span><button class="btn btn-sm" onclick="refreshIdeGit()">Обновить</button></div>
-          <div class="pane-body" id="ideGitPanel" style="max-height:190px;font-family:var(--mono);font-size:12px;"></div>
+          <div class="pane-head">
+            <span>Субагенты (Multi-Agent)</span>
+            <button class="btn btn-sm" onclick="runMultiAgentTask()">Запустить</button>
+          </div>
+          <div style="padding:6px 8px;border-bottom:1px solid var(--border)">
+            <input class="input-full" id="multiAgentInput" placeholder="Сложная задача для команды субагентов…" onkeydown="if(event.key==='Enter') runMultiAgentTask()">
+            <div id="multiAgentOut" style="margin-top:6px;max-height:110px;overflow:auto;font-size:12px;color:var(--muted);white-space:pre-wrap;"></div>
+          </div>
+          <div class="pane-head">
+            <span>Git / Diff / Снимки</span>
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-sm" onclick="showCheckpointDiff()">Diff</button>
+              <button class="btn btn-sm" onclick="restoreLastCheckpoint()">Откат</button>
+              <button class="btn btn-sm" onclick="refreshIdeGit()">Обновить</button>
+            </div>
+          </div>
+          <div class="pane-body" id="ideGitPanel" style="max-height:170px;font-family:var(--mono);font-size:12px;white-space:pre-wrap;"></div>
         </div>
       </div>
     </section>
@@ -331,6 +346,10 @@
         <div class="card">
           <h3>Установленные модели Ollama (без автоскачивания)</h3>
           <div id="ollamaSettingsInfo">Загрузка…</div>
+          <div id="chromeVisionInfo" style="margin-top:8px;font-size:12px;color:var(--muted)"></div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm" id="visionToggleBtn" onclick="toggleVisionCapture()">Наблюдение экрана: выкл</button>
+          </div>
         </div>
         <div class="card">
           <h3>Все параметры Mike</h3>
@@ -543,23 +562,34 @@ async function sendPrompt() {
   if (!text && !pendingAttachments.length) return;
   inp.value = "";
   if (api()) {
+    const selectedModel = (document.getElementById("modelSelect") || {}).value || "";
+    const atts = pendingAttachments.slice();
     if (!activeChatId) {
-      const c = await api().ws_create_chat(text.slice(0, 40) || "Новый чат", "normal", activeProjectId, "", "auto");
+      const c = await api().ws_create_chat(text.slice(0, 40) || "Новый чат", "normal", activeProjectId, selectedModel, "auto");
       activeChatId = c ? c.id : null;
     }
     if (activeChatId) {
-      await api().ws_add_message(activeChatId, "user", text, pendingAttachments, "", false);
+      await api().ws_add_message(activeChatId, "user", text, atts, "", false);
       await openChat(activeChatId);
     }
     pendingAttachments = [];
     renderAttachPreview();
-    await api().send_text(text);
+    await api().ws_send_chat(activeChatId, text, activeProjectId, selectedModel, atts);
   }
 }
 
 async function regenerateLast() {
   const lastUser = [...legacyMessages].reverse().find(m => m.role === "user");
-  if (lastUser && api()) await api().send_text(lastUser.content || lastUser.text || "");
+  const selectedModel = (document.getElementById("modelSelect") || {}).value || "";
+  if (lastUser && api()) {
+    await api().ws_send_chat(activeChatId, lastUser.content || lastUser.text || "", activeProjectId, selectedModel, []);
+  }
+}
+
+async function continueLast() {
+  if (!api()) return;
+  const selectedModel = (document.getElementById("modelSelect") || {}).value || "";
+  await api().ws_send_chat(activeChatId, "Продолжи предыдущий ответ с того места, на котором остановился.", activeProjectId, selectedModel, []);
 }
 
 async function exportActiveChat() {
@@ -635,6 +665,7 @@ async function refreshProjects() {
 async function selectProject(id, folder) {
   activeProjectId = id;
   activeProjectRoot = folder;
+  if (api() && folder) await api().code_action("project", folder);
   setWorkspaceMode("ide");
   switchTab("chat");
   await loadIdeProject(id);
@@ -681,13 +712,57 @@ async function createCheckpointNow() {
   await refreshIdeGit();
 }
 
+let lastCheckpointId = null;
+
 async function refreshIdeGit() {
   if (!api() || !activeProjectRoot) return;
   const g = await api().ws_git_overview(activeProjectRoot);
   const cps = await api().ws_checkpoints(activeProjectRoot);
+  lastCheckpointId = (cps && cps.length) ? cps[0].id : null;
   const el = document.getElementById("ideGitPanel");
   el.textContent = (g && g.is_git ? `Ветка: ${g.branch}\n${g.status || "чисто"}\n` : "Git не инициализирован\n") +
-    `\nКонтрольные точки: ${(cps || []).length}`;
+    `\nКонтрольные точки: ${(cps || []).length}` + (lastCheckpointId ? ` (последняя: ${lastCheckpointId})` : "");
+}
+
+async function showCheckpointDiff() {
+  if (!api() || !lastCheckpointId) { toast("Нет контрольной точки для Diff"); return; }
+  const d = await api().ws_diff_checkpoint(lastCheckpointId);
+  const el = document.getElementById("ideGitPanel");
+  el.textContent = (d && d.ok) ? (d.diff || "Изменений относительно снимка нет.") : ((d && d.error) || "Ошибка Diff");
+}
+
+async function restoreLastCheckpoint() {
+  if (!api() || !lastCheckpointId) { toast("Нет контрольной точки для отката"); return; }
+  const res = await api().ws_restore_checkpoint(lastCheckpointId);
+  toast(res && res.ok ? `Откат выполнен (${res.restored || 0} файлов)` : (res && res.error) || "Откат отменён");
+  await refreshIdeGit();
+}
+
+async function runMultiAgentTask() {
+  if (!api()) return;
+  const inp = document.getElementById("multiAgentInput");
+  const out = document.getElementById("multiAgentOut");
+  const task = (inp.value || "").trim();
+  if (!task) return;
+  out.textContent = "Запускаю субагентов Mike…";
+  const selectedModel = (document.getElementById("modelSelect") || {}).value || "";
+  const res = await api().ws_run_multi_agent(task, activeProjectId, selectedModel);
+  if (res && res.ok) {
+    out.textContent = `[${res.execution_mode}] ${res.summary || "Готово"}`;
+  } else {
+    out.textContent = (res && res.summary) || "Ошибка выполнения субагентов.";
+  }
+  await refreshActivity();
+}
+
+let visionActive = false;
+async function toggleVisionCapture() {
+  if (!api()) return;
+  visionActive = !visionActive;
+  await api().ws_vision_toggle(visionActive);
+  const btn = document.getElementById("visionToggleBtn");
+  if (btn) btn.textContent = visionActive ? "Наблюдение экрана: ВКЛ (стоп)" : "Наблюдение экрана: выкл";
+  toast(visionActive ? "Локальное наблюдение экрана включено" : "Наблюдение экрана остановлено");
 }
 
 async function runTerm() {
@@ -749,7 +824,9 @@ async function refreshActivity() {
     const row = document.createElement("div");
     row.className = "row-between";
     row.innerHTML = `<div><b>${t.title}</b> <span class="badge">${t.status}</span><div style="font-size:12px;color:var(--muted)">${t.current_action || ""} ${t.model_used || ""}</div></div>
-      <div style="display:flex;gap:4px">
+      <div style="display:flex;gap:4px;flex-wrap:wrap">
+        ${t.status === "waiting_confirm" ? `<button class="btn btn-primary btn-sm" onclick="api().ws_activity_action('${t.id}','confirm').then(refreshActivity)">Подтвердить</button>
+        <button class="btn btn-sm" onclick="api().ws_activity_action('${t.id}','reject').then(refreshActivity)">Отклонить</button>` : ""}
         <button class="btn btn-sm" onclick="api().ws_activity_action('${t.id}','pause').then(refreshActivity)">Пауза</button>
         <button class="btn btn-sm" onclick="api().ws_activity_action('${t.id}','resume').then(refreshActivity)">Продолжить</button>
         <button class="btn btn-sm" onclick="api().ws_activity_action('${t.id}','cancel').then(refreshActivity)">Отмена</button>
@@ -779,6 +856,12 @@ async function refreshSettings() {
       ob.className = "badge warn";
       infoEl.textContent = ov.ollama.error + " Скачать Ollama: " + ov.ollama.install_url;
     }
+  }
+  const cvEl = document.getElementById("chromeVisionInfo");
+  if (cvEl && ov) {
+    const ch = ov.chrome && ov.chrome.installed ? "Google Chrome обнаружен" : "Google Chrome не найден";
+    const vis = ov.vision && ov.vision.capturing ? "захват экрана активен" : "захват экрана выкл";
+    cvEl.textContent = `${ch} · Vision: ${vis}`;
   }
   const items = await api().get_settings();
   const listEl = document.getElementById("settingsList");
