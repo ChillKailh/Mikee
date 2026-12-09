@@ -28,7 +28,7 @@ SCHEMA = {
     "STT_ENGINE":     ("Распознавание речи", "choice", ["gigaam", "whisper-gpu", "whisper-cpu"], True),
     "TTS_ENGINE":     ("Локальный синтез речи (piper / xtts-клон / sapi5)", "choice", ["piper", "xtts", "sapi5"], False),
     "JARVIS_REF_WAV": ("Образец голоса Джарвиса (WAV 6–15 с для локального XTTS)", "text", None, False),
-    "VAD_SILENCE_SEC": ("Пауза перед завершением фразы (сек)", "choice", [0.8, 1.0, 1.25, 1.5, 2.0], False),
+    "VAD_SILENCE_SEC": ("Пауза перед завершением фразы (сек)", "choice", [1.0, 1.25, 1.5, 1.8, 2.2], False),
     "VOICE":          ("Русский голос Piper", "choice", ["dmitri", "denis", "ruslan", "irina"], False),
     "VOICE_EN":       ("Английский голос Piper", "choice", ["lessac", "amy", "ryan"], False),
     "VOICE_LANG":     ("Язык речи", "choice", ["auto", "ru", "en"], False),
@@ -71,7 +71,7 @@ LABELS = {"ollama": "Qwen3.5 · локально", "auto": "автоматиче
           "continuous": "Постоянное прослушивание", "voice": "Голосом", "text": "Текстом",
           "light": "Светлая", "dark": "Тёмная", "eco": "Экономичный", "balanced": "Сбалансированный", "max": "Максимальная производительность", "f9": "F9", "f8": "F8", "f7": "F7", "f10": "F10", "f12": "F12",
           "pause": "Pause", "scroll lock": "Scroll Lock", "off": "выключена",
-          "fast": "Qwen3.5 2B — быстро", "default": "Qwen3.5 4B — обычно", "deep": "Qwen3.5 9B — глубоко"}
+          "fast": f"Быстрый ({config.OLLAMA_MODELS.get('fast', 'fast')})", "default": f"Основной ({config.OLLAMA_MODELS.get('default', 'default')})", "deep": f"Глубокий ({config.OLLAMA_MODELS.get('deep', 'deep')})"}
 EFFORT_LABELS = {"auto": "авто", "low": "низкое", "medium": "среднее", "high": "высокое",
                  "xhigh": "очень высокое", "max": "максимум (дорого)"}
 

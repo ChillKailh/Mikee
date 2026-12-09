@@ -137,7 +137,7 @@ def load():
             "whisper-cpu": ("Whisper small (процессор)",
                             lambda: _whisper(config.WHISPER_MODEL, "cpu", "int8")),
         }
-        for key in (choice, "whisper-cpu"):
+        for key in (choice, "whisper-gpu", "whisper-cpu"):
             label, make = makers.get(key, makers["whisper-cpu"])
             try:
                 engine = make()

@@ -6,17 +6,17 @@
 <title>Mike — Local AI Workspace</title>
 <style>
 :root {
-  --bg: #212120;
-  --sidebar-bg: #262624;
-  --surface: #262624;
-  --surface-2: #2d2d2a;
-  --surface-3: #363633;
-  --panel-2: #2c2c29;
-  --border: #353531;
-  --border-soft: #2f2f2c;
-  --text: #ecebe6;
-  --muted: #9b9991;
-  --muted-2: #6e6d67;
+  --bg: #171716;
+  --sidebar-bg: #1e1e1c;
+  --surface: #232321;
+  --surface-2: #2b2a27;
+  --surface-3: #353430;
+  --panel-2: #292825;
+  --border: #3b3a35;
+  --border-soft: #2e2d29;
+  --text: #f3f1eb;
+  --muted: #a6a39a;
+  --muted-2: #76746c;
   --accent: #d97757;
   --accent-soft: rgba(217, 119, 87, 0.16);
   --link: #60a5fa;
@@ -470,6 +470,56 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
   .vram-chip-clean button { background:transparent; border:none; color:var(--muted); cursor:pointer; padding:0 2px; font-size:12px; line-height:1; border-radius:4px; }
   .vram-chip-clean button:hover { color:var(--text); background:rgba(255,255,255,.08); }
   .card { border:1px solid rgba(255,255,255,.075); box-shadow:0 1px 2px rgba(0,0,0,.18); }
+
+
+/* ── Claude Desktop 2-Column Settings & Approval Cards (v20) ── */
+.card { box-shadow: 0 2px 10px rgba(0,0,0,0.16); border-color: var(--border); }
+.claude-settings-shell {
+  display: grid; grid-template-columns: 220px 1fr; gap: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  overflow: hidden; min-height: 540px; box-shadow: 0 8px 28px rgba(0,0,0,0.22);
+}
+.claude-settings-nav {
+  background: var(--sidebar-bg); border-right: 1px solid var(--border-soft);
+  padding: 14px 10px; display: flex; flex-direction: column; gap: 4px;
+}
+.settings-search-box {
+  display: flex; align-items: center; gap: 7px; padding: 7px 10px; margin-bottom: 10px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+}
+.settings-search-box input {
+  border: none; background: transparent; outline: none; width: 100%; font-size: 12.5px; color: var(--text);
+}
+.settings-nav-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  padding: 8px 10px; border-radius: 8px; border: none; background: transparent;
+  color: var(--muted); font-size: 12.5px; font-weight: 500; transition: .12s;
+}
+.settings-nav-item:hover { background: var(--surface-2); color: var(--text); }
+.settings-nav-item.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.claude-settings-body { padding: 20px 24px; overflow-y: auto; max-height: calc(100vh - 120px); }
+.claude-settings-section-title { font-size: 16px; font-weight: 650; margin-bottom: 14px; color: var(--text); }
+.claude-approval-bar {
+  margin-top: 12px; padding: 12px 14px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--accent);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.claude-approval-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.claude-approval-btns { display: flex; gap: 8px; }
+.btn-approve {
+  background: var(--accent); color: #fff; border: none; border-radius: 8px;
+  padding: 6px 14px; font-size: 12.5px; font-weight: 600; transition: .12s;
+}
+.btn-approve:hover { filter: brightness(1.08); }
+.btn-reject {
+  background: var(--surface-3); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 14px; font-size: 12.5px; font-weight: 500; transition: .12s;
+}
+.btn-reject:hover { background: rgba(239,68,68,.15); border-color: var(--red); color: #fca5a5; }
+@media (max-width: 780px) {
+  .claude-settings-shell { grid-template-columns: 1fr; }
+  .claude-settings-nav { border-right: none; border-bottom: 1px solid var(--border-soft); flex-direction: row; flex-wrap: wrap; }
+}
 
 </style>
 </head>
@@ -1064,46 +1114,63 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       </div></div>
     </section>
 
-    <!-- ── Full Settings ── -->
+    <!-- ── Full Settings (Claude Desktop 2-Column Layout with Search) ── -->
     <section class="view" id="view-settings">
-      <div class="panel-scroll"><div class="panel-container">
-        <div class="card">
-          <h3>Внешний вид</h3>
-          <div class="grid-2">
-            <div>
-              <label style="font-size:12px;color:var(--muted)">Тема</label>
-              <select class="input-full" id="themeSelect" onchange="applyTheme(this.value)">
-                <option value="dark">Тёмная (Claude Code)</option>
-                <option value="light">Светлая</option>
-                <option value="auto">Авто (как в Windows)</option>
-              </select>
+      <div class="panel-scroll"><div class="panel-container" style="max-width:980px">
+        <div class="claude-settings-shell">
+          <aside class="claude-settings-nav">
+            <div class="settings-search-box">
+              <span style="color:var(--muted);font-size:13px">🔍</span>
+              <input id="settingsSearchInput" placeholder="Поиск настроек…" oninput="filterSettingsView()">
             </div>
-            <div>
-              <label style="font-size:12px;color:var(--muted)">Цветовой акцент</label>
-              <input type="color" class="input-full" id="accentPicker" value="#d97757" onchange="applyAccent(this.value)">
+            <button class="settings-nav-item active" data-ssec="voice" onclick="selectSettingsCategory('voice', this)">Профиль и голос</button>
+            <button class="settings-nav-item" data-ssec="models" onclick="selectSettingsCategory('models', this)">Модели и Ollama</button>
+            <button class="settings-nav-item" data-ssec="appearance" onclick="selectSettingsCategory('appearance', this)">Внешний вид и окна</button>
+            <button class="settings-nav-item" data-ssec="integrations" onclick="selectSettingsCategory('integrations', this)">Календарь и Telegram</button>
+            <button class="settings-nav-item" data-ssec="advanced" onclick="selectSettingsCategory('advanced', this)">Расширенные и бэкап</button>
+            <button class="settings-nav-item" data-ssec="all" onclick="selectSettingsCategory('all', this)">Все параметры</button>
+          </aside>
+          <div class="claude-settings-body">
+            <div id="settingsAppearanceBlock" style="margin-bottom:16px">
+              <div class="claude-settings-section-title">Внешний вид</div>
+              <div class="grid-2" style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft)">
+                <div>
+                  <label style="font-size:12px;color:var(--muted)">Тема оформления</label>
+                  <select class="input-full" id="themeSelect" onchange="applyTheme(this.value)">
+                    <option value="dark">Тёмная (Claude Code)</option>
+                    <option value="light">Светлая (Claude Cream)</option>
+                    <option value="auto">Авто (как в Windows)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:12px;color:var(--muted)">Цветовой акцент</label>
+                  <input type="color" class="input-full" id="accentPicker" value="#d97757" onchange="applyAccent(this.value)">
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Локальные модели Ollama и память GPU</h3>
-          <div id="ollamaSettingsInfo" style="font-size:12.5px">Загрузка…</div>
-          <div id="chromeVisionInfo" style="margin-top:6px;font-size:12px;color:var(--muted)"></div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-sm" id="visionToggleBtn" onclick="toggleVisionCapture()">Наблюдение экрана: выкл</button>
-            <button class="btn btn-sm btn-primary" id="unloadModelBtn" onclick="unloadOllamaModel()">Выгрузить модель из VRAM</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Все параметры Mike</h3>
-          <div id="settingsList"></div>
-          <button class="btn btn-primary" style="margin-top:10px" onclick="saveAllSettings()">Сохранить настройки</button>
-        </div>
-        <div class="card">
-          <h3>Ручное резервное копирование и восстановление</h3>
-          <div style="display:flex;gap:8px">
-            <input class="input-full" id="backupPath" placeholder="Путь к файлу резервной копии (backup.json)">
-            <button class="btn" onclick="exportBackup()">Экспорт</button>
-            <button class="btn" onclick="importBackup()">Импорт</button>
+            <div id="settingsOllamaBlock" style="margin-bottom:16px">
+              <div class="claude-settings-section-title">Локальные модели Ollama и память GPU</div>
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft)">
+                <div id="ollamaSettingsInfo" style="font-size:12.5px">Загрузка…</div>
+                <div id="chromeVisionInfo" style="margin-top:6px;font-size:12px;color:var(--muted)"></div>
+                <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn btn-sm" id="visionToggleBtn" onclick="toggleVisionCapture()">Наблюдение экрана: выкл</button>
+                  <button class="btn btn-sm btn-primary" id="unloadModelBtn" onclick="unloadOllamaModel()">Выгрузить модель из VRAM</button>
+                </div>
+              </div>
+            </div>
+            <div id="settingsList"></div>
+            <div style="margin-top:14px;display:flex;justify-content:flex-end">
+              <button class="btn btn-primary" onclick="saveAllSettings()">Сохранить настройки</button>
+            </div>
+            <div id="settingsBackupBlock" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-soft)">
+              <div style="font-size:13px;font-weight:600;margin-bottom:8px">Резервное копирование и восстановление</div>
+              <div style="display:flex;gap:8px">
+                <input class="input-full" id="backupPath" placeholder="Путь к файлу резервной копии (backup.json)">
+                <button class="btn" onclick="exportBackup()">Экспорт</button>
+                <button class="btn" onclick="importBackup()">Импорт</button>
+              </div>
+            </div>
           </div>
         </div>
       </div></div>
@@ -1530,12 +1597,22 @@ function renderMessages(list) {
     box.appendChild(moreWrap);
   }
   const slice = hiddenCount > 0 ? all.slice(hiddenCount) : all;
-  slice.forEach(m => {
+  slice.forEach((m, idx) => {
     const div = document.createElement("div");
     div.className = "msg " + (m.role === "user" ? "user" : "assistant");
-    const who = m.role === "user" ? "Вы" : "Mike";
+    const who = m.role === "user" ? escHtml(userName || "Вы") : "Mike";
     const text = m.content !== undefined ? m.content : (m.text || "");
     const modelTag = m.model_used || m.model || "";
+    const isLastAssistant = (idx === slice.length - 1) && m.role !== "user";
+    const asksConfirm = isLastAssistant && /прошу разрешение|подтвердите|жду вашего подтверждения|разрешаете|выполнить команду|применить правк/i.test(text);
+    const approvalHtml = asksConfirm ? `
+      <div class="claude-approval-bar">
+        <div class="claude-approval-title">Mike запрашивает подтверждение действия</div>
+        <div class="claude-approval-btns">
+          <button class="btn-approve" onclick="sendApprovalDecision(true, this)">✓ Подтвердить</button>
+          <button class="btn-reject" onclick="sendApprovalDecision(false, this)">✕ Отклонить</button>
+        </div>
+      </div>` : "";
     const actionsHtml = m.id ? `
       <div class="msg-actions">
         <button class="btn btn-sm btn-ghost" onclick="copyText('${m.id}')">Копировать</button>
@@ -1543,11 +1620,25 @@ function renderMessages(list) {
         <button class="btn btn-sm btn-ghost" onclick="branchFrom('${m.id}')">Ветка</button>
       </div>` : "";
     div.innerHTML = `<div class="msg-head"><b>${who}</b><span>${escHtml(modelTag)}</span></div>
-      <div class="msg-body">${m.role === "user" ? escHtml(text).replace(/\n/g, "<br>") : renderMarkdown(text)}</div>${actionsHtml}`;
+      <div class="msg-body">${m.role === "user" ? escHtml(text).replace(/\n/g, "<br>") : renderMarkdown(text)}</div>${approvalHtml}${actionsHtml}`;
     box.appendChild(div);
   });
   const sc = document.getElementById("chatScroll");
   if (sc) sc.scrollTop = sc.scrollHeight;
+}
+
+
+function sendApprovalDecision(approved, btnEl) {
+  if (btnEl) {
+    const bar = btnEl.closest(".claude-approval-bar");
+    if (bar) bar.innerHTML = `<div class="claude-approval-title">${approved ? "✓ Подтверждено" : "✕ Отклонено"}</div>`;
+  }
+  const inp = document.getElementById("chatInput");
+  if (inp) {
+    inp.value = approved ? "Подтверждаю, выполняй." : "Отклоняю, не выполняй это действие.";
+    if (typeof sendMessage === "function") sendMessage();
+    else if (typeof sendMsg === "function") sendMsg();
+  }
 }
 
 function copyText(msgId) {
@@ -2327,6 +2418,37 @@ async function toggleVisionCapture() {
   document.getElementById("visionToggleBtn").textContent = "Наблюдение экрана: " + (visionActive ? "вкл" : "выкл");
 }
 
+let activeSettingsCategory = "voice";
+function selectSettingsCategory(cat, btn) {
+  activeSettingsCategory = cat || "voice";
+  document.querySelectorAll(".settings-nav-item").forEach(el => el.classList.toggle("active", el.dataset.ssec === activeSettingsCategory));
+  filterSettingsView();
+}
+function filterSettingsView() {
+  const qEl = document.getElementById("settingsSearchInput");
+  const q = (qEl ? qEl.value : "").trim().toLowerCase();
+  const showAll = q.length > 0 || activeSettingsCategory === "all";
+  const appBlk = document.getElementById("settingsAppearanceBlock");
+  const ollBlk = document.getElementById("settingsOllamaBlock");
+  const bkpBlk = document.getElementById("settingsBackupBlock");
+  if (appBlk) appBlk.style.display = (showAll || activeSettingsCategory === "appearance") ? "" : "none";
+  if (ollBlk) ollBlk.style.display = (showAll || activeSettingsCategory === "models") ? "" : "none";
+  if (bkpBlk) bkpBlk.style.display = (showAll || activeSettingsCategory === "advanced") ? "" : "none";
+  document.querySelectorAll("#settingsList .settings-group-block").forEach(grp => {
+    const gcat = grp.dataset.cat || "advanced";
+    let anyVisible = false;
+    grp.querySelectorAll(".settings-row").forEach(row => {
+      const txt = (row.textContent || "").toLowerCase();
+      const match = !q || txt.includes(q);
+      row.style.display = match ? "" : "none";
+      if (match) anyVisible = true;
+    });
+    const catOk = showAll || gcat === activeSettingsCategory;
+    grp.style.display = (catOk && anyVisible) ? "" : "none";
+    if (q && grp.tagName === "DETAILS" && anyVisible) grp.open = true;
+  });
+}
+
 async function refreshSettings() {
   if (!api()) return;
   const items = await api().get_settings();
@@ -2335,24 +2457,34 @@ async function refreshSettings() {
 
   const GROUPS = [
     {
+      cat: "voice",
       title: "Профиль и голос",
-      keys: ["USER_NAME", "WAKE_ENABLED", "VOICE_FX", "VOICE", "VOICE_EN", "VOICE_LANG", "VOICE_SPEED", "VOICE_VOLUME", "TTS_ENGINE", "STT_ENGINE", "MIC_DEVICE", "OVERLAY_ENABLED", "SOUND_CUES", "VOICE_ACTIVATION_MODE", "VOICE_RESPONSE_MODE", "VOICE_CONTINUOUS_MODE", "STOP_BY_VOICE", "FOLLOWUP_CONVERSATION"],
+      keys: ["USER_NAME", "WAKE_ENABLED", "VOICE_FX", "VOICE", "VOICE_EN", "VOICE_LANG", "VOICE_SPEED", "VOICE_VOLUME", "TTS_ENGINE", "JARVIS_REF_WAV", "STT_ENGINE", "VAD_SILENCE_SEC", "MIC_DEVICE", "OVERLAY_ENABLED", "SOUND_CUES", "VOICE_ACTIVATION_MODE", "VOICE_RESPONSE_MODE", "VOICE_CONTINUOUS_MODE", "STOP_BY_VOICE", "FOLLOWUP_CONVERSATION"],
       collapsed: false,
     },
     {
+      cat: "models",
       title: "Модели и производительность",
       keys: ["PERFORMANCE_PROFILE", "ASSIST_EFFORT", "TASK_MODEL", "KB_ENABLED", "KB_RAG", "NETWORK_ENABLED"],
       collapsed: false,
     },
     {
-      title: "Интерфейс, календарь и Telegram",
-      keys: ["UI_THEME", "UI_ACCENT", "HOME_CITY", "MORNING_BRIEFING", "TG_ENABLED", "TG_NOTIFY", "SILENT_STARTUP", "AUTOSTART", "WINDOW_KEY", "HOTKEY", "DICTATE_HOTKEY"],
+      cat: "appearance",
+      title: "Окна и горячие клавиши",
+      keys: ["UI_THEME", "UI_ACCENT", "SILENT_STARTUP", "AUTOSTART", "WINDOW_KEY", "HOTKEY", "DICTATE_HOTKEY"],
       collapsed: false,
     },
     {
+      cat: "integrations",
+      title: "Календарь, погода и Telegram",
+      keys: ["HOME_CITY", "MORNING_BRIEFING", "TG_ENABLED", "TG_NOTIFY", "CALENDAR_ICS_URL", "TODOIST_TOKEN"],
+      collapsed: false,
+    },
+    {
+      cat: "advanced",
       title: "Расширенные (MCP, ключи API и конспекты)",
       keys: [],
-      collapsed: true,
+      collapsed: false,
     },
   ];
 
@@ -2402,7 +2534,9 @@ async function refreshSettings() {
     if (!groupItems.length) return;
     const rowsHtml = groupItems.map(renderRowHtml).join("");
     const wrap = document.createElement(g.collapsed ? "details" : "div");
-    wrap.style.cssText = "margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid rgba(255,255,255,.06);";
+    wrap.className = "settings-group-block";
+    wrap.dataset.cat = g.cat || "advanced";
+    wrap.style.cssText = "margin-bottom:14px;padding:14px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border-soft);";
     if (g.collapsed) {
       wrap.innerHTML = `<summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);user-select:none">${escHtml(g.title)} (${groupItems.length})</summary><div style="margin-top:10px">${rowsHtml}</div>`;
     } else {
@@ -2410,6 +2544,7 @@ async function refreshSettings() {
     }
     listEl.appendChild(wrap);
   });
+  filterSettingsView();
 
   const ov = await api().ws_system_overview();
   const oll = ov && ov.ollama;

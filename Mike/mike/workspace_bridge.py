@@ -203,6 +203,16 @@ def build_chat_context(
     project = store.get_project(str(eff_project_id)) if eff_project_id else None
 
     system_parts = []
+    uname = get_user_name()
+    if uname:
+        system_parts.append(f"Пользователя зовут {uname}. Всегда помни его имя и обращайся к нему по имени, когда это уместно.")
+    try:
+        import memory as _mem_mod
+        _mem_txt = (_mem_mod.as_text() or "").strip()
+        if _mem_txt:
+            system_parts.append("Долговременная память о пользователе:\n" + _mem_txt[:2000])
+    except Exception:
+        pass
     project_overrides = {}
     if project:
         if project.get("instructions"):
@@ -1229,6 +1239,10 @@ def set_user_name(name: str) -> dict:
     try:
         import memory
         memory.remember(f"Пользователя зовут {clean}")
+    except Exception:
+        pass
+    try:
+        get_store().add_memory("global", f"Пользователя зовут {clean}", tags="profile,name")
     except Exception:
         pass
     return {"ok": True, "name": clean}
