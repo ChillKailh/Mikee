@@ -105,6 +105,7 @@ def _run_project_tests(project_root: str, test_command: str = "", timeout: float
             encoding="utf-8",
             errors="replace",
             timeout=max(5.0, float(timeout)),
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             creationflags=creationflags,
         )
         return {

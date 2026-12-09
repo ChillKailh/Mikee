@@ -6,7 +6,9 @@ import activity
 import attachments
 import checkpoints
 import chrome_control
+import agent_orchestrator
 import computer_control
+import study_engine
 import config
 import hooks
 import local_llm
@@ -213,6 +215,13 @@ def build_chat_context(
     )
     if mem_ctx:
         system_parts.append(mem_ctx)
+    if question:
+        try:
+            pb_ctx = study_engine.get_playbook_store().format_for_context(str(question), max_chars=2000)
+            if pb_ctx:
+                system_parts.append(pb_ctx)
+        except Exception:
+            pass
 
     att_parts = []
     for att in (attachments_list or []):
@@ -455,3 +464,67 @@ def piper_catalog() -> list:
 
 def download_piper_voice(voice_id: str, *, explicit_consent: bool = False) -> dict:
     return tts.download_piper_voice(str(voice_id or ""), explicit_consent=bool(explicit_consent))
+
+
+def build_repo_map(project_root: str) -> str:
+    return agent_orchestrator.build_repo_map(str(project_root or ""))
+
+
+def run_orchestrator(
+    goal: str,
+    *,
+    project_id: str = None,
+    project_root: str = "",
+    model: str = "",
+    max_steps: int = 8,
+    allow_mutations: bool = False,
+    test_command: str = "",
+    on_event=None,
+    approval_fn=None,
+    chat_fn=None,
+) -> dict:
+    ctx_info = build_chat_context(project_id=project_id, question=goal)
+    eff_root = str(project_root or "").strip()
+    if not eff_root and isinstance(ctx_info.get("project"), dict):
+        eff_root = str(ctx_info["project"].get("folder_path") or "").strip()
+    orch = agent_orchestrator.AgentOrchestrator(
+        project_root=eff_root,
+        chat_fn=chat_fn,
+        on_event=on_event,
+        approval_fn=approval_fn,
+        playbook_store=study_engine.get_playbook_store(),
+    )
+    return orch.run(
+        str(goal or ""),
+        model=str(model or "").strip() or None,
+        system_extra=ctx_info.get("system_extra", ""),
+        max_steps=int(max_steps or 8),
+        allow_mutations=bool(allow_mutations),
+        test_command=str(test_command or ""),
+    )
+
+
+def list_playbooks(category: str = None) -> list:
+    return study_engine.get_playbook_store().list_all(category=category)
+
+
+def save_playbook(app_or_topic: str, title: str, **kwargs) -> dict:
+    return study_engine.get_playbook_store().save_playbook(app_or_topic, title, **kwargs)
+
+
+def delete_playbook(playbook_id: str) -> bool:
+    return study_engine.get_playbook_store().delete(str(playbook_id or ""))
+
+
+def record_lesson(app_or_topic: str, problem: str, solution: str) -> dict:
+    return study_engine.record_lesson(str(app_or_topic or ""), str(problem or ""), str(solution or ""))
+
+
+def study_topic(topic: str, *, urls: list = None, category: str = "topic_notes", explicit_consent: bool = False, model: str = None) -> dict:
+    return study_engine.study_topic(
+        str(topic or ""),
+        urls=urls,
+        category=category,
+        explicit_consent=bool(explicit_consent),
+        model=model,
+    )

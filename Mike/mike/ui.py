@@ -502,6 +502,50 @@ class Api:
     def ws_download_piper_voice(self, voice_id):
         consent = self._authorize_action("settings_save", [str(voice_id or "")])
         return workspace_bridge.download_piper_voice(str(voice_id or ""), explicit_consent=consent)
+
+    def ws_repo_map(self, project_root):
+        return workspace_bridge.build_repo_map(str(project_root or ""))
+
+    def ws_run_orchestrator(self, goal, project_id=None, project_root="", model="", allow_mutations=False, test_command=""):
+        consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
+        return workspace_bridge.run_orchestrator(
+            str(goal or ""),
+            project_id=project_id,
+            project_root=str(project_root or ""),
+            model=str(model or ""),
+            allow_mutations=bool(consent),
+            test_command=str(test_command or ""),
+            on_event=self._ui.code_event,
+        )
+
+    def ws_playbooks(self, category=None):
+        return workspace_bridge.list_playbooks(category=category)
+
+    def ws_save_playbook(self, app_or_topic, title, summary="", steps=None, shortcuts=None, pitfalls=None, category="app_playbook"):
+        return workspace_bridge.save_playbook(
+            str(app_or_topic or ""),
+            str(title or ""),
+            summary=str(summary or ""),
+            steps=list(steps or []),
+            shortcuts=list(shortcuts or []),
+            pitfalls=list(pitfalls or []),
+            category=str(category or "app_playbook"),
+        )
+
+    def ws_delete_playbook(self, playbook_id):
+        return workspace_bridge.delete_playbook(str(playbook_id or ""))
+
+    def ws_record_lesson(self, app_or_topic, problem, solution):
+        return workspace_bridge.record_lesson(str(app_or_topic or ""), str(problem or ""), str(solution or ""))
+
+    def ws_study_topic(self, topic, urls=None, category="topic_notes"):
+        consent = self._authorize_action("settings_save", [str(topic or "")[:120]])
+        return workspace_bridge.study_topic(
+            str(topic or ""),
+            urls=list(urls or []),
+            category=str(category or "topic_notes"),
+            explicit_consent=consent,
+        )
     def ws_set_code_mode(self, mode):
         m = str(mode or "autonomous").lower()
         if m not in ("plan", "autonomous", "review"):
