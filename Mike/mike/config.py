@@ -14,7 +14,8 @@ DICTATE_HOTKEY = "f9"     # зажать и диктовать: текст пе�
 WHISPER_MODEL = "small"       # tiny / base / small / medium (больше = точнее, медленнее)
 WHISPER_DEVICE = "cpu"        # "cuda" только если установлены библиотеки CUDA
 WHISPER_COMPUTE = "int8"
-WHISPER_HINT = ("Майк, открой окно. Майк, выведи текстом. Научись. Запомни команду. "
+WHISPER_HINT = ("Майк, привет Майк. Открой окно. Выведи текстом. Научись. Запомни команду. "
+                "Python, Git, Docker, Ollama, Telegram, Word, Excel, календарь, напоминание, заметка. "
                 "Какие у тебя навыки. Открой хром. Открой блокнот. Новый разговор. Да. Нет.")
 OVERLAY_ENABLED = True        # плашка «слушаю» на экране
 OVERLAY_STATES = ("listening", "thinking", "speaking")   # пока Mike говорит — плашка с кнопкой «стоп»

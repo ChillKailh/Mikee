@@ -303,6 +303,11 @@ def handle_followup_audio(audio: np.ndarray):
 
 def wake_loop(stop_event=None):
     stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
+    if getattr(config, "WAKE_ENABLED", False):
+        try:
+            stt.warm()
+        except Exception:
+            pass
     while not stop_event.is_set() and not voice_shutdown_requested():
         try:
             audio = capture_utterance(gated=True)

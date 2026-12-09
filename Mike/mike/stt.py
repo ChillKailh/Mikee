@@ -13,7 +13,7 @@ import numpy as np
 import config
 
 SR = 16000
-SILENCE_PEAK = 0.01   # громче этого хотя бы в одной точке — есть что распознавать
+SILENCE_PEAK = 0.005  # мягкий порог для тихих ноутбучных микрофонов Realtek
 _engine = None
 NAME = {
     "gigaam": "GigaAM v3 (локально)",
@@ -27,6 +27,44 @@ _active = 0
 _last_used = 0.0
 _warming = False
 _watching = False
+
+
+
+_HALLUCINATIONS = (
+    "субтитры сделал",
+    "субтитры подготовил",
+    "продолжение следует",
+    "спасибо за просмотр",
+    "подписывайтесь на канал",
+    "dimatorzok",
+)
+
+
+def prepare_audio(audio: np.ndarray) -> np.ndarray:
+    """Убрать DC-смещение и мягко нормализовать тихий микрофон (до 12x усиления, пик 0.85)."""
+    arr = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if arr.size == 0:
+        return arr
+    arr = arr - float(np.mean(arr))
+    peak = float(np.abs(arr).max(initial=0.0))
+    if peak < SILENCE_PEAK:
+        return arr
+    target = 0.85
+    if peak < target:
+        gain = min(12.0, target / peak)
+        arr = np.clip(arr * gain, -1.0, 1.0).astype(np.float32)
+    return arr
+
+
+def clean_transcript(text: str) -> str:
+    """Отсечь известные артефакты/галлюцинации Whisper на тишине."""
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    low = t.lower()
+    if any(h in low for h in _HALLUCINATIONS) and len(low) < 70:
+        return ""
+    return t
 
 
 def _whisper(model: str, device: str, compute: str):
@@ -95,7 +133,7 @@ def load():
         makers = {
             "gigaam": ("GigaAM v3", _gigaam),
             "whisper-gpu": ("Whisper large-v3-turbo (видеокарта)",
-                            lambda: _whisper("large-v3-turbo", "cuda", "float16")),
+                            lambda: _whisper("large-v3-turbo", "cuda", "int8_float16")),
             "whisper-cpu": ("Whisper small (процессор)",
                             lambda: _whisper(config.WHISPER_MODEL, "cpu", "int8")),
         }
@@ -178,7 +216,10 @@ def transcribe(audio: np.ndarray, hint: bool = True) -> str:
             _active += 1
             _last_used = time.monotonic()
         try:
-            return engine(audio, hint)
+            norm_audio = prepare_audio(audio)
+            if float(np.abs(norm_audio).max(initial=0.0)) < SILENCE_PEAK:
+                return ""
+            return clean_transcript(engine(norm_audio, hint))
         finally:
             with _lock:
                 _active = max(0, _active - 1)

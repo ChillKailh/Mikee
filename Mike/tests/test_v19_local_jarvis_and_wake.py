@@ -74,5 +74,15 @@ class TestV19LocalJarvisAndWake(unittest.TestCase):
             config.JARVIS_REF_WAV = old_ref
 
 
+    def test_05_stt_audio_autogain_and_hallucination_filter(self):
+        import stt
+
+        quiet = np.full(1600, 0.02, dtype=np.float32) * np.sin(np.linspace(0, 20, 1600, dtype=np.float32))
+        boosted = stt.prepare_audio(quiet)
+        self.assertGreater(float(np.abs(boosted).max()), 0.2)
+        self.assertLessEqual(float(np.abs(boosted).max()), 1.0)
+        self.assertEqual(stt.clean_transcript("Субтитры сделал DimaTorzok"), "")
+        self.assertEqual(stt.clean_transcript("Майк, какая погода?"), "Майк, какая погода?")
+
 if __name__ == "__main__":
     unittest.main()

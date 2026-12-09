@@ -503,7 +503,7 @@ def capture_utterance(start_timeout=None, gated=False, max_sec=None, silence_sec
     block_sec = BLOCK / SAMPLE_RATE
     silence_blocks = int((silence_sec or config.VAD_SILENCE_SEC) / block_sec)
     max_blocks = int((max_sec or config.VAD_MAX_SEC) / block_sec)
-    pre = collections.deque(maxlen=10)
+    pre = collections.deque(maxlen=18)
     utter, in_speech, loud, quiet = [], False, 0, 0
     prev = np.zeros(BLOCK, dtype="float32")
     speech_rms = []
