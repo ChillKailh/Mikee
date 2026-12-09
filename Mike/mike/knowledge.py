@@ -453,15 +453,16 @@ def _has_link_component(path: str) -> bool:
     return False
 
 
-def load_folders_config(path: str = FOLDERS_FILE):
+def load_folders_config(path: str = None):
     """Return configured roots, or None when the config cannot be trusted.
 
     An empty list is a valid, explicit configuration. None means that a full
     file-source sync must be skipped so an unreadable config cannot erase the
     existing search index.
     """
+    target = FOLDERS_FILE if path is None else path
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(target, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None
