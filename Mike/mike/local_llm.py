@@ -56,12 +56,11 @@ def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model
         error = str(exc).lower()
         if "image input is not supported" in error or "mmproj" in error:
             raise LocalModelError(
-                f"Модель {model} установлена без Vision-компонента. Для экрана нужна мультимодальная сборка; "
-                f"установите её командой: ollama pull {model}"
+                f"Модель {model} установлена без поддержки изображений (Vision). Выберите установленную мультимодальную модель в настройках."
             ) from exc
         if "не нашла модель" in error or "model not found" in error:
             raise LocalModelError(
-                f"Vision-модель {model} пока не установлена. Загрузите её командой: ollama pull {model}"
+                f"Vision-модель {model} не найдена среди установленных моделей Ollama. Выберите доступную модель в настройках."
             ) from exc
         raise
     return str((response.get("message") or {}).get("content") or "").strip()
@@ -277,3 +276,98 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
         ) from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise LocalModelError("Ollama вернула ответ в неизвестном формате.") from exc
+
+
+def list_models_detailed(*, timeout=3.0) -> list:
+    """Вернуть подробный список установленных моделей Ollama (без загрузки новых моделей)."""
+    request = urllib.request.Request(
+        config.OLLAMA_URL.rstrip("/") + "/api/tags",
+        headers={"Accept": "application/json"},
+    )
+    request_timeout = min(max(0.5, float(timeout)), MAX_REQUEST_TIMEOUT)
+    try:
+        with urllib.request.urlopen(request, timeout=request_timeout) as response:
+            raw = response.read(MAX_TAGS_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_TAGS_RESPONSE_BYTES:
+                raise LocalModelError("Каталог моделей Ollama превышает допустимый размер.")
+    except LocalModelError:
+        raise
+    except urllib.error.HTTPError as exc:
+        raise LocalModelError(f"Ollama ответила HTTP {exc.code} при чтении списка моделей.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        raise LocalModelError(
+            f"Нет соединения с Ollama по адресу {config.OLLAMA_URL} ({reason}). Запустите Ollama и повторите."
+        ) from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise LocalModelError("Ollama вернула каталог моделей в неизвестном формате.") from exc
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        raise LocalModelError("Ollama вернула каталог без корректного списка models.")
+    result = []
+    for item in models:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"]:
+            continue
+        details = item.get("details") if isinstance(item.get("details"), dict) else {}
+        families = details.get("families") if isinstance(details.get("families"), list) else []
+        name_low = item["name"].lower()
+        supports_vision = any(
+            tok in name_low or any(tok in str(f).lower() for f in families)
+            for tok in ("vl", "vision", "llava", "minicpm-v", "moondream", "qwen3.5", "qwen2.5vl")
+        )
+        result.append({
+            "name": item["name"],
+            "size_bytes": int(item.get("size") or 0),
+            "family": str(details.get("family") or ""),
+            "parameter_size": str(details.get("parameter_size") or ""),
+            "quantization": str(details.get("quantization_level") or ""),
+            "supports_vision": supports_vision,
+            "modified_at": str(item.get("modified_at") or ""),
+        })
+    return result
+
+
+def check_ollama_status(*, timeout=2.0) -> dict:
+    """Проверить доступность локального сервера Ollama и уже установленные модели."""
+    try:
+        models = list_models_detailed(timeout=timeout)
+        return {
+            "available": True,
+            "url": config.OLLAMA_URL,
+            "models": models,
+            "model_names": [m["name"] for m in models],
+            "error": "",
+            "install_url": "https://ollama.com/download",
+            "auto_download": False,
+        }
+    except LocalModelError as exc:
+        return {
+            "available": False,
+            "url": config.OLLAMA_URL,
+            "models": [],
+            "model_names": [],
+            "error": str(exc),
+            "install_url": "https://ollama.com/download",
+            "auto_download": False,
+        }
+
+
+def resolve_model(mode="default", *, chat_model=None, project_models=None, global_models=None) -> str:
+    """Выбрать модель по строгой иерархии: чат (ручной) -> проект -> глобальный режим."""
+    if isinstance(chat_model, str) and chat_model.strip():
+        return chat_model.strip()
+    norm_mode = mode if mode in ("fast", "default", "deep") else "default"
+    if isinstance(project_models, dict):
+        proj = project_models.get(norm_mode)
+        if isinstance(proj, str) and proj.strip():
+            return proj.strip()
+    if isinstance(global_models, dict):
+        glob = global_models.get(norm_mode)
+        if isinstance(glob, str) and glob.strip():
+            return glob.strip()
+    configured = getattr(config, "OLLAMA_MODELS", {})
+    if isinstance(configured, dict) and configured.get(norm_mode):
+        return str(configured[norm_mode])
+    return str(getattr(config, "OLLAMA_MODEL", ""))

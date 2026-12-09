@@ -556,7 +556,7 @@ def maybe_morning_briefing():
 
 
 def feature_command(t: str, text: str, explicit_consent=False):
-    """Команды «как у Джарвиса». Возвращает ответ или None."""
+    """Встроенные команды Mike. Возвращает ответ или None."""
     # погода
     if re.search(r"\bпогод|\bгради\w* на улице|\bхолодно ли|\bтепло ли", t):
         m = re.search(r"\bв (?:городе )?([а-яa-z\-]+(?: [а-яa-z\-]+)?)$", t)
@@ -1212,7 +1212,7 @@ def try_local_command(text: str, voice: bool = False):
     if reply is not None:
         return reply
 
-    # --- возможности «как у Джарвиса»: погода, сводка, экран, буфер, диктовка, заметки, память, ПК ---
+    # --- встроенные возможности Mike: погода, сводка, экран, буфер, диктовка, заметки, память, ПК ---
     try:
         reply = feature_command(t, text, explicit_consent=True)
     except Exception as e:
@@ -4811,8 +4811,8 @@ def mike_main():
         print(note)
         ui.toast(note)
         tg_send("⚠️ " + note)
-    if not maybe_morning_briefing():
-        speak("Майк на связи.")
+    if not getattr(config, "SILENT_STARTUP", True):
+        maybe_morning_briefing()
     tts.start_warm_cache()  # частые фразы — один управляемый worker
     if config.KB_ENABLED:
         kb.start(delay=20)   # база знаний: первая индексация через 20 с, дальше — после разговоров и раз в 2 мин

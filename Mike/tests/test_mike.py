@@ -2900,7 +2900,7 @@ class TestLocalVision(unittest.TestCase):
                 image.write(b"image")
             with mock.patch.object(local_llm, "chat", side_effect=local_llm.LocalModelError(
                     "image input is not supported - hint: you may need to provide the mmproj")):
-                with self.assertRaisesRegex(local_llm.LocalModelError, r"ollama pull qwen-test"):
+                with self.assertRaisesRegex(local_llm.LocalModelError, r"без поддержки изображений"):
                     local_llm.vision_chat("Посмотри", "Правила", image_path, model="qwen-test")
 
 
@@ -3849,9 +3849,9 @@ class TestTTSWarmCache(unittest.TestCase):
                 entered_second.set()
                 release_second.wait(2)
 
-        tts.config.TTS_ENGINE = "edge"
+        tts.config.TTS_ENGINE = "piper"
         try:
-            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+            with mock.patch.object(tts, "piper_synth", side_effect=lambda p, lang=None: synth(p)):
                 self.assertTrue(tts.start_warm_cache())
                 self.assertTrue(entered_first.wait(1))
                 self.assertFalse(tts.stop_warm_cache(timeout=0.01))
@@ -3880,9 +3880,9 @@ class TestTTSWarmCache(unittest.TestCase):
             entered.set()
             release.wait(2)
 
-        tts.config.TTS_ENGINE = "edge"
+        tts.config.TTS_ENGINE = "piper"
         try:
-            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+            with mock.patch.object(tts, "piper_synth", side_effect=lambda p, lang=None: synth(p)):
                 self.assertTrue(tts.start_warm_cache())
                 self.assertTrue(entered.wait(1))
                 self.assertFalse(tts.stop_warm_cache(timeout=0.01))
@@ -3908,9 +3908,9 @@ class TestTTSWarmCache(unittest.TestCase):
             calls.append(phrase)
             stop_event.set()
 
-        tts.config.TTS_ENGINE = "edge"
+        tts.config.TTS_ENGINE = "piper"
         try:
-            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+            with mock.patch.object(tts, "piper_synth", side_effect=lambda p, lang=None: synth(p)):
                 tts.warm_cache(stop_event)
         finally:
             tts.config.TTS_ENGINE = old_engine
@@ -3927,9 +3927,9 @@ class TestTTSWarmCache(unittest.TestCase):
             entered.set()
             release.wait(2)
 
-        tts.config.TTS_ENGINE = "edge"
+        tts.config.TTS_ENGINE = "piper"
         try:
-            with mock.patch.object(tts, "edge_synth", side_effect=synth):
+            with mock.patch.object(tts, "piper_synth", side_effect=lambda p, lang=None: synth(p)):
                 self.assertTrue(tts.start_warm_cache())
                 self.assertTrue(entered.wait(1))
                 self.assertFalse(tts.stop_warm_cache(timeout=0.01))
@@ -4402,11 +4402,11 @@ class TestCorruptStoredTextFallbacks(unittest.TestCase):
 
 class TestSettings(unittest.TestCase):
     def test_save_and_apply(self):
-        old_file, old_speed, old_hotkey = settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY
+        old_file, old_speed, old_hotkey = settings.SETTINGS_FILE, config.VOICE_SPEED, config.HOTKEY
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "s.json")
         try:
-            self.assertFalse(settings.save({"FISH_SPEED": "1.1"}))     # строка из окна -> число
-            self.assertEqual(config.FISH_SPEED, 1.1)
+            self.assertFalse(settings.save({"VOICE_SPEED": "1.1"}))     # строка из окна -> число
+            self.assertEqual(config.VOICE_SPEED, 1.1)
             self.assertTrue(settings.save({"HOTKEY": "f8" if config.HOTKEY != "f8" else "f10"}))  # нужен перезапуск
             settings.save({"NOT_A_SETTING": 1, "STT_ENGINE": "bad-engine"})                    # мусор игнорируется
             with open(settings.SETTINGS_FILE, encoding="utf-8") as f:
@@ -4414,7 +4414,7 @@ class TestSettings(unittest.TestCase):
             self.assertNotIn("NOT_A_SETTING", data)
             self.assertNotEqual(data.get("STT_ENGINE"), "bad-engine")
         finally:
-            settings.SETTINGS_FILE, config.FISH_SPEED, config.HOTKEY = old_file, old_speed, old_hotkey
+            settings.SETTINGS_FILE, config.VOICE_SPEED, config.HOTKEY = old_file, old_speed, old_hotkey
 
     def test_ensure_autostart_does_not_treat_false_string_as_enabled(self):
         with mock.patch.object(settings, "_load", return_value={"AUTOSTART": "false"}), \
@@ -4444,15 +4444,15 @@ class TestSettings(unittest.TestCase):
             settings.SETTINGS_FILE, config.WAKE_ENABLED = old_file, old
 
     def test_save_does_not_mutate_runtime_when_persist_fails(self):
-        old_file, old_speed = settings.SETTINGS_FILE, config.FISH_SPEED
+        old_file, old_speed = settings.SETTINGS_FILE, config.VOICE_SPEED
         settings.SETTINGS_FILE = os.path.join(tempfile.mkdtemp(), "fail.json")
         try:
             with mock.patch.object(settings, "_atomic_save", side_effect=OSError("disk full")):
                 with self.assertRaises(OSError):
-                    settings.save({"FISH_SPEED": "1.2"})
-            self.assertEqual(config.FISH_SPEED, old_speed)
+                    settings.save({"VOICE_SPEED": "1.2"})
+            self.assertEqual(config.VOICE_SPEED, old_speed)
         finally:
-            settings.SETTINGS_FILE, config.FISH_SPEED = old_file, old_speed
+            settings.SETTINGS_FILE, config.VOICE_SPEED = old_file, old_speed
 
     def test_autostart_registry_failure_rolls_back_settings(self):
         old_file = settings.SETTINGS_FILE

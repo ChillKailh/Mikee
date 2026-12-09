@@ -1,51 +1,149 @@
-"""Синтез речи Mike.
+"""Локальный синтез речи Mike (100% офлайн, без облачных API).
 
-Основной движок — нейросетевые голоса Microsoft Edge (нужен интернет, текст реплики уходит в Microsoft).
-Запасной — Piper (офлайн): если сервер не ответил, фраза всё равно прозвучит.
+Основной движок — нейросетевой офлайн-синтез Piper (поддержка русского и английского языков).
+Запасной движок — встроенный офлайн-синтез Windows (SAPI5), если голосовая модель Piper ещё не установлена.
 """
-import asyncio
 import io
 import os
 import re
+import subprocess
+import sys
 import threading
-import time
+import wave
 
 import numpy as np
 
 import config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-EDGE_SR = 24000
+VOICES_DIR = os.path.join(HERE, "voices")
 
-_piper = None
-_piper_syn = None
-_cache = {}  # готовый звук частых коротких фраз («Секунду.», «Окно открыто.»)
+_piper_voices = {}
+_piper_lock = threading.Lock()
+_cache = {}
 _WARM_LOCK = threading.RLock()
 _WARM_THREAD = None
 _WARM_STOP = None
 _WARM_RESTART = False
 
+COMMON_PHRASES = [
+    "Секунду.",
+    "Окно открыто.",
+    "Закрываю.",
+    "Готово.",
+    "Готово, вывел в окно.",
+    "Хорошо, отменил.",
+    "Снова слушаю.",
+    "Хорошо, начинаем с чистого листа.",
+]
 
-def _get_piper():
-    global _piper, _piper_syn
-    if _piper is None:
+
+def detect_language(text: str) -> str:
+    """Определить язык фразы ('ru' или 'en') с учётом настройки VOICE_LANG."""
+    preferred = str(getattr(config, "VOICE_LANG", "auto") or "auto").strip().lower()
+    if preferred in ("ru", "en"):
+        return preferred
+    cyr = len(re.findall(r"[а-яА-ЯёЁ]", text or ""))
+    lat = len(re.findall(r"[a-zA-Z]", text or ""))
+    if lat > cyr and cyr == 0:
+        return "en"
+    if lat > cyr * 2 and lat >= 4:
+        return "en"
+    return "ru"
+
+
+def _piper_model_path(lang: str = "ru") -> str:
+    if lang == "en":
+        voice_name = str(getattr(config, "VOICE_EN", "lessac") or "lessac").strip()
+        candidates = [
+            os.path.join(VOICES_DIR, f"en_US-{voice_name}-medium.onnx"),
+            os.path.join(VOICES_DIR, f"en_GB-{voice_name}-medium.onnx"),
+        ]
+    else:
+        voice_name = str(getattr(config, "VOICE", "dmitri") or "dmitri").strip()
+        candidates = [
+            os.path.join(VOICES_DIR, f"ru_RU-{voice_name}-medium.onnx"),
+            os.path.join(VOICES_DIR, f"ru_RU-{voice_name}-low.onnx"),
+        ]
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    if os.path.isdir(VOICES_DIR):
+        prefix = "en_" if lang == "en" else "ru_"
+        for fname in sorted(os.listdir(VOICES_DIR)):
+            if fname.startswith(prefix) and fname.endswith(".onnx"):
+                return os.path.join(VOICES_DIR, fname)
+    return candidates[0]
+
+
+def list_local_voices() -> list:
+    """Список установленных локальных голосовых моделей Piper в каталоге voices/."""
+    if not os.path.isdir(VOICES_DIR):
+        return []
+    voices = []
+    for fname in sorted(os.listdir(VOICES_DIR)):
+        if fname.endswith(".onnx"):
+            lang = "en" if fname.startswith("en_") else ("ru" if fname.startswith("ru_") else "other")
+            voices.append({"file": fname, "path": os.path.join(VOICES_DIR, fname), "lang": lang})
+    return voices
+
+
+def get_tts_status() -> dict:
+    """Состояние локальной системы синтеза речи."""
+    voices = list_local_voices()
+    engine = _effective_engine()
+    return {
+        "engine": engine,
+        "local_only": True,
+        "voices_dir": VOICES_DIR,
+        "installed_piper_voices": voices,
+        "piper_available": len(voices) > 0,
+        "sapi5_available": sys.platform == "win32",
+        "voice_ru": getattr(config, "VOICE", "dmitri"),
+        "voice_en": getattr(config, "VOICE_EN", "lessac"),
+        "speed": float(getattr(config, "VOICE_SPEED", 1.0) or 1.0),
+        "volume": float(getattr(config, "VOICE_VOLUME", 1.0) or 1.0),
+        "lang": getattr(config, "VOICE_LANG", "auto"),
+    }
+
+
+def _effective_engine() -> str:
+    raw = str(getattr(config, "TTS_ENGINE", "piper") or "piper").strip().lower()
+    if raw in ("piper", "sapi5"):
+        return raw
+    return "piper"
+
+
+def _get_piper(lang: str = "ru"):
+    model_path = _piper_model_path(lang)
+    with _piper_lock:
+        cached = _piper_voices.get(model_path)
+        if cached is not None:
+            return cached
         from piper import PiperVoice, SynthesisConfig
-        _piper = PiperVoice.load(os.path.join(HERE, "voices", f"ru_RU-{config.VOICE}-medium.onnx"))
-        _piper_syn = SynthesisConfig(length_scale=1.0 / config.VOICE_SPEED)
-    return _piper, _piper_syn
+
+        if not os.path.isfile(model_path):
+            raise FileNotFoundError(f"Голосовая модель Piper не найдена: {model_path}")
+        voice = PiperVoice.load(model_path)
+        speed = max(0.5, min(2.0, float(getattr(config, "VOICE_SPEED", 1.0) or 1.0)))
+        syn = SynthesisConfig(length_scale=1.0 / speed)
+        _piper_voices[model_path] = (voice, syn)
+        return voice, syn
 
 
 def preload():
-    """Офлайн-голос Piper (~80 МБ) держим в памяти, только если он основной. Если основной — Fish или Edge,
-    Piper загрузится сам при первом сбое сети (≈1,5 с один раз)."""
-    if config.TTS_ENGINE == "piper":
-        _get_piper()
+    """Предзагрузить локальный голос Piper, если файл модели присутствует."""
+    if _effective_engine() == "piper" and os.path.isfile(_piper_model_path("ru")):
+        try:
+            _get_piper("ru")
+        except Exception as exc:
+            print(f"голос Piper (предзагрузка): {type(exc).__name__}")
 
 
 def split_sentences(text: str) -> list:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", text) if p.strip()]
+    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", text or "") if p.strip()]
     merged = []
-    for p in parts:  # совсем короткие куски приклеиваем к предыдущему — меньше обращений к серверу
+    for p in parts:
         if merged and len(p) < 12:
             merged[-1] += " " + p
         else:
@@ -53,63 +151,113 @@ def split_sentences(text: str) -> list:
     return merged
 
 
-# ---------- Edge ----------
-async def _edge_bytes(text: str) -> bytes:
-    import edge_tts
-    data = b""
-    comm = edge_tts.Communicate(text, config.EDGE_VOICE, rate=config.EDGE_RATE, pitch=config.EDGE_PITCH)
-    async for m in comm.stream():
-        if m["type"] == "audio":
-            data += m["data"]
-    if not data:
-        raise RuntimeError("пустой ответ")
-    return data
+def voice_fx(x: np.ndarray, sr: int) -> np.ndarray:
+    """Лёгкая пространственная обработка и срез низкочастотного гула."""
+    if len(x) == 0:
+        return x.astype(np.float32)
+    rng = np.random.default_rng(1)
+    n = max(1, int(sr * 0.35))
+    ir = rng.normal(0, 1, n) * np.exp(-np.linspace(0, 9, n))
+    ir /= np.abs(ir).sum()
+    wet = np.convolve(x, ir)[: len(x)]
+    d = int(sr * 0.012)
+    dbl = np.concatenate([np.zeros(d, dtype=np.float32), x[:-d]]) if d < len(x) else np.zeros_like(x)
+    y = 0.82 * x + 0.22 * dbl + 0.55 * wet
+    y = y - np.convolve(y, np.ones(200) / 200, mode="same")
+    return (y / (np.abs(y).max() + 1e-9) * 0.9).astype(np.float32)
 
 
-def _decode_mp3(data: bytes) -> np.ndarray:
-    import av
-    c = av.open(io.BytesIO(data))
-    r = av.AudioResampler(format="flt", layout="mono", rate=EDGE_SR)
-    parts = [f.to_ndarray().reshape(-1) for fr in c.decode(audio=0) for f in r.resample(fr)]
-    c.close()
-    return np.concatenate(parts).astype(np.float32)
+jarvis_fx = voice_fx  # совместимость со старыми тестами/вызовами
 
 
-def edge_synth(text: str):
-    """Звук фразы голосом Edge или None, если сервер не ответил.
-    Повтор только при мгновенном отказе; если сервер завис — сразу запасной голос."""
-    if text in _cache:
-        return _cache[text]
-    for attempt in range(2):
-        t0 = time.time()
-        try:
-            audio = _decode_mp3(asyncio.run(asyncio.wait_for(_edge_bytes(text), config.EDGE_TIMEOUT)))
-            if config.VOICE_FX:
-                audio = jarvis_fx(audio, EDGE_SR)
-            if len(text) <= 40:
-                _cache[text] = audio
-            return audio
-        except Exception as e:
-            print(f"голос Edge: {type(e).__name__}")
-            if time.time() - t0 > 2.5:
-                break
-    return None
+def _apply_volume_and_fx(audio: np.ndarray, sr: int) -> np.ndarray:
+    if getattr(config, "VOICE_FX", False):
+        audio = voice_fx(audio, sr)
+    vol = max(0.0, min(1.5, float(getattr(config, "VOICE_VOLUME", 1.0) or 1.0)))
+    if vol != 1.0:
+        audio = np.clip(audio * vol, -1.0, 1.0).astype(np.float32)
+    return audio.astype(np.float32)
 
 
-COMMON_PHRASES = ["Секунду.", "Майк на связи.", "Окно открыто.", "Закрываю.", "Готово.",
-                  "Готово, вывел в окно.", "Хорошо, отменил.", "Снова слушаю.", "Хорошо, начинаем с чистого листа."]
+def _piper_chunks(text: str, lang: str = "ru"):
+    voice, syn = _get_piper(lang)
+    for ch in voice.synthesize(text, syn_config=syn):
+        yield _apply_volume_and_fx(ch.audio_float_array, ch.sample_rate), ch.sample_rate
+
+
+def piper_synth(text: str, lang: str = None):
+    """Синтезировать фразу локально через Piper; возвращает (audio, sr) или None."""
+    lang = lang or detect_language(text)
+    cache_key = (lang, text)
+    if cache_key in _cache:
+        return _cache[cache_key]
+    try:
+        chunks = list(_piper_chunks(text, lang=lang))
+        if not chunks:
+            return None
+        sr = chunks[0][1]
+        audio = np.concatenate([c[0] for c in chunks]).astype(np.float32)
+        if len(text) <= 40:
+            _cache[cache_key] = (audio, sr)
+        return audio, sr
+    except Exception as exc:
+        print(f"голос Piper: {type(exc).__name__}: {str(exc)[:120]}")
+        return None
+
+
+def _sapi5_synth(text: str):
+    """Запасной 100% офлайн-синтез через встроенный Windows SpeechSynthesizer."""
+    if sys.platform != "win32" or not text.strip():
+        return None
+    speed = max(0.5, min(2.0, float(getattr(config, "VOICE_SPEED", 1.0) or 1.0)))
+    rate = max(-10, min(10, int(round((speed - 1.0) * 6))))
+    ps_script = (
+        "Add-Type -AssemblyName System.Speech;"
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        f"$s.Rate = {rate};"
+        "$ms = New-Object System.IO.MemoryStream;"
+        "$s.SetOutputToWaveStream($ms);"
+        "$t = [Console]::In.ReadToEnd();"
+        "$s.Speak($t);"
+        "$b = $ms.ToArray();"
+        "[Console]::OpenStandardOutput().Write($b, 0, $b.Length);"
+    )
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            input=text.encode("utf-8"),
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+        if not res.stdout:
+            return None
+        with wave.open(io.BytesIO(res.stdout), "rb") as wf:
+            sr = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+            sw = wf.getsampwidth()
+            ch = wf.getnchannels()
+        if sw == 2:
+            arr = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+        else:
+            arr = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        if ch > 1:
+            arr = arr.reshape(-1, ch).mean(axis=1)
+        return _apply_volume_and_fx(arr, sr), sr
+    except Exception as exc:
+        print(f"голос SAPI5: {type(exc).__name__}")
+        return None
 
 
 def warm_cache(stop_event=None):
-    """Заранее синтезировать частые фразы; можно остановить между сетевыми запросами."""
+    """Заранее синтезировать частые фразы локально; можно остановить между фразами."""
     stop_event = stop_event if stop_event is not None else threading.Event()
-    synth = {"edge": edge_synth, "fish": fish_synth}.get(config.TTS_ENGINE)
-    if synth is None or (config.TTS_ENGINE == "fish" and not fish_key()):
+    if _effective_engine() != "piper":
         return
     for phrase in COMMON_PHRASES:
         if stop_event.is_set():
             break
-        synth(phrase)
+        piper_synth(phrase, lang="ru")
 
 
 def _warm_worker(stop_event):
@@ -132,8 +280,11 @@ def _warm_worker(stop_event):
                                 _WARM_RESTART = False
                                 start_warm_cache()
 
-                helper = threading.Thread(target=restart_after_exit,
-                                          name="Mike-TTS-warm-restart", daemon=True)
+                helper = threading.Thread(
+                    target=restart_after_exit,
+                    name="Mike-TTS-warm-restart",
+                    daemon=True,
+                )
                 try:
                     helper.start()
                 except Exception:
@@ -153,8 +304,12 @@ def start_warm_cache() -> bool:
                 _WARM_RESTART = True
             return True
         stop_event = threading.Event()
-        thread = threading.Thread(target=_warm_worker, args=(stop_event,),
-                                  name="Mike-TTS-warm-cache", daemon=True)
+        thread = threading.Thread(
+            target=_warm_worker,
+            args=(stop_event,),
+            name="Mike-TTS-warm-cache",
+            daemon=True,
+        )
         _WARM_STOP, _WARM_THREAD = stop_event, thread
         try:
             thread.start()
@@ -181,89 +336,23 @@ def stop_warm_cache(timeout=1.0) -> bool:
     return not thread.is_alive()
 
 
-# ---------- обработка «как у Джарвиса» ----------
-def jarvis_fx(x: np.ndarray, sr: int) -> np.ndarray:
-    """Тонкое удвоение голоса, небольшое «пространство», срез гула."""
-    rng = np.random.default_rng(1)
-    n = int(sr * 0.35)
-    ir = rng.normal(0, 1, n) * np.exp(-np.linspace(0, 9, n))
-    ir /= np.abs(ir).sum()
-    wet = np.convolve(x, ir)[: len(x)]
-    d = int(sr * 0.012)
-    dbl = np.concatenate([np.zeros(d, dtype=np.float32), x[:-d]])
-    y = 0.82 * x + 0.22 * dbl + 0.55 * wet
-    y = y - np.convolve(y, np.ones(200) / 200, mode="same")  # срез низких частот (гула)
-    return (y / (np.abs(y).max() + 1e-9) * 0.9).astype(np.float32)
+def clear_cache():
+    """Сбросить кэш синтезированных фраз (например, при смене голоса или скорости)."""
+    _cache.clear()
+    with _piper_lock:
+        _piper_voices.clear()
 
 
-# ---------- Fish Audio (голос «Джарвис 2.0») ----------
-FISH_SR = 24000
-_fish = None
-_fish_warned = False
-
-
-def fish_key() -> str:
-    """Ключ API: переменная окружения FISH_API_KEY или файл fish_api_key.txt рядом с mike.py."""
-    key = os.environ.get("FISH_API_KEY", "").strip()
-    if not key:
-        import secret_store      # зашифрованный fish_api_key.secret (старый .txt шифруется при первом чтении)
-        key = secret_store.read("fish_api_key")
-    return key
-
-
-def fish_synth(text: str):
-    """Звук фразы голосом Fish Audio или None (нет ключа или сервер не ответил)."""
-    global _fish, _fish_warned
-    if text in _cache:
-        return _cache[text]
-    key = fish_key()
-    if not key:
-        if not _fish_warned:
-            print("Fish Audio: нет ключа (fish_api_key.txt) — говорю запасным голосом")
-            _fish_warned = True
-        return None
-    try:
-        from fishaudio import FishAudio
-        from fishaudio.types.tts import TTSConfig
-        if _fish is None:
-            _fish = FishAudio(api_key=key, timeout=config.FISH_TIMEOUT)
-        pcm = _fish.tts.convert(
-            text=text, reference_id=config.FISH_VOICE_ID, model=config.FISH_MODEL,
-            speed=config.FISH_SPEED, config=TTSConfig(format="pcm", sample_rate=FISH_SR, latency="balanced"))
-        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
-        if config.VOICE_FX:
-            audio = jarvis_fx(audio, FISH_SR)
-        if len(text) <= 40:
-            _cache[text] = audio
-        return audio
-    except Exception as e:
-        print(f"Fish Audio: {type(e).__name__}: {str(e)[:120]}")
-        return None
-
-
-# ---------- общий интерфейс ----------
-def synth_chunks(text: str):
-    """Отдаёт (звук, частота) по предложениям: первое можно играть, пока готовятся следующие."""
-    if config.TTS_ENGINE == "fish":
-        for sentence in split_sentences(text):
-            audio = fish_synth(sentence)
-            if audio is not None:
-                yield audio, FISH_SR
-            else:
-                yield from _piper_chunks(sentence)
-    elif config.TTS_ENGINE == "edge":
-        for sentence in split_sentences(text):
-            audio = edge_synth(sentence)
-            if audio is not None:
-                yield audio, EDGE_SR
-            else:
-                print("голос Edge недоступен — говорю запасным голосом")
-                yield from _piper_chunks(sentence)
-    else:
-        yield from _piper_chunks(text)
-
-
-def _piper_chunks(text: str):
-    voice, syn = _get_piper()
-    for ch in voice.synthesize(text, syn_config=syn):
-        yield ch.audio_float_array, ch.sample_rate
+def synth_chunks(text: str, lang: str = None):
+    """Отдаёт (звук, частота) по предложениям: 100% локально (Piper -> Windows SAPI5)."""
+    engine = _effective_engine()
+    for sentence in split_sentences(text):
+        sentence_lang = lang or detect_language(sentence)
+        if engine == "piper":
+            res = piper_synth(sentence, lang=sentence_lang)
+            if res is not None:
+                yield res
+                continue
+        sapi = _sapi5_synth(sentence)
+        if sapi is not None:
+            yield sapi

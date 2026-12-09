@@ -28,8 +28,6 @@ requests
 
 # Голос
 piper-tts
-edge-tts
-fish-audio-sdk
 
 # Whisper на видеокарте NVIDIA (необязательно, ~1 ГБ)
 # nvidia-cublas-cu12

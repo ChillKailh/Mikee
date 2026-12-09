@@ -64,21 +64,17 @@ STOP_MIN_LEVEL = 0.03
 STOP_SILENCE_SEC = 0.45       # стоп-фраза короткая: заканчиваем слушать быстро
 STOP_MAX_SEC = 3
 WAKE_MAX_WORDS = 30         # команда длиннее — считается фоновым разговором и не обрабатывается ассистентом
-# Голос Mike
-TTS_ENGINE = "fish"           # "fish" — Fish Audio (Джарвис), "edge" — Microsoft, "piper" — только офлайн
-
-# Fish Audio: ключ API положите в файл fish_api_key.txt рядом с mike.py (одна строка, только ключ)
-FISH_VOICE_ID = "0c7fd46820854a9e8c4010d911687b7a"   # «Джарвис 2.0», fish.audio/m/0c7fd468...
-FISH_MODEL = "s2.1-pro-free"  # бесплатная модель; "s2.1-pro" — платная, качественнее
-FISH_SPEED = 1.0              # скорость речи
-FISH_TIMEOUT = 15             # секунд ждать сервер, потом запасной голос
-EDGE_VOICE = "it-IT-GiuseppeMultilingualNeural"   # образец 06
-EDGE_RATE = "-6%"             # темп: "-10%" медленнее, "+10%" быстрее
-EDGE_PITCH = "-3Hz"           # высота: "-6Hz" ниже, "+0Hz" как есть
-EDGE_TIMEOUT = 6             # секунд ждать сервер, потом запасной голос
-VOICE_FX = False              # True — обработка «как у Джарвиса» (варианты *_jarvis в образцах)
-VOICE = "dmitri"              # запасной офлайн-голос Piper: dmitri, denis, ruslan, irina
-VOICE_SPEED = 1.0             # скорость Piper: 1.2 = быстрее, 0.9 = медленнее           # скорость голоса, от -10 до 10
+# Голос Mike (100% локально, без облачных API)
+TTS_ENGINE = "piper"          # "piper" — офлайн Piper (запасной Windows SAPI5), "sapi5" — встроенный голос Windows
+VOICE_FX = False              # True — лёгкая пространственная обработка речи Mike
+VOICE = "dmitri"              # русский голос Piper: dmitri, denis, ruslan, irina
+VOICE_EN = "lessac"           # английский голос Piper: lessac, amy, ryan
+VOICE_LANG = "auto"           # язык речи: "auto", "ru", "en"
+VOICE_SPEED = 1.0             # скорость речи: 0.5..2.0 (1.0 — обычная)
+VOICE_VOLUME = 1.0            # громкость речи: 0.2..1.5
+VOICE_ACTIVATION_MODE = "wake"     # "button" (кнопка), "wake" («Привет, Mike»), "continuous" (постоянно)
+VOICE_RESPONSE_MODE = "auto"       # "text" (только текст), "voice" (голосом), "auto" (по способу обращения)
+VOICE_CONTINUOUS_MODE = False      # непрерывный разговор с перебиванием
 # Все текстовые и визуальные запросы обрабатываются локальной Ollama.
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODELS = {
@@ -310,13 +306,19 @@ KB_RAG = True                 # к вопросу добавлять найде�
 KB_MIN_SCORE = 0.55          # замер: похожее по смыслу 0,5–0,95, случайное — до ~0,47
 FOLLOWUP_CONVERSATION = True  # после ответа Mike несколько секунд слушает уточнение без слова «Майк»
 FOLLOWUP_CONVERSATION_SEC = 6
-MORNING_BRIEFING = True       # первая встреча за день — сводка: время, погода, напоминания и Ollama
+SILENT_STARTUP = True         # полностью тихий запуск в фоне (без приветственных окон и речи)
+MORNING_BRIEFING = False      # автоозвучка утренней сводки при старте выключена для тихого запуска
+UI_THEME = "auto"             # тема интерфейса: "light", "dark", "auto" (как в Windows)
+UI_ACCENT = "#d97757"         # цветовой акцент интерфейса
+PERFORMANCE_PROFILE = "balanced"  # профиль производительности: "eco", "balanced", "max"
+NETWORK_ENABLED = True        # разрешён ли выход в интернет для веб-инструментов в обычной работе
+VISION_MODE = "on_demand"     # режим компьютерного зрения: "on_demand", "task", "continuous"
 VISION_MODEL = OLLAMA_VISION_MODEL  # совместимость: Vision полностью локальный
 
 CONVERSATION_IDLE_HOURS = 2  # после паузы история локального разговора начинается заново
 
 PERSONA = (
-    "Ты Mike — персональный ИИ-ассистент в духе J.A.R.V.I.S.: вежливый, спокойный, точный, "
+    "Ты Mike — полностью локальный персональный ИИ-ассистент и AI Coding Agent: вежливый, спокойный, точный, "
     "с лёгкой иронией; обращаешься к пользователю «сэр». "
     "Как ты устроен: в этом ответе ты сам не видишь экран и ничего не нажимаешь — но программа Mike, частью "
     "которой ты являешься, умеет это по командам пользователя (доступ уже есть, ничего выдавать не нужно). "
