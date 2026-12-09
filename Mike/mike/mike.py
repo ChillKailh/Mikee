@@ -1459,6 +1459,16 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None,
                 {"role": "user", "content": str(prompt)}]
     stream = on_sentence is not None and config.STREAM_SPEECH
     splitter = SentenceSplitter(on_sentence) if stream else None
+    ui_stream = hasattr(ui, "stream_delta") and (text_mode or bool(chat_id))
+    if ui_stream:
+        ui.stream_start(str(chat_id or ""), chosen_model)
+
+    def _on_chunk(chunk: str):
+        if splitter is not None:
+            splitter.feed(chunk)
+        if ui_stream:
+            ui.stream_delta(chunk)
+
     predict = {"low": 384, "medium": 640, "high": 896, "xhigh": 1200, "max": 1500}.get(effort, 768)
     perf_limits = _performance.recommend_execution_limits()
     base_ctx = config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.OLLAMA_CONTEXT)
@@ -1469,7 +1479,7 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None,
             options={"temperature": 0.7, "top_p": 0.9,
                      "num_ctx": eff_ctx,
                      "num_predict": predict},
-            on_text=splitter.feed if stream else None, cancel=_cancel_flag.is_set,
+            on_text=_on_chunk if (stream or ui_stream) else None, cancel=_cancel_flag.is_set,
             model=chosen_model, think=(level == "deep"),
         )
     except LocalCancelled:
@@ -1498,7 +1508,17 @@ def ask_ollama(prompt: str, text_mode: bool = False, on_sentence=None,
                          {"role": "assistant", "content": answer}))
         del mem_hist[:-12]
         state["last_reason"] += " · история в памяти Mike"
+    if ui_stream:
+        ui.stream_end(str(chat_id or ""), answer, chosen_model, state.get("last_reason", ""))
     state["qwen_last_ask"] = time.time()
+    try:
+        _wb.auto_remember_from_text(
+            question,
+            project_id=ws_ctx.get("project_id") or project_id,
+            chat_id=chat_id,
+        )
+    except Exception:
+        pass
     try:
         _hooks.get_manager().emit(
             "on_chat_message",
@@ -3176,6 +3196,11 @@ def _quit_mike_locked(silent: bool = False, *, code_stopped: bool = False, servi
         ui.save_geometry()
     try:
         mic.stop()
+    except Exception:
+        pass
+    try:
+        import hooks as _hooks
+        _hooks.get_manager().emit("on_shutdown", {"assistant": "Mike"}, explicit_consent=True)
     except Exception:
         pass
     if tray_icon:

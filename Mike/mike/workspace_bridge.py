@@ -264,3 +264,43 @@ def run_multi_agent(
         explicit_consent=True,
     )
     return res
+
+
+def auto_remember_from_text(text: str, *, project_id: str = None, chat_id: str = None) -> list:
+    """Гибридная память: автоматически извлечь устойчивые факты/предпочтения и сохранить без дублей."""
+    store = get_store()
+    candidates = WorkspaceStore.extract_memory_candidates(str(text or ""))
+    saved = []
+    scope = "project" if project_id else "global"
+    scope_id = str(project_id or "")
+    for item in candidates:
+        fact = str(item.get("content") or item) if isinstance(item, dict) else str(item or "")
+        fact = fact.strip()
+        if not fact:
+            continue
+        rec = store.remember(fact, scope=scope, scope_id=scope_id, source="auto")
+        if rec:
+            saved.append(rec)
+    return saved
+
+
+def add_project_document(project_id: str, file_path: str) -> dict:
+    """Прикрепить локальный документ к проекту (с проверкой и предпросмотром содержимого)."""
+    info = attachments.inspect_attachment(str(file_path or ""))
+    if not info.get("ok"):
+        return info
+    store = get_store()
+    proj = store.add_project_document(
+        str(project_id or ""),
+        info.get("path") or str(file_path),
+        title=info.get("name") or os.path.basename(str(file_path)),
+    )
+    if not proj:
+        return {"ok": False, "error": "Проект не найден."}
+    return {"ok": True, "project": proj, "document": info}
+
+
+def remove_project_document(project_id: str, doc_path: str) -> dict:
+    store = get_store()
+    proj = store.remove_project_document(str(project_id or ""), str(doc_path or ""))
+    return {"ok": bool(proj), "project": proj}

@@ -421,6 +421,19 @@ class Api:
             return {"ok": True, "mode": m, "info": res}
         return {"ok": True, "mode": m}
 
+    def ws_add_project_document(self, project_id, file_path):
+        return workspace_bridge.add_project_document(str(project_id or ""), str(file_path or ""))
+
+    def ws_remove_project_document(self, project_id, doc_path):
+        return workspace_bridge.remove_project_document(str(project_id or ""), str(doc_path or ""))
+
+    def ws_extract_memory(self, text, project_id=None, chat_id=None):
+        return workspace_bridge.auto_remember_from_text(
+            str(text or ""),
+            project_id=str(project_id) if project_id else None,
+            chat_id=str(chat_id) if chat_id else None,
+        )
+
 
 class UI:
     def __init__(self):
@@ -468,6 +481,31 @@ class UI:
             self.code_log.append(evt)
             self.code_log = self.code_log[-600:]
         self._js(f"codeEvent({json.dumps(evt, ensure_ascii=False)})")
+
+    def stream_start(self, chat_id: str = "", model: str = ""):
+        payload = {"chat_id": str(chat_id or ""), "model": str(model or "")}
+        self._js(f"window.onStreamStart && onStreamStart({json.dumps(payload, ensure_ascii=False)})")
+
+    def stream_delta(self, chunk: str):
+        if not chunk:
+            return
+        self._js(f"window.onStreamDelta && onStreamDelta({json.dumps(str(chunk), ensure_ascii=False)})")
+
+    def stream_end(self, chat_id: str = "", full_text: str = "", model: str = "", reason: str = ""):
+        payload = {
+            "chat_id": str(chat_id or ""),
+            "text": str(full_text or ""),
+            "model": str(model or ""),
+            "reason": str(reason or ""),
+        }
+        self._js(f"window.onStreamEnd && onStreamEnd({json.dumps(payload, ensure_ascii=False)})")
+
+    def show_handoff(self, app_name: str, reason: str = ""):
+        payload = {"active": True, "app": str(app_name or ""), "reason": str(reason or "")}
+        self._js(f"window.onControlHandoff && onControlHandoff({json.dumps(payload, ensure_ascii=False)})")
+
+    def clear_handoff(self):
+        self._js('window.onControlHandoff && onControlHandoff({"active":false})')
 
     def code_clear(self):
         self.code_log = []
