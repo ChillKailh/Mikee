@@ -1227,3 +1227,29 @@ Fast Track обслуживает существующие фазы, но не �
   - В `plugins.py` добавлены `errors()`, `list_all()`, безопасное включение/отключение `set_enabled(name, enabled)`, удаление `remove(name, explicit_consent=...)` через `ToolRegistry` (`plugin.delete`), а также очистка дерева дочерних процессов при таймауте (`_terminate_process_tree` / `_run_subprocess_bounded`).
   - Добавлен сквозной интеграционный набор `Mike/tests/test_plugins_skills_integration.py` (5 тестов: Skill → Plugin → ToolRegistry, отзыв при изменении файла плагина, `revoke_grant`, disable/enable/remove, runtime-отклонение вредоносного `spec`, завершение дочернего процесса при таймауте).
 - **Фактические проверки (локальный Linux-раннер):** `python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **562 теста обнаружено, 0 падений, 67 помечены «нужен Windows»** (495 тестов реально выполнены и прошли локально). Windows CI на GitHub Actions и живой запуск на ПК пользователя (микрофон, F9/F10, Jarvis TTS, pywebview, `install.ps1`, реальная Ollama и интеграции) **не выполнялись** в этом окружении и должны быть проверены после применения bundle/архива на Windows и отправки ветки в GitHub.
+
+
+---
+
+## Финальная сборка продукта Mike (2026-12-09, ветка `mikee-unification-work`)
+
+### Матрица трассируемости (ТРЕБОВАНИЕ → МОДУЛЬ → РЕАЛИЗАЦИЯ → ТЕСТ → РЕЗУЛЬТАТ)
+
+| Требование | Модуль | Реализация | Тест | Результат |
+|---|---|---|---|---|
+| Идентичность Mike, тихий старт | `config.py`, `mike.py`, `settings.py`, `ui.html` | Убран автозапуск речи при старте (`SILENT_STARTUP=True`), убраны ссылки на Jarvis в UI/TTS | `test_ui_bridge_contract.py` | Проверено в Linux; живой старт ожидает Windows |
+| Ollama-only, 3 режима и 3 уровня моделей без автоскачивания | `local_llm.py`, `config.py`, `workspace_store.py` | `list_models_detailed`, `check_ollama_status`, `resolve_model` (чат → проект → глобально) | `test_workspace_store.py` | Пройдено в Linux (mock `/api/tags`); живой Ollama на ПК пользователя |
+| Локальный TTS (без облачного Fish/Edge) | `tts.py`, `requirements.txt` | Piper (RU/EN + автоопределение языка) + Windows SAPI5 офлайн fallback | `test_voice_control_chrome_vision.py`, `TestWarmCache` | Пройдено в Linux (логика/кэш); живой звук ожидает Windows |
+| Чаты, история, ветвление, бэкап, 3 уровня памяти | `workspace_store.py` | SQLite WAL, нормальные/код-чаты, редактирование, ветки, поиск, экспорт, 3 уровня памяти, ручной JSON-бэкап | `test_workspace_store.py` | Пройдено в Linux (SQLite реальный) |
+| Модульные вложения и буфер обмена | `attachments.py` | PDF, DOCX, XLSX, CSV, TXT/код, ZIP, изображения, вставка base64/dataURL | `test_workspace_store.py` | Пройдено в Linux |
+| Coding Agent (Plan/Autonomous/Review), Diff, Git, Контрольные точки | `checkpoints.py`, `code_agent.py`, `local_code.py` | 3 режима, авто-снимки перед правками, unified diff, согласие на откат, `git_overview` | `test_checkpoints_and_modes.py` | Пройдено в Linux (реальный Git + файлы) |
+| Мультиагентная система и квоты 6 ГБ VRAM / 16 ГБ RAM | `multi_agent.py`, `performance.py` | Динамический подбор ролей, блокировка конфликтующих файлов, 3 профиля (`eco`/`balanced`/`max`) | `test_activity_hooks_multiagent.py` | Пройдено в Linux |
+| Расширения: Plugins, Skills, MCP, Hooks | `plugins.py`, `skills.py`, `mcp_connectors.py`, `hooks.py`, `tool_registry.py` | Жизненный цикл, `HookManager`, per-server MCP rollback, журнал аудита `ToolRegistry` | `test_plugins_skills_integration.py`, `test_activity_hooks_multiagent.py` | Пройдено в Linux |
+| Центр активности и восстановление задач после перезапуска | `activity.py` | SQLite-трекер, пауза/возобновление/отмена, `recover_after_restart` (safe vs confirm) | `test_activity_hooks_multiagent.py` | Пройдено в Linux |
+| Управление Windows (3 уровня), Chrome, Vision | `computer_control.py`, `chrome_control.py`, `vision.py`, `voice.py` | Normal/Work/Critical политика, UIA, изолированный Chrome, индикатор и стоп Vision, голосовые команды | `test_voice_control_chrome_vision.py` | Логика/политики пройдены в Linux; UIA/Chrome/голос ожидают Windows |
+| Модернизированный UI (чат + IDE) и контракт `ui.Api` | `ui.html`, `ui.py`, `workspace_bridge.py` | Светлая/тёмная/авто тема, акцент, компактный чат + IDE, все разделы | `test_ui_bridge_contract.py` | Контракт JS↔Python проверен в Linux; рендер pywebview ожидает Windows |
+| Установщик Windows `.exe` и CI/CD | `installer/mike_setup.py`, `mike.spec`, `mike_installer.iss`, `build_installer.ps1`, `.github/workflows/mike-windows.yml` | Мастер настройки, PyInstaller + Inno Setup, сохранение пользовательских данных при удалении | `test_installer_setup.py` | Конфигурация и мастер проверены в Linux; сборка `.exe` выполняется на `windows-latest` CI |
+
+### Честный статус проверок
+- **Пройдено в Linux (Python 3.11)**: `python3 tests/run_checks.py` — **587 тестов обнаружено, 0 упало** (519 выполнено локально, 68 помечены «нужен Windows»).
+- **Ожидает проверки на Windows (CI `windows-latest` и ПК пользователя)**: 68 Windows-only тестов (`pywebview`, `sounddevice`, `winsound`, `pycaw`, `ctypes.windll`), сборка `Mike-Setup.exe`, живой микрофон/GigaAM/Piper/SAPI5, реальный Chrome/UIA и локальный Ollama.

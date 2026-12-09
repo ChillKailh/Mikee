@@ -86,6 +86,20 @@ jobs:
         run: |
           python tests/run_checks.py *>&1 | Tee-Object -FilePath ci-diagnostics/checks.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Установить Inno Setup и собрать Mike-Setup.exe
+        working-directory: Mike
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Tee-Object -FilePath ci-diagnostics/install-innosetup.log
+          pwsh -File installer/build_installer.ps1 *>&1 | Tee-Object -FilePath ci-diagnostics/build-installer.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Загрузить установщик Mike-Setup.exe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mike-Setup-Windows
+          path: Mike/dist/installer/Mike-Setup.exe
+          if-no-files-found: warn
       - name: Сохранить диагностические логи
         if: always()
         uses: actions/upload-artifact@v4

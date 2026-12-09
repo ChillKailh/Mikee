@@ -4841,5 +4841,10 @@ def key_names() -> str:
 
 
 if __name__ == "__main__":
+    if "--setup" in sys.argv:
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "installer")))
+        import mike_setup
+        mike_setup.main()
+        sys.exit(0)
     ui.create()
     webview.start(mike_main)
