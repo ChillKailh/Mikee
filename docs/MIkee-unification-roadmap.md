@@ -1168,3 +1168,16 @@ Fast Track обслуживает существующие фазы, но не �
 - Изменена только эта интеграционная запись roadmap. Commit: будет указан после сохранения записи. Новые тесты/локальные проверки в этом запуске не выполнялись; CI для документационной записи не запускался.
 - Следующий приоритет: направление 05:00 должно изолировать причину несрабатывания `assertRaisesRegex` в Windows для вызова `TaskRegistry.call()`, устранить её без ослабления проверки проброса исключения и получить новый зелёный Windows/Linux run. После этого 07:00 повторно проверит итоговый SHA и сквозной shutdown/call lifecycle.
 - Все изменения остаются в `mikee-unification-work`; `main`, PR и merge не затрагивались.
+
+
+## PLUGINS / SKILLS / MCP — MCP partial-connect cleanup regression (2026-12-09)
+
+- Идентификатор: `FT/03/mcp-partial-connect-cleanup`. Аудит выполнен на HEAD `3236f885ec8e50546c7eb59a084b9c1228dfef9a`; актуальное сравнение `main...mikee-unification-work`: 51 коммит впереди, 0 позади; merge base `107e243aa67d8b4e4b15030dc6a6b0adcc062d97`.
+- Выбранная задача: добавить интеграционно ориентированную регрессию на закрытие уже зарегистрированных ресурсов `AsyncExitStack`, если MCP-подключение частично прошло, а затем завершилось ошибкой и `_Hub.open()` не получил ни одного инструмента.
+- Изменён только `Mike/tests/test_mcp_security.py`. Тест `TestMCPHubCleanup.test_chat_closes_entered_resources_after_partial_connect_failure` подменяет сетевое подключение, регистрирует fake async context manager в реальном stack и заставляет следующий шаг подключения завершиться ошибкой. Проверяется, что публичный `chat()` пробрасывает `MCPError`, но его `finally` закрывает ранее открытый ресурс. Сеть и внешние серверы не используются; production-код, ToolRegistry и PermissionManager не менялись.
+- Коммит теста: `1b6bf300b6a8908158bce4fa04e086a60b0a3121` (ссылка: https://github.com/ChillKailh/Mikee/commit/1b6bf300b6a8908158bce4fa04e086a60b0a3121). Итоговый файл повторно получен из GitHub после записи.
+- CI для нового SHA на момент записи: запуск ожидает GitHub Actions; Linux/Windows результаты будут проверены по фактическим workflow runs. Локальные тесты не запускались: доступна GitHub-only среда без runtime репозитория.
+- Ревью: изменение ограничено одним тестом; проверяется cleanup через реальный `_Hub.close()` в `chat()` finally, а не прямым ручным закрытием в тесте. Тест не доказывает очистку реального MCP stdio/HTTP транспорта на всех платформах и не заменяет тесты сетевых ошибок.
+- Связанный CI: MCP call lifecycle [47951561923](https://github.com/ChillKailh/Mikee/actions/runs/47951561923) завершился success на Windows и Linux для SHA `bf38c9e...`; он не содержит новый cleanup-тест. Отдельно обнаруженные неуспешные CI TaskRegistry принадлежат направлению 05:00 и не дублируются здесь: [47974873474](https://github.com/ChillKailh/Mikee/actions/runs/47974873474).
+- Следующий приоритет: проверить новый cleanup-тест на Windows и Linux CI; затем, если он зелёный, отдельно покрыть ошибку инициализации MCP session после открытия transport и проверить, что все вложенные контекстные менеджеры закрываются в обратном порядке.
+- Все изменения остаются в `mikee-unification-work`; `main`, PR и merge не затрагивались.
