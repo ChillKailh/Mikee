@@ -154,12 +154,15 @@ def git_info(project_root: str) -> dict:
     return checkpoints.git_overview(project_root)
 
 
-def chrome_status() -> dict:
+def chrome_status(port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
     exe = chrome_control.find_chrome_executable()
+    cdp_ok = chrome_control.cdp_is_running(port=port, timeout=0.35) if exe else False
     return {
         "installed": bool(exe),
         "executable": exe,
         "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
+        "cdp_running": cdp_ok,
+        "cdp_port": int(port),
     }
 
 
@@ -304,3 +307,82 @@ def remove_project_document(project_id: str, doc_path: str) -> dict:
     store = get_store()
     proj = store.remove_project_document(str(project_id or ""), str(doc_path or ""))
     return {"ok": bool(proj), "project": proj}
+
+
+def chrome_cdp_launch(
+    url: str = "about:blank",
+    *,
+    port: int = chrome_control.DEFAULT_CDP_PORT,
+    use_existing_session: bool = False,
+    explicit_consent: bool = False,
+) -> dict:
+    res = chrome_control.launch_chrome_with_cdp(
+        str(url or "about:blank"),
+        port=int(port),
+        use_existing_session=bool(use_existing_session),
+        explicit_consent=bool(explicit_consent),
+    )
+    hooks.get_manager().emit(
+        "on_chrome_open",
+        {"url": str(url or ""), "ok": bool(res.get("ok")), "cdp_port": int(port)},
+        explicit_consent=True,
+    )
+    return res
+
+
+def chrome_list_tabs(port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
+    return chrome_control.list_tabs(port=int(port))
+
+
+def chrome_new_tab(url: str = "about:blank", *, port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
+    return chrome_control.new_tab(str(url or "about:blank"), port=int(port))
+
+
+def chrome_activate_tab(tab_id: str, *, port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
+    return chrome_control.activate_tab(str(tab_id or ""), port=int(port))
+
+
+def chrome_close_tab(tab_id: str, *, port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
+    return chrome_control.close_tab(str(tab_id or ""), port=int(port))
+
+
+def chrome_navigate(tab_id: str, url: str, *, port: int = chrome_control.DEFAULT_CDP_PORT) -> dict:
+    return chrome_control.navigate_tab(str(tab_id or ""), str(url or ""), port=int(port))
+
+
+def chrome_extract_text(tab_id: str = "", *, port: int = chrome_control.DEFAULT_CDP_PORT, max_chars: int = 16000) -> dict:
+    return chrome_control.extract_page_text(str(tab_id or ""), port=int(port), max_chars=int(max_chars))
+
+
+def chrome_fill_field(
+    tab_id: str,
+    selector: str,
+    value: str,
+    *,
+    port: int = chrome_control.DEFAULT_CDP_PORT,
+    submit: bool = False,
+    explicit_consent: bool = False,
+) -> dict:
+    return chrome_control.fill_form_field(
+        str(tab_id or ""),
+        str(selector or ""),
+        str(value or ""),
+        port=int(port),
+        submit=bool(submit),
+        explicit_consent=bool(explicit_consent),
+    )
+
+
+def chrome_click(
+    tab_id: str,
+    selector: str,
+    *,
+    port: int = chrome_control.DEFAULT_CDP_PORT,
+    explicit_consent: bool = False,
+) -> dict:
+    return chrome_control.click_element(
+        str(tab_id or ""),
+        str(selector or ""),
+        port=int(port),
+        explicit_consent=bool(explicit_consent),
+    )

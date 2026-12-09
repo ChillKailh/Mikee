@@ -1,11 +1,24 @@
-"""Автоматизация установленного Google Chrome (без встроенного браузера и без обхода CAPTCHA)."""
+"""Автоматизация установленного Google Chrome через CDP (без встроенного браузера и без обхода CAPTCHA)."""
+import base64
+import hashlib
+import json
 import os
+import secrets
 import shutil
+import socket
+import struct
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import config
 import web_tools
+
+DEFAULT_CDP_PORT = 9222
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 CHROME_CANDIDATES_WIN = [
     os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), r"Google\Chrome\Application\chrome.exe"),
@@ -27,6 +40,20 @@ def find_chrome_executable() -> str:
     return ""
 
 
+def _validate_target_url(url: str) -> tuple[bool, str]:
+    """Проверить сетевой флаг и безопасность публичного URL."""
+    target = str(url or "about:blank").strip()
+    if target == "about:blank":
+        return True, target
+    if not getattr(config, "NETWORK_ENABLED", True) and target.startswith(("http://", "https://")):
+        return False, "Сетевой доступ отключён для текущей сессии."
+    try:
+        web_tools.validate_public_url(target)
+    except Exception as exc:
+        return False, f"Небезопасный URL: {exc}"
+    return True, target
+
+
 def build_launch_command(
     url: str = "about:blank",
     *,
@@ -36,19 +63,14 @@ def build_launch_command(
     remote_debugging_port: int = 0,
 ) -> dict:
     """Подготовить безопасную команду запуска установленного Chrome."""
-    if not getattr(config, "NETWORK_ENABLED", True) and str(url).startswith(("http://", "https://")):
-        return {"ok": False, "error": "Сетевой доступ отключён для текущей сессии."}
+    ok_url, target_or_err = _validate_target_url(url)
+    if not ok_url:
+        return {"ok": False, "error": target_or_err}
     if use_existing_session and not explicit_consent:
         return {
             "ok": False,
             "error": "Доступ к существующей авторизованной сессии Chrome требует явного разрешения пользователя.",
         }
-    target_url = str(url or "about:blank").strip()
-    if target_url != "about:blank":
-        try:
-            web_tools.validate_public_url(target_url)
-        except Exception as exc:
-            return {"ok": False, "error": f"Небезопасный URL: {exc}"}
 
     chrome_bin = find_chrome_executable()
     if not chrome_bin:
@@ -59,18 +81,461 @@ def build_launch_command(
         iso_dir = profile_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "chrome_profile")
         cmd.append(f"--user-data-dir={iso_dir}")
     if remote_debugging_port:
-        cmd.append(f"--remote-debugging-port={int(remote_debugging_port)}")
-    cmd.append(target_url)
-    return {"ok": True, "command": cmd, "isolated": not use_existing_session, "executable": chrome_bin}
+        port = int(remote_debugging_port)
+        if not (1024 <= port <= 65535):
+            return {"ok": False, "error": f"Недопустимый порт CDP: {port}"}
+        cmd.append(f"--remote-debugging-port={port}")
+        cmd.append("--remote-debugging-address=127.0.0.1")
+    cmd.append(target_or_err)
+    return {
+        "ok": True,
+        "command": cmd,
+        "isolated": not use_existing_session,
+        "executable": chrome_bin,
+        "port": int(remote_debugging_port or 0),
+    }
 
 
-def open_url_in_chrome(url: str, *, use_existing_session: bool = False, explicit_consent: bool = False) -> dict:
+def open_url_in_chrome(
+    url: str,
+    *,
+    use_existing_session: bool = False,
+    explicit_consent: bool = False,
+    remote_debugging_port: int = 0,
+) -> dict:
     """Открыть URL в установленном Google Chrome (изолированно по умолчанию)."""
-    plan = build_launch_command(url, use_existing_session=use_existing_session, explicit_consent=explicit_consent)
+    plan = build_launch_command(
+        url,
+        use_existing_session=use_existing_session,
+        explicit_consent=explicit_consent,
+        remote_debugging_port=remote_debugging_port,
+    )
     if not plan["ok"]:
         return plan
     try:
         subprocess.Popen(plan["command"])
-        return {"ok": True, "url": url, "isolated": plan["isolated"]}
+        return {"ok": True, "url": url, "isolated": plan["isolated"], "port": plan["port"]}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+# ---------------------------------------------------------------------------
+# Chrome DevTools Protocol (CDP): строго локальный 127.0.0.1
+# ---------------------------------------------------------------------------
+
+def _cdp_http_request(path: str, *, port: int = DEFAULT_CDP_PORT, method: str = "GET", timeout: float = 3.0) -> tuple[bool, object]:
+    """Выполнить локальный HTTP-запрос к CDP-интерфейсу Chrome."""
+    port = int(port)
+    if not (1024 <= port <= 65535):
+        return False, f"Недопустимый порт CDP: {port}"
+    url = f"http://127.0.0.1:{port}{path}"
+    req = urllib.request.Request(url, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                return True, json.loads(raw)
+            except Exception:
+                return True, raw
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def cdp_is_running(port: int = DEFAULT_CDP_PORT, timeout: float = 1.5) -> bool:
+    """Проверить, отвечает ли локальный Chrome CDP на 127.0.0.1:<port>."""
+    ok, data = _cdp_http_request("/json/version", port=port, timeout=timeout)
+    return bool(ok and isinstance(data, dict) and data.get("Browser"))
+
+
+def launch_chrome_with_cdp(
+    url: str = "about:blank",
+    *,
+    port: int = DEFAULT_CDP_PORT,
+    profile_dir: str = "",
+    use_existing_session: bool = False,
+    explicit_consent: bool = False,
+    wait_ready: bool = True,
+    timeout: float = 6.0,
+) -> dict:
+    """Запустить Google Chrome с локальным CDP-портом (изолированный профиль по умолчанию)."""
+    if cdp_is_running(port=port, timeout=1.0):
+        return {"ok": True, "already_running": True, "port": int(port), "isolated": not use_existing_session}
+    plan = build_launch_command(
+        url,
+        profile_dir=profile_dir,
+        use_existing_session=use_existing_session,
+        explicit_consent=explicit_consent,
+        remote_debugging_port=port,
+    )
+    if not plan["ok"]:
+        return plan
+    try:
+        subprocess.Popen(plan["command"])
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    if wait_ready:
+        deadline = time.monotonic() + max(0.5, float(timeout))
+        while time.monotonic() < deadline:
+            if cdp_is_running(port=port, timeout=0.6):
+                return {"ok": True, "already_running": False, "port": int(port), "isolated": plan["isolated"]}
+            time.sleep(0.25)
+        return {
+            "ok": False,
+            "error": f"Chrome запущен, но CDP на 127.0.0.1:{port} не ответил за {timeout:.1f} с.",
+            "port": int(port),
+        }
+    return {"ok": True, "already_running": False, "port": int(port), "isolated": plan["isolated"]}
+
+
+def list_tabs(port: int = DEFAULT_CDP_PORT, timeout: float = 3.0) -> dict:
+    """Получить список открытых вкладок (page) через CDP."""
+    ok, data = _cdp_http_request("/json/list", port=port, timeout=timeout)
+    if not ok:
+        return {"ok": False, "error": f"CDP недоступен: {data}", "tabs": []}
+    if not isinstance(data, list):
+        return {"ok": False, "error": "Некорректный ответ CDP /json/list", "tabs": []}
+    tabs = []
+    for item in data:
+        if not isinstance(item, dict) or item.get("type") != "page":
+            continue
+        tabs.append({
+            "id": str(item.get("id", "")),
+            "title": str(item.get("title", "")),
+            "url": str(item.get("url", "")),
+            "ws_url": str(item.get("webSocketDebuggerUrl", "")),
+        })
+    return {"ok": True, "tabs": tabs, "port": int(port)}
+
+
+def new_tab(url: str = "about:blank", *, port: int = DEFAULT_CDP_PORT, timeout: float = 3.0) -> dict:
+    """Открыть новую вкладку в запущенном Chrome через CDP."""
+    ok_url, target_or_err = _validate_target_url(url)
+    if not ok_url:
+        return {"ok": False, "error": target_or_err}
+    encoded = urllib.parse.quote(target_or_err, safe="")
+    # Chrome 111+ предпочитает PUT /json/new?url, более старые принимают GET.
+    ok, data = _cdp_http_request(f"/json/new?{encoded}", port=port, method="PUT", timeout=timeout)
+    if not ok:
+        ok, data = _cdp_http_request(f"/json/new?{encoded}", port=port, method="GET", timeout=timeout)
+    if not ok or not isinstance(data, dict):
+        return {"ok": False, "error": f"Не удалось создать вкладку: {data}"}
+    return {
+        "ok": True,
+        "tab": {
+            "id": str(data.get("id", "")),
+            "title": str(data.get("title", "")),
+            "url": str(data.get("url", target_or_err)),
+            "ws_url": str(data.get("webSocketDebuggerUrl", "")),
+        },
+    }
+
+
+def activate_tab(tab_id: str, *, port: int = DEFAULT_CDP_PORT, timeout: float = 3.0) -> dict:
+    """Активировать (переключиться на) вкладку по ID."""
+    tid = urllib.parse.quote(str(tab_id or "").strip(), safe="")
+    if not tid:
+        return {"ok": False, "error": "Не указан ID вкладки."}
+    ok, data = _cdp_http_request(f"/json/activate/{tid}", port=port, timeout=timeout)
+    if not ok:
+        return {"ok": False, "error": f"Не удалось переключить вкладку: {data}"}
+    return {"ok": True, "tab_id": tid, "response": str(data)}
+
+
+def close_tab(tab_id: str, *, port: int = DEFAULT_CDP_PORT, timeout: float = 3.0) -> dict:
+    """Закрыть вкладку по ID."""
+    tid = urllib.parse.quote(str(tab_id or "").strip(), safe="")
+    if not tid:
+        return {"ok": False, "error": "Не указан ID вкладки."}
+    ok, data = _cdp_http_request(f"/json/close/{tid}", port=port, timeout=timeout)
+    if not ok:
+        return {"ok": False, "error": f"Не удалось закрыть вкладку: {data}"}
+    return {"ok": True, "tab_id": tid, "response": str(data)}
+
+
+# ---------------------------------------------------------------------------
+# Pure-Python RFC 6455 WebSocket клиент для локального CDP
+# ---------------------------------------------------------------------------
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("Соединение WebSocket закрыто до получения данных.")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _ws_send_frame(sock: socket.socket, payload: bytes, opcode: int = 0x1) -> None:
+    """Отправить клиентский маскированный WebSocket-фрейм (RFC 6455)."""
+    mask_key = secrets.token_bytes(4)
+    length = len(payload)
+    header = bytearray([0x80 | (opcode & 0x0F)])
+    if length < 126:
+        header.append(0x80 | length)
+    elif length < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", length))
+    masked = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+    sock.sendall(bytes(header) + mask_key + masked)
+
+
+def _ws_recv_message(sock: socket.socket) -> str:
+    """Прочитать полное текстовое WebSocket-сообщение (с поддержкой фрагментации и ping/pong)."""
+    fragments = bytearray()
+    while True:
+        hdr = _recv_exact(sock, 2)
+        fin = (hdr[0] & 0x80) != 0
+        opcode = hdr[0] & 0x0F
+        masked = (hdr[1] & 0x80) != 0
+        length = hdr[1] & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", _recv_exact(sock, 2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+        mask_key = _recv_exact(sock, 4) if masked else b""
+        data = _recv_exact(sock, length) if length else b""
+        if masked:
+            data = bytes(b ^ mask_key[i % 4] for i, b in enumerate(data))
+        if opcode == 0x8:  # Close
+            raise ConnectionError("WebSocket закрыт удалённой стороной.")
+        if opcode == 0x9:  # Ping -> Pong
+            _ws_send_frame(sock, data, opcode=0xA)
+            continue
+        if opcode == 0xA:  # Pong
+            continue
+        fragments.extend(data)
+        if fin:
+            return fragments.decode("utf-8", errors="replace")
+
+
+def _cdp_send_command(ws_url: str, method: str, params: dict | None = None, *, timeout: float = 8.0) -> dict:
+    """Отправить одну CDP-команду по локальному WebSocket (только 127.0.0.1 / localhost)."""
+    parsed = urllib.parse.urlparse(str(ws_url or ""))
+    if parsed.scheme != "ws" or parsed.hostname not in ("127.0.0.1", "localhost"):
+        return {"ok": False, "error": "CDP WebSocket разрешён только для 127.0.0.1 / localhost."}
+    host = parsed.hostname
+    port = parsed.port or DEFAULT_CDP_PORT
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+
+    ws_key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+    expected_accept = base64.b64encode(
+        hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+    ).decode("ascii")
+
+    req_lines = [
+        f"GET {path} HTTP/1.1",
+        f"Host: {host}:{port}",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        f"Sec-WebSocket-Key: {ws_key}",
+        "Sec-WebSocket-Version: 13",
+        "",
+        "",
+    ]
+    cmd_id = 1
+    body = json.dumps({"id": cmd_id, "method": method, "params": params or {}}, ensure_ascii=False).encode("utf-8")
+
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall("\r\n".join(req_lines).encode("ascii"))
+            # Читаем HTTP-заголовки ответа до \r\n\r\n
+            resp_buf = bytearray()
+            while b"\r\n\r\n" not in resp_buf:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    return {"ok": False, "error": "Незавершённый handshake WebSocket."}
+                resp_buf.extend(chunk)
+                if len(resp_buf) > 65536:
+                    return {"ok": False, "error": "Слишком большой заголовок ответа WebSocket."}
+            head_raw = bytes(resp_buf).split(b"\r\n\r\n", 1)[0].decode("latin1", errors="replace")
+            if "101" not in head_raw.splitlines()[0]:
+                return {"ok": False, "error": f"Ошибка handshake WebSocket: {head_raw.splitlines()[0]}"}
+            if expected_accept not in head_raw:
+                return {"ok": False, "error": "Неверный Sec-WebSocket-Accept в ответе CDP."}
+
+            _ws_send_frame(sock, body, opcode=0x1)
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                msg_text = _ws_recv_message(sock)
+                try:
+                    msg = json.loads(msg_text)
+                except Exception:
+                    continue
+                if msg.get("id") == cmd_id:
+                    if "error" in msg:
+                        err = msg["error"]
+                        return {"ok": False, "error": err.get("message", str(err)) if isinstance(err, dict) else str(err)}
+                    return {"ok": True, "result": msg.get("result", {})}
+            return {"ok": False, "error": f"Таймаут ожидания ответа CDP на {method}."}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _resolve_tab_ws_url(tab_id: str, port: int = DEFAULT_CDP_PORT) -> tuple[bool, str]:
+    tabs_res = list_tabs(port=port)
+    if not tabs_res["ok"]:
+        return False, tabs_res.get("error", "CDP недоступен.")
+    target = str(tab_id or "").strip()
+    if not target:
+        if tabs_res["tabs"]:
+            ws = tabs_res["tabs"][0].get("ws_url", "")
+            return (True, ws) if ws else (False, "У активной вкладки нет WebSocket URL.")
+        return False, "Нет открытых вкладок Chrome."
+    for tab in tabs_res["tabs"]:
+        if tab["id"] == target:
+            ws = tab.get("ws_url", "")
+            return (True, ws) if ws else (False, "У вкладки нет WebSocket URL.")
+    return False, f"Вкладка не найдена: {target}"
+
+
+def navigate_tab(tab_id: str, url: str, *, port: int = DEFAULT_CDP_PORT, timeout: float = 10.0) -> dict:
+    """Перейти по безопасному URL в указанной вкладке через CDP Page.navigate."""
+    ok_url, target_or_err = _validate_target_url(url)
+    if not ok_url:
+        return {"ok": False, "error": target_or_err}
+    ok_ws, ws_or_err = _resolve_tab_ws_url(tab_id, port=port)
+    if not ok_ws:
+        return {"ok": False, "error": ws_or_err}
+    res = _cdp_send_command(ws_or_err, "Page.navigate", {"url": target_or_err}, timeout=timeout)
+    if not res["ok"]:
+        return res
+    return {"ok": True, "url": target_or_err, "frame_id": (res.get("result") or {}).get("frameId", "")}
+
+
+def extract_page_text(tab_id: str = "", *, port: int = DEFAULT_CDP_PORT, max_chars: int = 16000, timeout: float = 10.0) -> dict:
+    """Извлечь заголовок, URL, текст страницы и проверить наличие CAPTCHA (без обхода)."""
+    ok_ws, ws_or_err = _resolve_tab_ws_url(tab_id, port=port)
+    if not ok_ws:
+        return {"ok": False, "error": ws_or_err}
+    limit = max(200, min(int(max_chars), 100000))
+    expr = (
+        "(() => {"
+        "const text = (document.body ? document.body.innerText : '') || '';"
+        "const html = (document.documentElement ? document.documentElement.innerHTML : '').toLowerCase();"
+        "const captcha = /g-recaptcha|h-captcha|cf-turnstile|captcha-container|id=\"captcha\"/i.test(html)"
+        " || !!document.querySelector('iframe[src*=\"recaptcha\"],iframe[src*=\"hcaptcha\"],iframe[src*=\"turnstile\"]');"
+        f"return JSON.stringify({{title: document.title || '', url: location.href || '', text: text.slice(0, {limit}), captcha_detected: captcha}});"
+        "})()"
+    )
+    res = _cdp_send_command(
+        ws_or_err,
+        "Runtime.evaluate",
+        {"expression": expr, "returnByValue": True},
+        timeout=timeout,
+    )
+    if not res["ok"]:
+        return res
+    val = ((res.get("result") or {}).get("result") or {}).get("value", "")
+    try:
+        parsed = json.loads(val) if isinstance(val, str) else {}
+    except Exception:
+        parsed = {"title": "", "url": "", "text": str(val), "captcha_detected": False}
+    out = {
+        "ok": True,
+        "title": str(parsed.get("title", "")),
+        "url": str(parsed.get("url", "")),
+        "text": str(parsed.get("text", "")),
+        "captcha_detected": bool(parsed.get("captcha_detected", False)),
+    }
+    if out["captcha_detected"]:
+        out["handoff_recommended"] = True
+        out["notice"] = "Обнаружена CAPTCHA. Mike не обходит CAPTCHA — передайте управление пользователю."
+    return out
+
+
+def fill_form_field(
+    tab_id: str,
+    selector: str,
+    value: str,
+    *,
+    port: int = DEFAULT_CDP_PORT,
+    submit: bool = False,
+    explicit_consent: bool = False,
+    timeout: float = 10.0,
+) -> dict:
+    """Заполнить поле формы по CSS-селектору (требует явного согласия пользователя)."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Заполнение полей формы в браузере требует явного разрешения пользователя."}
+    sel = str(selector or "").strip()
+    if not sel:
+        return {"ok": False, "error": "Не указан CSS-селектор поля."}
+    ok_ws, ws_or_err = _resolve_tab_ws_url(tab_id, port=port)
+    if not ok_ws:
+        return {"ok": False, "error": ws_or_err}
+    expr = (
+        f"((sel, val, doSubmit) => {{"
+        "const el = document.querySelector(sel);"
+        "if (!el) return JSON.stringify({ok: false, error: 'Элемент не найден: ' + sel});"
+        "el.focus();"
+        "const proto = Object.getPrototypeOf(el);"
+        "const desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');"
+        "if (desc && desc.set) desc.set.call(el, val); else el.value = val;"
+        "el.dispatchEvent(new Event('input', {bubbles: true}));"
+        "el.dispatchEvent(new Event('change', {bubbles: true}));"
+        "if (doSubmit && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }"
+        "return JSON.stringify({ok: true, tag: el.tagName, submitted: !!(doSubmit && el.form)});"
+        f"}})({json.dumps(sel)}, {json.dumps(str(value or ''))}, {json.dumps(bool(submit))})"
+    )
+    res = _cdp_send_command(
+        ws_or_err,
+        "Runtime.evaluate",
+        {"expression": expr, "returnByValue": True},
+        timeout=timeout,
+    )
+    if not res["ok"]:
+        return res
+    val = ((res.get("result") or {}).get("result") or {}).get("value", "")
+    try:
+        parsed = json.loads(val) if isinstance(val, str) else {}
+    except Exception:
+        return {"ok": False, "error": f"Неожиданный ответ CDP: {val}"}
+    return parsed if isinstance(parsed, dict) else {"ok": False, "error": "Некорректный результат заполнения."}
+
+
+def click_element(
+    tab_id: str,
+    selector: str,
+    *,
+    port: int = DEFAULT_CDP_PORT,
+    explicit_consent: bool = False,
+    timeout: float = 10.0,
+) -> dict:
+    """Нажать на элемент страницы по CSS-селектору (требует явного согласия пользователя)."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Клик по элементам в браузере требует явного разрешения пользователя."}
+    sel = str(selector or "").strip()
+    if not sel:
+        return {"ok": False, "error": "Не указан CSS-селектор элемента."}
+    ok_ws, ws_or_err = _resolve_tab_ws_url(tab_id, port=port)
+    if not ok_ws:
+        return {"ok": False, "error": ws_or_err}
+    expr = (
+        f"((sel) => {{"
+        "const el = document.querySelector(sel);"
+        "if (!el) return JSON.stringify({ok: false, error: 'Элемент не найден: ' + sel});"
+        "el.click();"
+        "return JSON.stringify({ok: true, tag: el.tagName});"
+        f"}})({json.dumps(sel)})"
+    )
+    res = _cdp_send_command(
+        ws_or_err,
+        "Runtime.evaluate",
+        {"expression": expr, "returnByValue": True},
+        timeout=timeout,
+    )
+    if not res["ok"]:
+        return res
+    val = ((res.get("result") or {}).get("result") or {}).get("value", "")
+    try:
+        parsed = json.loads(val) if isinstance(val, str) else {}
+    except Exception:
+        return {"ok": False, "error": f"Неожиданный ответ CDP: {val}"}
+    return parsed if isinstance(parsed, dict) else {"ok": False, "error": "Некорректный результат клика."}

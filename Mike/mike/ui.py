@@ -412,6 +412,53 @@ class Api:
             explicit_consent=consent,
         )
 
+    def ws_chrome_cdp_launch(self, url="about:blank", port=9222, use_existing_session=False):
+        consent = self._authorize_action("settings_save", [str(url or "")]) if use_existing_session else False
+        return workspace_bridge.chrome_cdp_launch(
+            str(url or "about:blank"),
+            port=int(port or 9222),
+            use_existing_session=bool(use_existing_session),
+            explicit_consent=consent,
+        )
+
+    def ws_chrome_tabs(self, port=9222):
+        return workspace_bridge.chrome_list_tabs(port=int(port or 9222))
+
+    def ws_chrome_new_tab(self, url="about:blank", port=9222):
+        return workspace_bridge.chrome_new_tab(str(url or "about:blank"), port=int(port or 9222))
+
+    def ws_chrome_activate_tab(self, tab_id, port=9222):
+        return workspace_bridge.chrome_activate_tab(str(tab_id or ""), port=int(port or 9222))
+
+    def ws_chrome_close_tab(self, tab_id, port=9222):
+        return workspace_bridge.chrome_close_tab(str(tab_id or ""), port=int(port or 9222))
+
+    def ws_chrome_navigate(self, tab_id, url, port=9222):
+        return workspace_bridge.chrome_navigate(str(tab_id or ""), str(url or ""), port=int(port or 9222))
+
+    def ws_chrome_extract_text(self, tab_id="", port=9222):
+        return workspace_bridge.chrome_extract_text(str(tab_id or ""), port=int(port or 9222))
+
+    def ws_chrome_fill_field(self, tab_id, selector, value, port=9222, submit=False):
+        consent = self._authorize_action("settings_save", [str(selector or "")])
+        return workspace_bridge.chrome_fill_field(
+            str(tab_id or ""),
+            str(selector or ""),
+            str(value or ""),
+            port=int(port or 9222),
+            submit=bool(submit),
+            explicit_consent=consent,
+        )
+
+    def ws_chrome_click(self, tab_id, selector, port=9222):
+        consent = self._authorize_action("settings_save", [str(selector or "")])
+        return workspace_bridge.chrome_click(
+            str(tab_id or ""),
+            str(selector or ""),
+            port=int(port or 9222),
+            explicit_consent=consent,
+        )
+
     def ws_set_code_mode(self, mode):
         m = str(mode or "autonomous").lower()
         if m not in ("plan", "autonomous", "review"):
