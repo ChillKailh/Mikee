@@ -60,6 +60,8 @@ class TestTaskRegistry(unittest.TestCase):
         self.assertTrue(self.registry.wait(timeout=1))
         self.assertEqual(self.registry.active_names, ())
 
+        # wait() intentionally closes admission; reopen it before the next call.
+        self.registry.resume()
         with self.assertRaisesRegex(ValueError, "worker failed"):
             self.registry.call(lambda: (_ for _ in ()).throw(ValueError("worker failed")))
         self.assertTrue(self.registry.wait(timeout=1))
