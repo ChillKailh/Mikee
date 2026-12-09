@@ -7,9 +7,11 @@ and confirmation UX. Unknown names and pending-action kinds fail closed. Tools
 require explicit consent unless their descriptor opts into narrowly scoped,
 non-sensitive read-only auto-approval.
 """
+from collections import deque
 from dataclasses import dataclass
 import re
 import threading
+import time
 
 _TOOL_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 _ORIGINS = frozenset({"builtin", "code_agent", "screen_agent", "mcp", "plugin", "skill", "desktop"})
@@ -56,12 +58,27 @@ class ToolDecision:
     authorized: bool = False
 
 
+@dataclass(frozen=True)
+class AuditEntry:
+    """Metadata-only audit record for permission decisions; never stores arguments or secrets."""
+
+    timestamp: float
+    tool_name: str
+    origin: str
+    effect: str
+    auto_allowed: bool
+    requires_confirmation: bool
+    authorized: bool
+    reason: str
+
+
 class ToolRegistry:
     """Thread-safe metadata registry; never infers permissions from tool names."""
 
-    def __init__(self):
+    def __init__(self, *, audit_limit: int = 500):
         self._lock = threading.RLock()
         self._tools = {}
+        self._audit = deque(maxlen=max(1, int(audit_limit)))
 
     def register(self, descriptor: ToolDescriptor):
         if not isinstance(descriptor, ToolDescriptor):
@@ -88,22 +105,62 @@ class ToolRegistry:
         with self._lock:
             return tuple(self._tools[name] for name in sorted(self._tools))
 
+    def _record_decision(self, tool_name, origin, effect, decision):
+        entry = AuditEntry(
+            timestamp=time.time(),
+            tool_name=str(tool_name)[:80],
+            origin=str(origin)[:32],
+            effect=str(effect)[:32],
+            auto_allowed=decision.auto_allowed,
+            requires_confirmation=decision.requires_confirmation,
+            authorized=decision.authorized,
+            reason=decision.reason,
+        )
+        with self._lock:
+            self._audit.append(entry)
+        return decision
+
+    def audit_log(self, limit=100):
+        """Return recent permission decisions as an immutable tuple (newest last)."""
+        try:
+            count = int(limit)
+        except (TypeError, ValueError):
+            count = 100
+        if count <= 0:
+            return ()
+        with self._lock:
+            items = list(self._audit)
+        return tuple(items[-count:])
+
+    def clear_audit_log(self):
+        with self._lock:
+            self._audit.clear()
+
     def evaluate_descriptor(self, descriptor, explicit_consent=False):
         """Evaluate registered or per-call metadata through the same fail-closed policy."""
         if not isinstance(descriptor, ToolDescriptor):
-            return ToolDecision(False, True, "unknown tool: fail closed")
+            return self._record_decision(
+                "<unknown>", "unknown", "unknown",
+                ToolDecision(False, True, "unknown tool: fail closed"),
+            )
         if (descriptor.auto_approve and descriptor.effect == "read" and not descriptor.sensitive
                 and descriptor.origin in _AUTO_APPROVAL_ORIGINS):
-            return ToolDecision(True, False, "explicitly configured non-sensitive read", True)
-        if explicit_consent is True:
-            return ToolDecision(False, False, "explicit user consent", True)
-        return ToolDecision(False, True, "confirmation required")
+            decision = ToolDecision(True, False, "explicitly configured non-sensitive read", True)
+        elif explicit_consent is True:
+            decision = ToolDecision(False, False, "explicit user consent", True)
+        else:
+            decision = ToolDecision(False, True, "confirmation required")
+        return self._record_decision(descriptor.name, descriptor.origin, descriptor.effect, decision)
 
     def evaluate(self, name, explicit_consent=False):
         """Unknown tools and all unconfigured tools require explicit confirmation."""
         descriptor = self.get(name)
         if descriptor is None:
-            return ToolDecision(False, True, "unknown tool: fail closed")
+            safe_name = name if isinstance(name, str) and name else "<unknown>"
+            return self._record_decision(
+                safe_name, "unknown", "unknown",
+                ToolDecision(False, True, "unknown tool: fail closed"),
+            )
         return self.evaluate_descriptor(descriptor, explicit_consent=explicit_consent)
 
 

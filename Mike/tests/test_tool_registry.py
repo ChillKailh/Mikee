@@ -246,3 +246,26 @@ class TestToolDescriptor(unittest.TestCase):
         registry.register(tool_registry.ToolDescriptor("mcp.read", "mcp", "read"))
         self.assertTrue(registry.unregister("mcp.read"))
         self.assertFalse(registry.unregister("mcp.read"))
+
+    def test_audit_log_records_decisions_and_enforces_bound(self):
+        registry = tool_registry.ToolRegistry(audit_limit=3)
+        read_desc = tool_registry.ToolDescriptor("mcp.read", "mcp", "read", auto_approve=True)
+        write_desc = tool_registry.ToolDescriptor("plugin.execute", "plugin", "system")
+        registry.register(read_desc)
+        registry.register(write_desc)
+
+        registry.evaluate("mcp.read")
+        registry.evaluate("plugin.execute")
+        registry.evaluate("plugin.execute", explicit_consent=True)
+        registry.evaluate("missing.tool", explicit_consent=True)
+
+        log = registry.audit_log()
+        self.assertIsInstance(log, tuple)
+        self.assertEqual(len(log), 3)
+        self.assertEqual([entry.tool_name for entry in log], ["plugin.execute", "plugin.execute", "missing.tool"])
+        self.assertEqual([entry.authorized for entry in log], [False, True, False])
+        self.assertEqual(log[-1].origin, "unknown")
+        self.assertEqual(registry.audit_log(limit=1)[-1].tool_name, "missing.tool")
+        self.assertEqual(registry.audit_log(limit=0), ())
+        registry.clear_audit_log()
+        self.assertEqual(registry.audit_log(), ())
