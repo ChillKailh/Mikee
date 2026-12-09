@@ -261,5 +261,33 @@ class TestMCPToolCallLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(session.cancelled)
 
 
+class TestMCPHubCleanup(unittest.TestCase):
+    def test_chat_closes_entered_resources_after_partial_connect_failure(self):
+        class Resource:
+            def __init__(self):
+                self.closed = False
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                self.closed = True
+
+        resource = Resource()
+
+        async def fail_after_entering(hub, server):
+            await hub.stack.enter_async_context(resource)
+            raise RuntimeError("simulated initialization failure")
+
+        with mock.patch.object(mcp_connectors, "matching_servers",
+                               return_value=[{"name": "partial"}]), \
+             mock.patch.object(mcp_connectors, "needs_web", return_value=False), \
+             mock.patch.object(mcp_connectors._Hub, "_connect", new=fail_after_entering):
+            with self.assertRaises(mcp_connectors.MCPError):
+                mcp_connectors.chat([], mcp_config={}, prompt="test")
+
+        self.assertTrue(resource.closed)
+
+
 if __name__ == "__main__":
     unittest.main()
