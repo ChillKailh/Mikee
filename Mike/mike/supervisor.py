@@ -12,6 +12,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import no_console  # noqa: E402
+no_console.install_no_console_patch()
 import config  # noqa: E402
 import paths  # noqa: E402
 LOG = os.path.join(config.LOG_DIR or paths.local_dir(), "mike.log")   # тот же журнал, что у Mike
@@ -47,7 +49,7 @@ def main():
         env = dict(os.environ, MIKE_SUPERVISED="1")
         if last_code is not None:
             env["MIKE_LAST_EXIT"] = str(last_code)
-        code = subprocess.call([exe, os.path.join(HERE, "mike.py"), *args], cwd=HERE, env=env)
+        code = subprocess.call([exe, os.path.join(HERE, "mike.py"), *args], cwd=HERE, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if code == 0:
             return
         if code in (RESTART, RESTART_SHOW):

@@ -49,5 +49,16 @@ class TestV18UserNameAndExtensions(unittest.TestCase):
             self.assertTrue(any("Git" in n for n in conn_names))
 
 
+    def test_04_no_console_guard_hides_cli_preserves_gui(self):
+        import no_console
+        from unittest import mock
+
+        with mock.patch.object(no_console.sys, "platform", "win32"):
+            kw_cli = no_console.prepare_hidden_popen_kwargs(["powershell", "-Command", "echo 1"], {})
+            self.assertTrue(kw_cli.get("creationflags", 0) & 0x08000000)
+
+            kw_gui = no_console.prepare_hidden_popen_kwargs(["explorer.exe", "/select,C:\\a.txt"], {})
+            self.assertEqual(kw_gui.get("creationflags", 0), 0)
+
 if __name__ == "__main__":
     unittest.main()

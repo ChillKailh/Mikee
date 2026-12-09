@@ -209,7 +209,7 @@ def apply_fix(fix_id: str, *, explicit_consent: bool = False, settings_file: str
     if fid == "start_ollama":
         import subprocess
         import time as _t
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         launched = False
         for cmd in (["ollama", "serve"],):
             try:

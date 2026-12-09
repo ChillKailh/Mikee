@@ -153,7 +153,7 @@ def apply_mode(mode_id: str, *, explicit_consent: bool = False, modes_file: str 
             if not app_name or any(ch in app_name for ch in ("&", "|", ";", "\n", "\r")):
                 continue
             try:
-                subprocess.Popen(["cmd", "/c", "start", "", app_name])
+                subprocess.Popen(["cmd", "/c", "start", "", app_name], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 launched.append(app_name)
             except Exception:
                 pass

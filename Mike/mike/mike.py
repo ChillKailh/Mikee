@@ -14,6 +14,8 @@ import threading
 import time
 import winsound
 
+import no_console
+no_console.install_no_console_patch()
 import background_tasks
 import recurrence
 import text_utils
