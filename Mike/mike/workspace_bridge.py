@@ -6,6 +6,7 @@ import activity
 import attachments
 import checkpoints
 import chrome_control
+import computer_control
 import config
 import hooks
 import local_llm
@@ -386,3 +387,54 @@ def chrome_click(
         port=int(port),
         explicit_consent=bool(explicit_consent),
     )
+
+
+def uia_find_controls(window_title: str = "", *, control_name: str = "", control_type: str = "", max_results: int = 30) -> dict:
+    return computer_control.uia_find_controls(
+        str(window_title or ""),
+        control_name=str(control_name or ""),
+        control_type=str(control_type or ""),
+        max_results=int(max_results or 30),
+    )
+
+
+def uia_click_control(
+    control_name: str,
+    *,
+    window_title: str = "",
+    control_type: str = "",
+    explicit_consent: bool = False,
+    work_grant: bool = False,
+) -> dict:
+    return computer_control.uia_click_control(
+        str(control_name or ""),
+        window_title=str(window_title or ""),
+        control_type=str(control_type or ""),
+        explicit_consent=bool(explicit_consent),
+        work_grant=bool(work_grant),
+    )
+
+
+def uia_set_text(
+    control_name: str,
+    text: str,
+    *,
+    window_title: str = "",
+    explicit_consent: bool = False,
+    work_grant: bool = False,
+) -> dict:
+    return computer_control.uia_set_text(
+        str(control_name or ""),
+        str(text or ""),
+        window_title=str(window_title or ""),
+        explicit_consent=bool(explicit_consent),
+        work_grant=bool(work_grant),
+    )
+
+
+def handoff_status() -> dict:
+    return computer_control.get_handoff().status()
+
+
+def handoff_cancel(reason: str = "Отменено пользователем") -> dict:
+    return computer_control.get_handoff().cancel(str(reason or "Отменено пользователем"))

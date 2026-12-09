@@ -91,7 +91,11 @@ class Api:
         return True
 
     def stop(self):
-        """Кнопка на плашке и в окне: «стоп» — Mike замолкает, «отмена» — перестаёт слушать."""
+        """Кнопка на плашке и в окне: «стоп» — Mike замолкает, «отмена» — перестаёт слушать и возвращает контроль."""
+        try:
+            workspace_bridge.handoff_cancel("Остановлено пользователем")
+        except Exception:
+            pass
         if self._ui.on_stop:
             self._ui.on_stop()
         return True
@@ -459,6 +463,38 @@ class Api:
             explicit_consent=consent,
         )
 
+
+    def ws_uia_find(self, window_title="", control_name="", control_type="", max_results=30):
+        return workspace_bridge.uia_find_controls(
+            str(window_title or ""),
+            control_name=str(control_name or ""),
+            control_type=str(control_type or ""),
+            max_results=int(max_results or 30),
+        )
+
+    def ws_uia_click(self, control_name, window_title="", control_type=""):
+        consent = self._authorize_action("settings_save", [str(control_name or "")])
+        return workspace_bridge.uia_click_control(
+            str(control_name or ""),
+            window_title=str(window_title or ""),
+            control_type=str(control_type or ""),
+            explicit_consent=consent,
+        )
+
+    def ws_uia_set_text(self, control_name, text, window_title=""):
+        consent = self._authorize_action("settings_save", [str(control_name or "")])
+        return workspace_bridge.uia_set_text(
+            str(control_name or ""),
+            str(text or ""),
+            window_title=str(window_title or ""),
+            explicit_consent=consent,
+        )
+
+    def ws_handoff_status(self):
+        return workspace_bridge.handoff_status()
+
+    def ws_handoff_cancel(self, reason="Отменено пользователем"):
+        return workspace_bridge.handoff_cancel(str(reason or "Отменено пользователем"))
     def ws_set_code_mode(self, mode):
         m = str(mode or "autonomous").lower()
         if m not in ("plan", "autonomous", "review"):
