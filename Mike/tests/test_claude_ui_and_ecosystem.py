@@ -149,15 +149,15 @@ class TestClaudeUiContract(unittest.TestCase):
         ui_py = (MIKE_DIR / "ui.py").read_text(encoding="utf-8")
 
         for token in (
-            "What's up next, Leon?",
-            "New session",
+            "Чем займёмся, Leon?",
+            "Новая сессия",
             "Cowork",
-            "Routines",
-            "Customize",
-            "Get started with Mike",
+            "Рутины",
+            "Настройка",
+            "Начните работу с Mike",
             "heatmap-grid",
-            "Accept edits",
-            "Desktop 2",
+            "Принимать правки",
+            "Стол 2",
             "issuesDrawer",
         ):
             self.assertIn(token, html)

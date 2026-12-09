@@ -478,7 +478,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <svg class="ico" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>IDE</span>
       </button>
       <button class="chrome-pill" onclick="runVirtualDesktop('desktop2')" title="Переключить на Рабочий стол 2 (Windows 11)">
-        <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>Desktop 2</span>
+        <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>Стол 2</span>
       </button>
       <button class="chrome-pill" id="offlineToggle" onclick="toggleOfflineMode()" title="Переключить выход в интернет">Сеть: вкл</button>
     </div>
@@ -489,31 +489,31 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
   <aside class="sidebar" id="sidebarEl">
     <div class="top-seg">
       <button class="seg-btn" id="segChat" onclick="selectTopMode('chat')">
-        <svg class="ico" style="width:12.5px;height:12.5px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span>
+        <svg class="ico" style="width:12.5px;height:12.5px" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Чат</span>
       </button>
       <button class="seg-btn" id="segCowork" onclick="selectTopMode('cowork')">
         <svg class="ico" style="width:12.5px;height:12.5px" viewBox="0 0 24 24"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><circle cx="9" cy="9" r="2"/><circle cx="15" cy="15" r="2"/></svg><span>Cowork</span>
       </button>
       <button class="seg-btn active" id="segCode" onclick="selectTopMode('code')">
-        <svg class="ico" style="width:12.5px;height:12.5px" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>Code</span>
+        <svg class="ico" style="width:12.5px;height:12.5px" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>Код</span>
       </button>
     </div>
 
     <button class="new-session-btn" onclick="newChat(topMode === 'code' ? 'coding' : 'normal')">
-      <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>New session</span>
+      <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Новая сессия</span>
     </button>
 
     <div class="nav-stack">
       <button class="nav-item" id="navRoutines" onclick="switchTab('routines')">
         <span class="nav-left">
           <svg class="ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-          <span>Routines</span>
+          <span>Рутины</span>
         </span>
       </button>
       <button class="nav-item" id="navCustomize" onclick="switchTab('customize')">
         <span class="nav-left">
           <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
-          <span>Customize</span>
+          <span>Настройка</span>
         </span>
       </button>
       <button class="nav-item" id="navCalendar" onclick="switchTab('calendar')">
@@ -529,7 +529,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         </span>
       </button>
       <button class="nav-item" id="navMoreToggle" onclick="toggleMoreDrawer()">
-        <span class="nav-left"><span id="moreArrow" style="width:14px;text-align:center">⌄</span><span>More</span></span>
+        <span class="nav-left"><span id="moreArrow" style="width:14px;text-align:center">⌄</span><span>Ещё</span></span>
       </button>
       <div class="more-drawer" id="moreDrawer">
         <button class="nav-item" id="navMemory" onclick="switchTab('memory')">
@@ -548,7 +548,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 
     <div class="sessions-wrap" id="chatList">
       <div class="sessions-empty">
-        <div>Sessions you start will show up here</div>
+        <div>Здесь появятся ваши сессии</div>
         <svg width="42" height="42" viewBox="0 0 42 42" fill="none" style="opacity:.22">
           <path d="M16 14L17.5 18.5L22 20L17.5 21.5L16 26L14.5 21.5L10 20L14.5 18.5L16 14Z" fill="currentColor"/>
           <path d="M27 8L28 11L31 12L28 13L27 16L26 13L23 12L26 11L27 8Z" fill="currentColor"/>
@@ -559,17 +559,17 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 
     <div class="onboard-card" id="onboardCard">
       <div class="onboard-head">
-        <span>Get started with Mike</span>
+        <span>Начните работу с Mike</span>
         <span id="onboardCounter" style="color:var(--muted)">0 / 3</span>
       </div>
       <div class="onboard-bar"><div class="onboard-bar-fill" id="onboardFill"></div></div>
       <div class="onboard-step" id="stepFolder" onclick="pickFolderPrompt()">
         <span class="onboard-dot"></span>
-        <div><b style="color:var(--text);font-weight:500">Pick a folder where Mike can work</b><div style="font-size:10.5px;color:var(--muted-2)">Choose where Mike can read and write files</div></div>
+        <div><b style="color:var(--text);font-weight:500">Выберите папку проекта</b><div style="font-size:10.5px;color:var(--muted-2)">Где Mike сможет читать и править файлы</div></div>
       </div>
       <div class="onboard-step" id="stepAsk" onclick="focusComposer()">
         <span class="onboard-dot"></span>
-        <div><b style="color:var(--text);font-weight:500">Ask Mike about your code</b><div style="font-size:10.5px;color:var(--muted-2)">Ask Mike to find a fix or run /plan</div></div>
+        <div><b style="color:var(--text);font-weight:500">Задайте задачу Mike</b><div style="font-size:10.5px;color:var(--muted-2)">Попросите найти ошибку или запустить /plan</div></div>
       </div>
       <div class="onboard-step" id="stepCustomize" onclick="switchTab('customize')">
         <span class="onboard-dot"></span>
@@ -582,7 +582,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <div class="profile-avatar">L</div>
         <div style="display:flex;align-items:center;gap:5px">
           <span class="profile-name">Leon</span>
-          <span class="profile-sub">· Local</span>
+          <span class="profile-sub">· Локально</span>
         </div>
       </div>
       <span style="color:var(--muted);font-size:12px">⌄</span>
@@ -619,11 +619,11 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             <div class="composer-top-left">
               <span class="env-pill">
                 <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
-                <span>Local</span>
+                <span>Локально</span>
               </span>
               <button class="env-pill" id="folderPillBtn" onclick="pickFolderPrompt()">
                 <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                <span>Select folder…</span>
+                <span>Выбрать папку…</span>
               </button>
               <button class="env-pill" onclick="applyPcMode('work')" title="Включить Режим работы">Работа</button>
               <button class="env-pill" onclick="applyPcMode('game')" title="Включить Режим игры (выгрузит VRAM)">Игра</button>
@@ -646,10 +646,10 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
           <div class="tip-bar" id="tipBar">
             <span style="display:flex;align-items:center;gap:7px">
               <svg class="ico" style="width:13px;height:13px;color:var(--muted)" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
-              <span>Feature of the week: <code>/plan</code> — или <code>/architect</code> (9B→4B), <code>/effort high</code>, <code>/doctor</code></span>
+              <span>Фишка недели: <code>/plan</code> — или <code>/architect</code> (9B→4B), <code>/effort high</code>, <code>/doctor</code></span>
             </span>
             <div style="display:flex;gap:10px;align-items:center">
-              <button class="btn-ghost" style="border:none;color:var(--link);font-size:12px;padding:0" onclick="insertSlash('/plan ')">Try it</button>
+              <button class="btn-ghost" style="border:none;color:var(--link);font-size:12px;padding:0" onclick="insertSlash('/plan ')">Попробовать</button>
               <button class="btn-ghost" style="border:none;color:var(--muted);padding:0;font-size:13px" onclick="document.getElementById('tipBar').style.display='none'">×</button>
             </div>
           </div>
@@ -657,15 +657,15 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
           <div class="composer-box">
             <div class="attach-strip" id="attachStrip"></div>
             <div class="composer-input-row">
-              <textarea class="composer-input" id="promptInput" rows="1" placeholder="Describe a task or ask a question" onkeydown="onPromptKey(event)" oninput="autoGrow(this)"></textarea>
+              <textarea class="composer-input" id="promptInput" rows="1" placeholder="Опишите задачу или задайте вопрос" onkeydown="onPromptKey(event)" oninput="autoGrow(this)"></textarea>
               <button class="send-round" id="sendBtn" onclick="sendPrompt()" title="Отправить (Enter)">↵</button>
             </div>
             <div class="composer-foot">
               <div class="composer-foot-left">
                 <select class="select-clean" id="codeModeSelect" onchange="setCodeMode(this.value)" title="Режим правок">
-                  <option value="autonomous">Accept edits</option>
-                  <option value="plan">Plan mode</option>
-                  <option value="review">Ask before edits</option>
+                  <option value="autonomous">Принимать правки</option>
+                  <option value="plan">Режим плана</option>
+                  <option value="review">Спрашивать правки</option>
                 </select>
                 <button class="btn btn-sm btn-ghost" onclick="pickAttachment()" title="Прикрепить файл или фото" style="padding:3px 6px">
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -674,9 +674,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
                 </button>
                 <select class="select-clean" id="effortSelect" onchange="setEffortLevel(this.value)" title="Уровень рассуждений (/effort)">
-                  <option value="low">Effort: Low</option>
-                  <option value="normal" selected>Effort: Normal</option>
-                  <option value="high">Effort: High</option>
+                  <option value="low">Усилие: Низкое</option>
+                  <option value="normal" selected>Усилие: Среднее</option>
+                  <option value="high">Усилие: Высокое</option>
                 </select>
                 <button class="btn btn-sm btn-ghost" onclick="stopRun()" title="Остановить генерацию" style="padding:3px 6px;font-size:11px">■</button>
               </div>
@@ -699,7 +699,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             <span>Файлы проекта</span>
             <button class="btn btn-sm" onclick="refreshIdeTree()">↻</button>
           </div>
-          <div class="ide-body" id="ideTree">Выбери папку проекта кнопкой «Select folder…»</div>
+          <div class="ide-body" id="ideTree">Выбери папку проекта кнопкой «Выбрать папку…»</div>
         </div>
         <div class="ide-pane">
           <div class="ide-head">
@@ -1316,14 +1316,14 @@ function buildHomeDashboardHtml() {
       .join("");
     inner = `
       <div class="kpi-grid">
-        <div class="kpi-box"><div class="kpi-label">Sessions</div><div class="kpi-val">${st.sessions}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Messages</div><div class="kpi-val">${st.messages}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Total tokens</div><div class="kpi-val">${st.total_tokens}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Active days</div><div class="kpi-val">${st.active_days}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Current streak</div><div class="kpi-val">${st.current_streak}d</div></div>
-        <div class="kpi-box"><div class="kpi-label">Longest streak</div><div class="kpi-val">${st.longest_streak}d</div></div>
-        <div class="kpi-box"><div class="kpi-label">Peak hour</div><div class="kpi-val">${escHtml(st.peak_hour)}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Favorite model</div><div class="kpi-val" title="${escHtml(st.favorite_model)}">${escHtml(st.favorite_model)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Сессии</div><div class="kpi-val">${st.sessions}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Сообщения</div><div class="kpi-val">${st.messages}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Всего токенов</div><div class="kpi-val">${st.total_tokens}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Активные дни</div><div class="kpi-val">${st.active_days}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Текущая серия</div><div class="kpi-val">${st.current_streak} дн.</div></div>
+        <div class="kpi-box"><div class="kpi-label">Рекорд серии</div><div class="kpi-val">${st.longest_streak} дн.</div></div>
+        <div class="kpi-box"><div class="kpi-label">Пиковый час</div><div class="kpi-val">${escHtml(st.peak_hour)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Частая модель</div><div class="kpi-val" title="${escHtml(st.favorite_model)}">${escHtml(st.favorite_model)}</div></div>
       </div>
       <div class="heatmap-grid">${cells}</div>`;
   }
@@ -1333,18 +1333,18 @@ function buildHomeDashboardHtml() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
           <path d="M12 2V7M12 17V22M2 12H7M17 12H22M4.9 4.9L8.5 8.5M15.5 15.5L19.1 19.1M19.1 4.9L15.5 8.5M8.5 15.5L4.9 19.1M7.5 3.4L9.8 7.8M14.2 16.2L16.5 20.6M20.6 7.5L16.2 9.8M7.8 14.2L3.4 16.5" stroke="#d97757" stroke-width="1.9" stroke-linecap="round"/>
         </svg>
-        <span>What's up next, Leon?</span>
+        <span>Чем займёмся, Leon?</span>
       </div>
       <div class="stats-card">
         <div class="stats-head">
           <div class="stats-tabs">
-            <button class="mini-tab ${statsTab === "overview" ? "active" : ""}" onclick="setStatsTab('overview')">Overview</button>
-            <button class="mini-tab ${statsTab === "models" ? "active" : ""}" onclick="setStatsTab('models')">Models</button>
+            <button class="mini-tab ${statsTab === "overview" ? "active" : ""}" onclick="setStatsTab('overview')">Обзор</button>
+            <button class="mini-tab ${statsTab === "models" ? "active" : ""}" onclick="setStatsTab('models')">Модели</button>
           </div>
           <div class="stats-ranges">
-            <button class="mini-tab ${statsDays === null ? "active" : ""}" onclick="setStatsRange(null)">All</button>
-            <button class="mini-tab ${statsDays === 30 ? "active" : ""}" onclick="setStatsRange(30)">30d</button>
-            <button class="mini-tab ${statsDays === 7 ? "active" : ""}" onclick="setStatsRange(7)">7d</button>
+            <button class="mini-tab ${statsDays === null ? "active" : ""}" onclick="setStatsRange(null)">Всё</button>
+            <button class="mini-tab ${statsDays === 30 ? "active" : ""}" onclick="setStatsRange(30)">30 дн</button>
+            <button class="mini-tab ${statsDays === 7 ? "active" : ""}" onclick="setStatsRange(7)">7 дн</button>
           </div>
         </div>
         ${inner}
@@ -1422,7 +1422,7 @@ async function refreshChats() {
   const el = document.getElementById("chatList");
   el.innerHTML = "";
   if (!(list || []).length) {
-    el.innerHTML = `<div class="sessions-empty">Sessions you start will show up here</div>`;
+    el.innerHTML = `<div class="sessions-empty">Здесь появятся ваши сессии</div>`;
     return;
   }
   list.forEach(c => {
@@ -1528,7 +1528,7 @@ async function sendPrompt() {
   if (text === "/plan") {
     document.getElementById("codeModeSelect").value = "plan";
     await setCodeMode("plan");
-    toast("Включён Plan mode");
+    toast("Включён режим плана");
     return;
   }
   if (text.startsWith("/effort ")) {
@@ -1602,7 +1602,7 @@ async function setEffortLevel(level) {
   if (sel && ["low", "normal", "high"].includes(level)) sel.value = level;
   if (!api()) return;
   const res = await api().ws_set_effort(level);
-  toast((res && (res.message || res.error)) || ("Effort: " + level));
+  toast((res && (res.message || res.error)) || ("Усилие: " + level));
 }
 async function runArchitectCoderPrompt() {
   const goal = prompt("Задача для связки Architect (9B) → Coder (4B) → Reviewer (9B):");
