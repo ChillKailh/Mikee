@@ -593,9 +593,12 @@ def capture_utterance(start_timeout=None, gated=False, max_sec=None, silence_sec
 def split_wake(text: str):
     """(есть слово «Майк» в начале фразы, остаток фразы)."""
     words = text.strip().split()
-    for i in range(min(2, len(words))):  # допускаем «эй, майк», «привет майк»
+    for i in range(min(3, len(words))):  # допускаем «эй, майк», «привет, слушай, майк»
         w = re.sub(r"[^\w]", "", words[i].lower())
-        if any(w == k or difflib.SequenceMatcher(None, w, k).ratio() >= 0.9 for k in config.WAKE_WORDS):
+        if not w:
+            continue
+        min_ratio = 0.82 if len(w) >= 4 else 0.9
+        if any(w == k or difflib.SequenceMatcher(None, w, k).ratio() >= min_ratio for k in config.WAKE_WORDS):
             return True, " ".join(words[i + 1:]).strip(" ,.!?:;-—")
     return False, ""
 
@@ -617,12 +620,20 @@ def wake_dropped(quick: str, full: str):
 
 
 def tiny_transcribe(audio: np.ndarray) -> str:
-    """Быстрая проверка «это Майк?»: только первые 1,6 с фразы, без подсказки.
-    Подсказка заставляла модель «выдумывать» слова из неё на шуме и фоне."""
-    head = audio[: int(1.6 * SAMPLE_RATE)]
+    """Быстрая проверка «это Майк?»: первые 2,2 с фразы.
+    Если Whisper tiny не расслышал «Майк», а GigaAM v3 уже в памяти — даём второй шанс через GigaAM."""
+    head = audio[: int(2.2 * SAMPLE_RATE)]
     segments, _ = _get_wake_whisper().transcribe(
         head, language="ru", beam_size=1, condition_on_previous_text=False)
-    return " ".join(s.text.strip() for s in segments).strip()
+    res = " ".join(s.text.strip() for s in segments).strip()
+    if not split_wake(res)[0] and getattr(stt, "_engine", None) is not None:
+        try:
+            giga = stt.transcribe(head, hint=False)
+            if giga and split_wake(giga)[0]:
+                return giga
+        except Exception:
+            pass
+    return res
 
 
 def looks_like_loop(text: str) -> bool:

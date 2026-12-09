@@ -89,6 +89,17 @@ PIPER_VOICE_CATALOG = [
         "source": "Hugging Face (rhasspy/piper-voices)",
     },
     {
+        "id": "ru_RU-ruslan-medium",
+        "lang": "ru",
+        "name": "Руслан (Русский, глубокий баритон, medium)",
+        "size_mb": 63,
+        "model_file": "ru_RU-ruslan-medium.onnx",
+        "config_file": "ru_RU-ruslan-medium.onnx.json",
+        "model_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx",
+        "config_url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ru/ru_RU/ruslan/medium/ru_RU-ruslan-medium.onnx.json",
+        "source": "Hugging Face (rhasspy/piper-voices)",
+    },
+    {
         "id": "ru_RU-irina-medium",
         "lang": "ru",
         "name": "Ирина (Русский, medium)",
@@ -233,7 +244,7 @@ def get_tts_status() -> dict:
 
 def _effective_engine() -> str:
     raw = str(getattr(config, "TTS_ENGINE", "piper") or "piper").strip().lower()
-    if raw in ("piper", "sapi5"):
+    if raw in ("piper", "xtts", "sapi5"):
         return raw
     return "piper"
 
@@ -276,18 +287,31 @@ def split_sentences(text: str) -> list:
 
 
 def voice_fx(x: np.ndarray, sr: int) -> np.ndarray:
-    """Лёгкая пространственная обработка и срез низкочастотного гула."""
+    """Локальный эффект голоса «Джарвиса»: лёгкий баритоновый тембр, двойные микро-отражения, студийная чистота."""
     if len(x) == 0:
         return x.astype(np.float32)
+    sig = x.astype(np.float32)
+    # 1. Лёгкое углубление тембра (-3% по высоте) для спокойного баритона
+    if len(sig) > 32:
+        new_len = max(1, int(round(len(sig) * 1.03)))
+        idx = np.linspace(0, len(sig) - 1, new_len, dtype=np.float32)
+        sig = np.interp(idx, np.arange(len(sig), dtype=np.float32), sig).astype(np.float32)
+    # 2. Короткий «металлический» хвост комнаты + двойной микро-хорус (11 мс и 21 мс)
     rng = np.random.default_rng(1)
-    n = max(1, int(sr * 0.35))
-    ir = rng.normal(0, 1, n) * np.exp(-np.linspace(0, 9, n))
-    ir /= np.abs(ir).sum()
-    wet = np.convolve(x, ir)[: len(x)]
-    d = int(sr * 0.012)
-    dbl = np.concatenate([np.zeros(d, dtype=np.float32), x[:-d]]) if d < len(x) else np.zeros_like(x)
-    y = 0.82 * x + 0.22 * dbl + 0.55 * wet
-    y = y - np.convolve(y, np.ones(200) / 200, mode="same")
+    n = max(1, int(sr * 0.28))
+    ir = rng.normal(0, 1, n) * np.exp(-np.linspace(0, 10.5, n))
+    ir /= (np.abs(ir).sum() + 1e-9)
+    wet = np.convolve(sig, ir)[: len(sig)]
+    d1 = int(sr * 0.011)
+    d2 = int(sr * 0.021)
+    dbl1 = np.concatenate([np.zeros(d1, dtype=np.float32), sig[:-d1]]) if d1 < len(sig) else np.zeros_like(sig)
+    dbl2 = np.concatenate([np.zeros(d2, dtype=np.float32), sig[:-d2]]) if d2 < len(sig) else np.zeros_like(sig)
+    y = 0.78 * sig + 0.18 * dbl1 + 0.10 * dbl2 + 0.42 * wet
+    # 3. Срез гула (high-pass ~180 Гц) + лёгкий акцент разборчивости согласных
+    win = max(3, int(sr / 180))
+    y = y - np.convolve(y, np.ones(win, dtype=np.float32) / win, mode="same")
+    # Лёгкая высокочастотная чёткость (pre-emphasis 0.18)
+    y = np.concatenate([y[:1], y[1:] - 0.18 * y[:-1]])
     return (y / (np.abs(y).max() + 1e-9) * 0.9).astype(np.float32)
 
 
@@ -466,12 +490,70 @@ def clear_cache():
         _piper_voices.clear()
 
 
+_xtts_model = None
+_xtts_lock = threading.Lock()
+_xtts_warned = False
+
+
+def _resolve_jarvis_ref_wav() -> str:
+    raw = str(getattr(config, "JARVIS_REF_WAV", "voices/jarvis_ref.wav") or "").strip()
+    if not raw:
+        return ""
+    if os.path.isabs(raw):
+        return raw if os.path.isfile(raw) else ""
+    cand = os.path.join(HERE, raw)
+    return cand if os.path.isfile(cand) else ""
+
+
+def xtts_synth(text: str, lang: str = None):
+    """100% локальное клонирование голоса Джарвиса через XTTS-v2 (GPU RTX 4050 / CPU) по файлу voices/jarvis_ref.wav."""
+    global _xtts_model, _xtts_warned
+    ref_wav = _resolve_jarvis_ref_wav()
+    if not ref_wav:
+        if not _xtts_warned:
+            print("XTTS (локальный Джарвис): не найден файл voices/jarvis_ref.wav — использую Piper + эффект Джарвиса")
+            _xtts_warned = True
+        return None
+    lang = lang or detect_language(text)
+    cache_key = ("xtts", lang, text)
+    if cache_key in _cache:
+        return _cache[cache_key]
+    try:
+        with _xtts_lock:
+            if _xtts_model is None:
+                import torch  # type: ignore
+                from TTS.api import TTS  # type: ignore
+                device = "cuda" if torch.cuda.is_available() else "cpu"
+                _xtts_model = TTS("tts_models/multilingual/multi-dataset/xtts_v2").to(device)
+        wav = _xtts_model.tts(text=text, speaker_wav=ref_wav, language=lang)
+        sr = 24000
+        arr = np.asarray(wav, dtype=np.float32).reshape(-1)
+        arr = _apply_volume_and_fx(arr, sr)
+        if len(text) <= 40:
+            _cache[cache_key] = (arr, sr)
+        return arr, sr
+    except Exception as exc:
+        if not _xtts_warned:
+            print(f"XTTS (локальный Джарвис) недоступен ({type(exc).__name__}) — использую Piper")
+            _xtts_warned = True
+        return None
+
+
 def synth_chunks(text: str, lang: str = None):
-    """Отдаёт (звук, частота) по предложениям: 100% локально (Piper -> Windows SAPI5)."""
+    """Отдаёт (звук, частота) по предложениям: 100% локально (XTTS -> Piper -> Windows SAPI5)."""
     engine = _effective_engine()
     for sentence in split_sentences(text):
         sentence_lang = lang or detect_language(sentence)
-        if engine == "piper":
+        if engine == "xtts":
+            res = xtts_synth(sentence, lang=sentence_lang)
+            if res is not None:
+                yield res
+                continue
+            res = piper_synth(sentence, lang=sentence_lang)
+            if res is not None:
+                yield res
+                continue
+        elif engine == "piper":
             res = piper_synth(sentence, lang=sentence_lang)
             if res is not None:
                 yield res
