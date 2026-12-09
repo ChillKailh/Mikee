@@ -312,6 +312,18 @@ class Api:
     def ws_paste_image(self, data_url):
         return workspace_bridge.paste_image(str(data_url or ""))
 
+    def ws_capture_screenshot(self, region=None):
+        import vision as _vision
+        shot = _vision.capture_screenshot_file(region=region)
+        if not shot.get("ok"):
+            return shot
+        att = workspace_bridge.inspect_file(str(shot.get("path") or ""))
+        if isinstance(att, dict) and not att.get("error"):
+            att["ok"] = True
+            att["active_window"] = shot.get("active_window", "")
+            return att
+        return shot
+
     def ws_read_project_file(self, project_root, rel_path):
         return workspace_bridge.read_project_file(str(project_root or ""), str(rel_path or ""))
 
@@ -673,19 +685,65 @@ class Api:
         return workspace_bridge.calendar_add(payload if isinstance(payload, dict) else {})
 
     def ws_calendar_delete(self, event_id):
-        return workspace_bridge.calendar_delete(int(event_id))
+        return workspace_bridge.calendar_delete(str(event_id or ""))
 
     def ws_calendar_pending(self):
         return workspace_bridge.calendar_pending()
 
     def ws_calendar_approve_pending(self, pending_id):
-        return workspace_bridge.calendar_approve_pending(int(pending_id))
+        return workspace_bridge.calendar_approve_pending(str(pending_id or ""))
 
     def ws_calendar_dismiss_pending(self, pending_id):
-        return workspace_bridge.calendar_dismiss_pending(int(pending_id))
+        return workspace_bridge.calendar_dismiss_pending(str(pending_id or ""))
 
     def ws_calendar_digest(self, date_str=""):
         return {"digest": workspace_bridge.calendar_digest(str(date_str or ""))}
+
+    def ws_calendar_briefing(self, date_str=""):
+        return workspace_bridge.calendar_briefing(str(date_str or ""))
+
+    def ws_calendar_export_ics(self):
+        return workspace_bridge.calendar_export_ics()
+
+    def ws_calendar_import_ics(self, ics_text):
+        return workspace_bridge.calendar_import_ics(str(ics_text or ""))
+
+    def ws_study_list(self, deck="", due_only=False):
+        return workspace_bridge.study_list(str(deck or ""), bool(due_only))
+
+    def ws_study_add(self, payload):
+        return workspace_bridge.study_add(payload if isinstance(payload, dict) else {})
+
+    def ws_study_review(self, card_id, quality):
+        return workspace_bridge.study_review(str(card_id or ""), int(quality))
+
+    def ws_study_delete(self, card_id):
+        return workspace_bridge.study_delete(str(card_id or ""))
+
+    def ws_study_generate_from_text(self, text, deck="Конспект"):
+        return workspace_bridge.study_generate_from_text(str(text or ""), deck=str(deck or "Конспект"))
+
+    def ws_study_generate_from_file(self, path, deck=""):
+        return workspace_bridge.study_generate_from_file(str(path or ""), deck=str(deck or ""))
+
+    def ws_study_handnotes_scan(self):
+        return workspace_bridge.study_handnotes_scan()
+
+    def ws_worktree_list(self, project_root):
+        return workspace_bridge.worktree_list(str(project_root or ""))
+
+    def ws_worktree_create(self, project_root, task_slug="task", base_ref="HEAD"):
+        return workspace_bridge.worktree_create(str(project_root or ""), str(task_slug or "task"), str(base_ref or "HEAD"))
+
+    def ws_worktree_diff(self, worktree_path):
+        return workspace_bridge.worktree_diff(str(worktree_path or ""))
+
+    def ws_worktree_discard(self, project_root, worktree_path):
+        return workspace_bridge.worktree_discard(str(project_root or ""), str(worktree_path or ""))
+
+    def ws_worktree_merge(self, project_root, worktree_path):
+        ok = self._authorize_action("settings_save", [str(worktree_path or "")])
+        return workspace_bridge.worktree_merge(str(project_root or ""), str(worktree_path or ""), explicit_consent=ok)
 
     def ws_rec_status(self):
         return workspace_bridge.rec_status()

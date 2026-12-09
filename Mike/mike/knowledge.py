@@ -745,6 +745,9 @@ class Service:
             n += kb.sync_source("diary", _lines_docs(self.diary_file))
         if self.handnotes_dir and os.path.isdir(self.handnotes_dir):   # распознанные конспекты (несколько .md)
             n += kb.sync_source("handnotes", file_docs([self.handnotes_dir], "handnotes"))
+        vault_dir = getattr(self, "recordings_vault_dir", None) or os.path.join(os.path.dirname(os.path.abspath(__file__)), "recordings_vault")
+        if vault_dir and os.path.isdir(vault_dir):
+            n += kb.sync_source("conspects", file_docs([vault_dir], "conspects"))
         n += kb.sync_source("history", history_docs(self.history_file))
         if full:
             lessons = [os.path.join(p, "LESSONS.md") for p in self.project_dirs()
@@ -771,7 +774,7 @@ class Service:
                     skip_recent_sec: float = 2 * 3600) -> str:
         """Найденное в базе — подсказка к вопросу для локальной модели. Память не берём: она и так в системном промпте;
         свежий разговор тоже: он уже в контексте сессии."""
-        hits = self.search(question, k=6, sources=("notes", "kb", "history", "files", "project", "diary", "handnotes"),
+        hits = self.search(question, k=6, sources=("notes", "kb", "history", "files", "project", "diary", "handnotes", "conspects"),
                            min_score=min_score)
         now = time.time()
         lines, used = [], 0

@@ -448,6 +448,12 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 .cal-dots { display: flex; gap: 3px; flex-wrap: wrap; }
 .cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .rec-dot-live { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ef4444; margin-right: 6px; animation: pulse 1s infinite; }
+
+.diff-line { display:block; padding:1px 8px; font:12px/1.55 "Cascadia Mono",Consolas,monospace; white-space:pre; }
+.diff-add { background:rgba(120,184,138,.16); color:#9ce0b0; }
+.diff-del { background:rgba(217,119,87,.18); color:#f3a388; }
+.diff-hunk { background:rgba(255,255,255,.04); color:#d97757; font-weight:600; }
+.diff-hdr { color:#ecebe6; font-weight:600; border-top:1px solid var(--border); margin-top:6px; padding-top:4px; }
 </style>
 </head>
 <body data-theme="dark">
@@ -532,6 +538,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <span class="nav-left"><span id="moreArrow" style="width:14px;text-align:center">⌄</span><span>Ещё</span></span>
       </button>
       <div class="more-drawer" id="moreDrawer">
+        <button class="nav-item" id="navStudy" onclick="switchTab('study')">
+          <span class="nav-left"><svg class="ico" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span>Учёба</span></span>
+        </button>
         <button class="nav-item" id="navMemory" onclick="switchTab('memory')">
           <span class="nav-left"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg><span>Память</span></span>
         </button>
@@ -670,6 +679,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 <button class="btn btn-sm btn-ghost" onclick="pickAttachment()" title="Прикрепить файл или фото" style="padding:3px 6px">
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </button>
+                <button class="btn btn-sm btn-ghost" onclick="captureScreenshot()" title="Скриншот экрана → в чат" style="padding:3px 6px">
+                  <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                </button>
                 <button class="btn btn-sm btn-ghost" onclick="dictateNow()" title="Голосовой ввод" style="padding:3px 6px">
                   <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
                 </button>
@@ -704,8 +716,9 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <div class="ide-pane">
           <div class="ide-head">
             <span id="ideFileName">Код / Дифф</span>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
               <button class="btn btn-sm" onclick="showIdeDiff()">Дифф</button>
+              <button class="btn btn-sm" onclick="createIdeWorktree()" title="Создать изолированный Git Worktree для задачи">Worktree +</button>
               <button class="btn btn-sm" onclick="rollbackCheckpoint()">Откат</button>
             </div>
           </div>
@@ -841,8 +854,11 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
               <h3 id="calMonthLabel" style="margin:0;min-width:140px;text-align:center">—</h3>
               <button class="btn btn-sm" onclick="shiftCalMonth(1)">▶</button>
             </div>
-            <div style="display:flex;gap:6px">
-              <button class="btn btn-sm" onclick="sendDigestToTelegram()">✈ Сводка в Telegram</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="showMorningBriefing()" title="Утренний брифинг на сегодня">Брифинг дня</button>
+              <button class="btn btn-sm" onclick="exportCalendarIcs()" title="Скачать расписание в формате .ics">Экспорт .ics</button>
+              <button class="btn btn-sm" onclick="importCalendarIcs()" title="Импортировать расписание из .ics">Импорт .ics</button>
+              <button class="btn btn-sm" onclick="sendDigestToTelegram()">Сводка в Telegram</button>
               <button class="btn btn-sm btn-primary" onclick="refreshCalendar()">Обновить</button>
             </div>
           </div>
@@ -851,9 +867,18 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
         <div class="card">
           <h3 id="calDayTitle">События</h3>
           <div id="calDayEvents" style="margin-bottom:12px"></div>
-          <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px">
-            <input class="input-full" id="calNewTitle" placeholder="Новое событие (например: Экзамен по Python)">
+          <div id="calBriefingBox" style="display:none;margin-bottom:12px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;white-space:pre-wrap;line-height:1.5"></div>
+          <div style="display:grid;grid-template-columns:1fr 90px 150px auto;gap:8px">
+            <input class="input-full" id="calNewTitle" placeholder="Новое событие (например: Пара по Python)">
             <input class="input-full" id="calNewTime" placeholder="14:00">
+            <select class="select-clean" id="calNewRecurrence" style="border:1px solid var(--border);padding:6px 8px;border-radius:8px;background:var(--surface-2)">
+              <option value="none">Разово</option>
+              <option value="daily">Ежедневно</option>
+              <option value="weekly">Каждую неделю</option>
+              <option value="even_week">Чётная неделя</option>
+              <option value="odd_week">Нечётная неделя</option>
+              <option value="monthly">Каждый месяц</option>
+            </select>
             <button class="btn btn-primary" onclick="addCalendarEvent()">＋ Добавить</button>
           </div>
         </div>
@@ -896,6 +921,47 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             После разбора через качественную модель (9B) конспект сохраняется в <code>conspects/</code>, события предлагаются в календарь, а исходный WAV автоматически удаляется для экономии места.
           </div>
           <div id="recFilesList"></div>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ── Study Trainer (Карточки SM-2 и Рукописи) ── -->
+    <section class="view" id="view-study">
+      <div class="panel-scroll"><div class="panel-container">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0">Учёба: карточки интервального повторения (SM-2)</h3>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span class="pill" id="studyStatsPill">Всего: 0 · К повторению: 0</span>
+              <button class="btn btn-sm" onclick="scanHandnotes()">Рукописные заметки</button>
+              <button class="btn btn-sm btn-primary" onclick="refreshStudy()">Обновить</button>
+            </div>
+          </div>
+          <div id="studyTrainerBox" style="padding:16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px">
+            <div style="font-size:12px;color:var(--muted)" id="studyCardDeck">Колода</div>
+            <div style="font-size:16px;font-weight:600;margin:8px 0 12px" id="studyCardQ">Нет карточек к повторению — добавьте конспект ниже или запишите пару.</div>
+            <div id="studyCardA" style="display:none;padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);margin-bottom:12px;font-size:13.5px;white-space:pre-wrap"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-sm btn-primary" id="studyRevealBtn" onclick="studyReveal()" style="display:none">Показать ответ</button>
+              <button class="btn btn-sm" id="studyRate1" onclick="studyRate(1)" style="display:none">Снова (1д)</button>
+              <button class="btn btn-sm" id="studyRate4" onclick="studyRate(4)" style="display:none">Хорошо</button>
+              <button class="btn btn-sm btn-primary" id="studyRate5" onclick="studyRate(5)" style="display:none">Легко</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Создать карточки из конспекта</h3>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <input class="input-full" id="studyDeckInput" placeholder="Предмет / колода (например: Алгоритмы)">
+            <textarea class="input-full" id="studyTextInput" rows="4" placeholder="Вставьте текст конспекта или тезисы с пары — Mike извлечёт карточки для повторения"></textarea>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+              <button class="btn btn-primary" onclick="generateStudyCardsFromText()">Создать карточки</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Все карточки</h3>
+          <div id="studyCardsList"></div>
         </div>
       </div></div>
     </section>
@@ -1131,7 +1197,7 @@ function toggleIdeSplit() {
 function switchTab(tab) {
   activeTab = tab;
   document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
-  const navMap = { routines: "navRoutines", customize: "navCustomize", calendar: "navCalendar", recorder: "navRecorder", memory: "navMemory", activity: "navActivity", settings: "navSettings" };
+  const navMap = { routines: "navRoutines", customize: "navCustomize", calendar: "navCalendar", recorder: "navRecorder", study: "navStudy", memory: "navMemory", activity: "navActivity", settings: "navSettings" };
   if (navMap[tab]) {
     const el = document.getElementById(navMap[tab]);
     if (el) el.classList.add("active");
@@ -1147,6 +1213,7 @@ function switchTab(tab) {
   if (tab === "activity") refreshActivity();
   if (tab === "calendar") refreshCalendar();
   if (tab === "recorder") refreshRecorder();
+  if (tab === "study") refreshStudy();
   if (tab === "settings") refreshSettings();
 }
 
@@ -1561,6 +1628,18 @@ async function sendPrompt() {
   }
 }
 
+async function captureScreenshot() {
+  if (!api()) return;
+  toast("Делаю скриншот экрана…");
+  const att = await api().ws_capture_screenshot();
+  if (att && !att.error && att.ok !== false) {
+    pendingAttachments.push(att);
+    renderAttachments();
+    toast("Скриншот прикреплён — напишите вопрос и отправьте");
+  } else {
+    toast((att && att.error) || "Не удалось сделать скриншот");
+  }
+}
 async function pickAttachment() {
   const path = prompt("Путь к файлу (текст, код, PDF, изображение):");
   if (!path || !path.trim() || !api()) return;
@@ -1973,11 +2052,42 @@ async function openIdeFile(rel) {
   document.getElementById("ideFileName").textContent = rel;
   document.getElementById("ideCodeView").textContent = (res && res.content) || (res && res.error) || "";
 }
+function renderUnifiedDiff(diffText) {
+  const raw = String(diffText || "").trim();
+  if (!raw) return `<div style="padding:10px;color:var(--muted)">Нет незакоммиченных изменений</div>`;
+  return raw.split("\n").map(line => {
+    const safe = escHtml(line);
+    if (line.startsWith("diff --git") || line.startsWith("+++") || line.startsWith("---")) return `<span class="diff-line diff-hdr">${safe}</span>`;
+    if (line.startsWith("@@")) return `<span class="diff-line diff-hunk">${safe}</span>`;
+    if (line.startsWith("+")) return `<span class="diff-line diff-add">${safe}</span>`;
+    if (line.startsWith("-")) return `<span class="diff-line diff-del">${safe}</span>`;
+    return `<span class="diff-line">${safe}</span>`;
+  }).join("");
+}
+
+let activeWorktreePath = "";
+
 async function showIdeDiff() {
   if (!api() || !activeProjectRoot) return;
-  const res = await api().ws_git_overview(activeProjectRoot);
-  document.getElementById("ideFileName").textContent = "git diff";
-  document.getElementById("ideCodeView").textContent = (res && res.diff) || "Нет незакоммиченных изменений";
+  const target = activeWorktreePath || activeProjectRoot;
+  const res = activeWorktreePath
+    ? await api().ws_worktree_diff(activeWorktreePath)
+    : await api().ws_git_overview(activeProjectRoot);
+  document.getElementById("ideFileName").textContent = activeWorktreePath ? "worktree diff" : "git diff";
+  document.getElementById("ideCodeView").innerHTML = renderUnifiedDiff((res && res.diff) || "");
+}
+
+async function createIdeWorktree() {
+  if (!api() || !activeProjectRoot) { toast("Сначала выберите папку Git-проекта"); return; }
+  const slug = prompt("Имя задачи для изолированного Git Worktree:", "feature") || "task";
+  const res = await api().ws_worktree_create(activeProjectRoot, slug.trim());
+  if (res && res.ok) {
+    activeWorktreePath = res.path;
+    toast(`Создан Worktree: ${res.branch}`);
+    document.getElementById("ideFileName").textContent = `Worktree: ${res.branch}`;
+  } else {
+    toast((res && res.error) || "Не удалось создать Worktree");
+  }
 }
 async function rollbackCheckpoint() {
   if (!api() || !lastCheckpointId) { toast("Нет активной контрольной точки"); return; }
@@ -2266,21 +2376,72 @@ async function addCalendarEvent() {
   if (!api()) return;
   const titleEl = document.getElementById("calNewTitle");
   const timeEl = document.getElementById("calNewTime");
+  const recEl = document.getElementById("calNewRecurrence");
   const title = (titleEl && titleEl.value || "").trim();
   if (!title) { toast("Введите название события"); return; }
   const res = await api().ws_calendar_add({
     title,
     event_date: calSelectedDate,
     start_time: (timeEl && timeEl.value || "").trim(),
+    recurrence_rule: (recEl && recEl.value) || "none",
   });
   if (res && res.ok) {
     if (titleEl) titleEl.value = "";
     if (timeEl) timeEl.value = "";
+    if (recEl) recEl.value = "none";
     toast("Добавлено в календарь");
     refreshCalendar();
   } else {
     toast((res && res.error) || "Ошибка добавления");
   }
+}
+
+async function showMorningBriefing() {
+  if (!api()) return;
+  const res = await api().ws_calendar_briefing(calSelectedDate);
+  const box = document.getElementById("calBriefingBox");
+  if (box && res && res.text) {
+    box.textContent = res.text;
+    box.style.display = "block";
+  } else {
+    toast("Нет данных для брифинга");
+  }
+}
+
+async function exportCalendarIcs() {
+  if (!api()) return;
+  const res = await api().ws_calendar_export_ics();
+  if (!res || !res.ok || !res.ics) { toast("Не удалось экспортировать .ics"); return; }
+  const blob = new Blob([res.ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = res.filename || "mike_calendar.ics";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast("Экспортирован файл mike_calendar.ics");
+}
+
+async function importCalendarIcs() {
+  if (!api()) return;
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".ics,text/calendar";
+  inp.onchange = async () => {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = await api().ws_calendar_import_ics(text);
+    if (res && res.ok) {
+      toast(`Импортировано событий: ${res.imported}`);
+      refreshCalendar();
+    } else {
+      toast((res && res.error) || "Ошибка импорта .ics");
+    }
+  };
+  inp.click();
 }
 
 async function deleteCalendarEvent(id) {
@@ -2449,6 +2610,113 @@ function navHistoryStep(delta) {
   _navHistoryIdx = next;
   _navStepping = true;
   try { _origSwitchTab(_navHistory[_navHistoryIdx]); } finally { _navStepping = false; }
+}
+
+
+let studyDueCards = [];
+let studyCurIdx = 0;
+
+async function refreshStudy() {
+  if (!api()) return;
+  const dueRes = await api().ws_study_list("", true);
+  const allRes = await api().ws_study_list("", false);
+  const st = (allRes && allRes.stats) || { total: 0, due: 0, mastered: 0 };
+  const pill = document.getElementById("studyStatsPill");
+  if (pill) pill.textContent = `Всего: ${st.total} · К повторению: ${st.due} · Выучено: ${st.mastered}`;
+
+  studyDueCards = (dueRes && dueRes.cards) || [];
+  studyCurIdx = 0;
+  renderStudyTrainer();
+
+  const listEl = document.getElementById("studyCardsList");
+  if (listEl) {
+    const cards = (allRes && allRes.cards) || [];
+    listEl.innerHTML = cards.length
+      ? cards.slice(0, 40).map(c => `
+        <div class="preset-row">
+          <div>
+            <b>${escHtml(c.question)}</b> <span class="pill">${escHtml(c.deck || "Общее")}</span>
+            <div class="preset-meta">${escHtml((c.answer || "").slice(0, 140))} · след. повтор: ${escHtml(c.due_date || "")}</div>
+          </div>
+          <button class="btn btn-sm" onclick="deleteStudyCard('${escHtml(c.id)}')">Удалить</button>
+        </div>`).join("")
+      : `<div style="font-size:12px;color:var(--muted)">Карточек пока нет.</div>`;
+  }
+}
+
+function renderStudyTrainer() {
+  const deckEl = document.getElementById("studyCardDeck");
+  const qEl = document.getElementById("studyCardQ");
+  const aEl = document.getElementById("studyCardA");
+  const revBtn = document.getElementById("studyRevealBtn");
+  const rBtns = ["studyRate1", "studyRate4", "studyRate5"].map(id => document.getElementById(id));
+  if (!studyDueCards.length || studyCurIdx >= studyDueCards.length) {
+    if (deckEl) deckEl.textContent = "Готово";
+    if (qEl) qEl.textContent = "Все карточки на сегодня повторены! Добавьте новый конспект ниже.";
+    if (aEl) { aEl.style.display = "none"; aEl.textContent = ""; }
+    if (revBtn) revBtn.style.display = "none";
+    rBtns.forEach(b => { if (b) b.style.display = "none"; });
+    return;
+  }
+  const cur = studyDueCards[studyCurIdx];
+  if (deckEl) deckEl.textContent = `${cur.deck || "Общее"} · карточка ${studyCurIdx + 1} из ${studyDueCards.length}`;
+  if (qEl) qEl.textContent = cur.question;
+  if (aEl) { aEl.style.display = "none"; aEl.textContent = cur.answer; }
+  if (revBtn) revBtn.style.display = "inline-flex";
+  rBtns.forEach(b => { if (b) b.style.display = "none"; });
+}
+
+function studyReveal() {
+  const aEl = document.getElementById("studyCardA");
+  const revBtn = document.getElementById("studyRevealBtn");
+  if (aEl) aEl.style.display = "block";
+  if (revBtn) revBtn.style.display = "none";
+  ["studyRate1", "studyRate4", "studyRate5"].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.style.display = "inline-flex";
+  });
+}
+
+async function studyRate(quality) {
+  if (!api() || !studyDueCards[studyCurIdx]) return;
+  const cur = studyDueCards[studyCurIdx];
+  await api().ws_study_review(cur.id, quality);
+  studyCurIdx++;
+  renderStudyTrainer();
+  refreshStudy();
+}
+
+async function deleteStudyCard(id) {
+  if (!api()) return;
+  await api().ws_study_delete(id);
+  refreshStudy();
+}
+
+async function generateStudyCardsFromText() {
+  if (!api()) return;
+  const deck = ((document.getElementById("studyDeckInput") || {}).value || "").trim() || "Конспект";
+  const text = ((document.getElementById("studyTextInput") || {}).value || "").trim();
+  if (!text) { toast("Вставьте текст конспекта"); return; }
+  toast("Создаю учебные карточки…");
+  const res = await api().ws_study_generate_from_text(text, deck);
+  if (res && res.ok) {
+    document.getElementById("studyTextInput").value = "";
+    toast(`Создано карточек: ${res.created}`);
+    refreshStudy();
+  } else {
+    toast((res && res.error) || "Не удалось создать карточки");
+  }
+}
+
+async function scanHandnotes() {
+  if (!api()) return;
+  const res = await api().ws_study_handnotes_scan();
+  if (res && res.ok) {
+    const cnt = (res.candidates || []).length;
+    toast(`Папка рукописей: ${res.folder || "—"} · найдено файлов: ${cnt}`);
+  } else {
+    toast((res && res.error) || "Рукописные заметки не настроены");
+  }
 }
 
 </script>

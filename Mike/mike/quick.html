@@ -3,40 +3,91 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root { --c:#3fe0ff; --bg:#0a1220; --line:rgba(120,170,210,.18); --dim:#7f95ab; --text:#e6f2fb; }
-  * { box-sizing:border-box; }
-  html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
-    font:14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
-  body { display:flex; flex-direction:column;
-    background:radial-gradient(500px 160px at 0 0, rgba(63,224,255,.10), transparent 70%), var(--bg); }
-  .bar { display:flex; align-items:center; gap:12px; padding:14px 14px 12px 18px; border-bottom:1px solid var(--line); }
-  .dot { width:12px; height:12px; border-radius:50%; flex:none; background:radial-gradient(circle at 35% 30%, #fff, var(--c) 55%, transparent 75%);
-    box-shadow:0 0 12px var(--c); }
-  body.busy .dot { animation:pulse .8s ease-in-out infinite; }
-  @keyframes pulse { 50% { transform:scale(1.4); opacity:.7; } }
-  #q { flex:1; background:transparent; border:none; outline:none; color:var(--text); font-size:17px; font-weight:500; font-family:inherit; }
-  #q::placeholder { color:#5d7488; }
-  .ico { border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--dim); border-radius:8px; height:30px; padding:0 10px;
-    cursor:pointer; font-size:12px; font-family:inherit; }
-  .ico:hover { color:var(--text); border-color:rgba(63,224,255,.5); }
-  #out { flex:1; overflow:auto; padding:14px 18px 16px; line-height:1.5; white-space:pre-wrap; }
-  #out:empty::before { content:"Спросите что угодно или дайте команду Mike: «открой телеграм», «напомни через 10 минут…», «найди в базе…».\A Enter — отправить · Esc — закрыть · ответ также сохранится в истории Mike.";
-    color:var(--dim); white-space:pre-wrap; }
-  #out code { font:12.5px Consolas, monospace; background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px; }
-  #out b { color:#fff; }
-  .think { color:var(--dim); }
-  .foot { padding:8px 18px 10px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; display:flex; gap:14px; }
-  .foot a { color:var(--c); cursor:pointer; text-decoration:none; }
+  :root {
+    --bg: #20201f;
+    --surface: #262624;
+    --surface-2: #2f2f2c;
+    --border: rgba(255, 255, 255, .10);
+    --border-hi: rgba(255, 255, 255, .18);
+    --text: #ecebe6;
+    --muted: #9a9891;
+    --accent: #d97757;
+    --accent-soft: rgba(217, 119, 87, .16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 14px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { display: flex; flex-direction: column; }
+  .bar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 13px 14px 12px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .dot {
+    width: 18px; height: 18px; flex: none;
+    display: grid; place-items: center; color: var(--accent);
+  }
+  .dot svg { width: 16px; height: 16px; transition: transform .35s ease; }
+  body.busy .dot svg { animation: spin 1.6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #q {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 16px; font-weight: 500; font-family: inherit;
+  }
+  #q::placeholder { color: #75736c; }
+  .ico {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    border-radius: 8px; height: 28px; padding: 0 10px;
+    cursor: pointer; font-size: 12px; font-family: inherit;
+    transition: color .15s, border-color .15s, background .15s;
+  }
+  .ico:hover { color: var(--text); border-color: var(--border-hi); background: #363632; }
+  #out {
+    flex: 1; overflow: auto; padding: 14px 18px 16px;
+    line-height: 1.55; white-space: pre-wrap; font-size: 13.5px;
+  }
+  #out:empty::before {
+    content: "Спросите что угодно или дайте команду Mike: «открой телеграм», «напомни через 10 минут…», «найди в базе…».\A Enter — отправить · Esc — закрыть · ответ сохранится в истории Mike.";
+    color: var(--muted); white-space: pre-wrap;
+  }
+  #out code {
+    font: 12.5px "Cascadia Mono", Consolas, monospace;
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 5px; color: #f1e3d3;
+  }
+  #out b { color: #ffffff; font-weight: 600; }
+  .think { color: var(--muted); }
+  .foot {
+    padding: 8px 16px 9px; border-top: 1px solid var(--border);
+    background: var(--surface); color: var(--muted); font-size: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  }
+  .foot a {
+    color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 500;
+  }
+  .foot a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
   <div class="bar pywebview-drag-region">
-    <i class="dot"></i>
+    <span class="dot" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+      </svg>
+    </span>
     <input id="q" placeholder="Спросите Mike…" autocomplete="off">
     <button class="ico" id="close" title="Закрыть (Esc)">Esc</button>
   </div>
   <div id="out"></div>
-  <div class="foot"><span>Ctrl+Alt+Q — открыть отовсюду</span><a id="full">открыть окно Mike</a></div>
+  <div class="foot">
+    <span>Ctrl+Alt+Q — быстрый вызов</span>
+    <a id="full">Открыть окно Mike</a>
+  </div>
 <script>
 const $ = id => document.getElementById(id);
 const api = () => window.pywebview && window.pywebview.api;

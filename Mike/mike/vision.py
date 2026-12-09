@@ -87,3 +87,82 @@ def analyze_screen(prompt: str = "Опиши активное окно и эле
         model=model,
     )
     return {"ok": True, "source": "ollama_vision", "model": model, "uia": uia, "summary": answer}
+
+
+def _prune_old_screenshots(folder: str, max_age_days: int = 3) -> int:
+    """Удалить старые временные скриншоты старше max_age_days дней."""
+    import os, time
+    removed = 0
+    if not os.path.isdir(folder):
+        return 0
+    cutoff = time.time() - max(1, int(max_age_days)) * 86400
+    for name in os.listdir(folder):
+        if not name.lower().endswith(".png"):
+            continue
+        full = os.path.join(folder, name)
+        try:
+            if os.path.isfile(full) and os.path.getmtime(full) < cutoff:
+                os.remove(full)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def capture_screenshot_file(region=None, out_dir: str = "") -> dict:
+    """Сделать локальный скриншот экрана (или области (x1, y1, x2, y2)) и сохранить PNG."""
+    import datetime, os
+    base_dir = out_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "screenshots")
+    os.makedirs(base_dir, exist_ok=True)
+    _prune_old_screenshots(base_dir, max_age_days=3)
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_path = os.path.join(base_dir, f"screen_{stamp}.png")
+    bbox = None
+    if isinstance(region, (list, tuple)) and len(region) == 4:
+        try:
+            x1, y1, x2, y2 = [int(v) for v in region]
+            if x2 > x1 and y2 > y1:
+                bbox = (x1, y1, x2, y2)
+        except (TypeError, ValueError):
+            bbox = None
+
+    err = ""
+    try:
+        from PIL import ImageGrab  # type: ignore
+        img = ImageGrab.grab(bbox=bbox)
+        img.save(out_path, "PNG")
+        uia = computer_control.inspect_active_window_uia()
+        return {
+            "ok": True,
+            "path": out_path,
+            "name": os.path.basename(out_path),
+            "width": img.width,
+            "height": img.height,
+            "active_window": uia.get("title", "") if isinstance(uia, dict) else "",
+        }
+    except Exception as exc:
+        err = str(exc)
+
+    try:
+        import mss  # type: ignore
+        import mss.tools  # type: ignore
+        with mss.mss() as sct:
+            mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+            if bbox:
+                mon = {"left": bbox[0], "top": bbox[1], "width": bbox[2] - bbox[0], "height": bbox[3] - bbox[1]}
+            shot = sct.grab(mon)
+            mss.tools.to_png(shot.rgb, shot.size, output=out_path)
+        uia = computer_control.inspect_active_window_uia()
+        return {
+            "ok": True,
+            "path": out_path,
+            "name": os.path.basename(out_path),
+            "width": shot.size[0],
+            "height": shot.size[1],
+            "active_window": uia.get("title", "") if isinstance(uia, dict) else "",
+        }
+    except Exception as exc2:
+        err = f"{err}; {exc2}" if err else str(exc2)
+
+    return {"ok": False, "error": f"Не удалось сделать скриншот экрана: {err}"}

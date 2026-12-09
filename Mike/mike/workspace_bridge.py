@@ -818,6 +818,7 @@ def calendar_list(month: str = "", event_date: str = "") -> dict:
 def calendar_add(payload: dict) -> dict:
     data = payload if isinstance(payload, dict) else {}
     store = calendar_store.get_calendar_store()
+    remind_val = data.get("remind_minutes_before", data.get("remind_before_min", 15))
     return store.add_event(
         title=str(data.get("title") or ""),
         event_date=str(data.get("event_date") or ""),
@@ -825,29 +826,43 @@ def calendar_add(payload: dict) -> dict:
         end_time=str(data.get("end_time") or ""),
         description=str(data.get("description") or ""),
         category=str(data.get("category") or "general"),
-        remind_before_min=int(data.get("remind_before_min") or 30),
+        remind_minutes_before=int(remind_val or 15),
         source=str(data.get("source") or "manual"),
+        recurrence_rule=str(data.get("recurrence_rule") or "none"),
     )
 
 
-def calendar_delete(event_id: int) -> dict:
-    return calendar_store.get_calendar_store().delete_event(int(event_id))
+def calendar_delete(event_id) -> dict:
+    return calendar_store.get_calendar_store().delete_event(str(event_id or ""))
 
 
 def calendar_pending() -> list:
     return calendar_store.get_calendar_store().list_pending_events()
 
 
-def calendar_approve_pending(pending_id: int) -> dict:
-    return calendar_store.get_calendar_store().approve_pending_event(int(pending_id))
+def calendar_approve_pending(pending_id) -> dict:
+    return calendar_store.get_calendar_store().approve_pending_event(str(pending_id or ""))
 
 
-def calendar_dismiss_pending(pending_id: int) -> dict:
-    return calendar_store.get_calendar_store().dismiss_pending_event(int(pending_id))
+def calendar_dismiss_pending(pending_id) -> dict:
+    return calendar_store.get_calendar_store().dismiss_pending_event(str(pending_id or ""))
 
 
 def calendar_digest(date_str: str = "") -> str:
     return calendar_store.get_calendar_store().get_day_digest(str(date_str or "").strip() or None)
+
+
+def calendar_briefing(date_str: str = "") -> dict:
+    return calendar_store.get_calendar_store().build_morning_briefing(str(date_str or "").strip() or None)
+
+
+def calendar_export_ics() -> dict:
+    ics = calendar_store.get_calendar_store().export_ics()
+    return {"ok": True, "ics": ics, "filename": "mike_calendar.ics"}
+
+
+def calendar_import_ics(ics_text: str) -> dict:
+    return calendar_store.get_calendar_store().import_ics(str(ics_text or ""))
 
 
 # ── Студия записи («Пары / Лекции» и «Мысли вслух») ────────────────────────
@@ -987,3 +1002,81 @@ def tg_send_digest(date_str: str = "") -> dict:
 
 def tg_test_message() -> dict:
     return telegram_bridge.send_text("👋 Mike на связи! Уведомления, календарь и конспекты подключены.")
+
+
+# ── Учёба (карточки SM-2 и рукописные заметки) ──
+
+def study_list(deck: str = "", due_only: bool = False) -> dict:
+    import study_cards
+    st = study_cards.get_study_cards_store()
+    return {
+        "cards": st.list_cards(deck=str(deck or ""), due_only=bool(due_only)),
+        "stats": st.stats(),
+    }
+
+
+def study_add(payload: dict) -> dict:
+    import study_cards
+    d = payload if isinstance(payload, dict) else {}
+    return study_cards.get_study_cards_store().add_card(
+        str(d.get("question") or ""),
+        str(d.get("answer") or ""),
+        deck=str(d.get("deck") or "Общее"),
+        source_file=str(d.get("source_file") or ""),
+    )
+
+
+def study_review(card_id: str, quality: int) -> dict:
+    import study_cards
+    return study_cards.get_study_cards_store().review_card(str(card_id or ""), int(quality))
+
+
+def study_delete(card_id: str) -> dict:
+    import study_cards
+    return study_cards.get_study_cards_store().delete_card(str(card_id or ""))
+
+
+def study_generate_from_text(text: str, deck: str = "Конспект", use_llm: bool = True) -> dict:
+    import study_cards
+    return study_cards.generate_cards_from_text(str(text or ""), deck=str(deck or "Конспект"), use_llm=bool(use_llm))
+
+
+def study_generate_from_file(path: str, deck: str = "", use_llm: bool = True) -> dict:
+    import study_cards
+    return study_cards.generate_cards_from_file(str(path or ""), deck=str(deck or ""), use_llm=bool(use_llm))
+
+
+def study_handnotes_scan() -> dict:
+    try:
+        import handnotes
+        cands = handnotes.find_candidates()
+        return {"ok": True, "folder": handnotes.folder(), "candidates": cands}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "candidates": []}
+
+
+# ── Git Worktree для изолированных правок ──
+
+def worktree_list(project_root: str) -> dict:
+    import git_worktree
+    return git_worktree.list_worktrees(str(project_root or ""))
+
+
+def worktree_create(project_root: str, task_slug: str = "task", base_ref: str = "HEAD") -> dict:
+    import git_worktree
+    return git_worktree.create_worktree(str(project_root or ""), task_slug=str(task_slug or "task"), base_ref=str(base_ref or "HEAD"))
+
+
+def worktree_diff(worktree_path: str) -> dict:
+    import git_worktree
+    return git_worktree.worktree_diff(str(worktree_path or ""))
+
+
+def worktree_discard(project_root: str, worktree_path: str) -> dict:
+    import git_worktree
+    return git_worktree.discard_worktree(str(project_root or ""), str(worktree_path or ""))
+
+
+def worktree_merge(project_root: str, worktree_path: str, explicit_consent: bool = False) -> dict:
+    import git_worktree
+    return git_worktree.merge_worktree(str(project_root or ""), str(worktree_path or ""), explicit_consent=bool(explicit_consent))
