@@ -10,6 +10,7 @@ import webbrowser
 import webview
 
 import config
+import workspace_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -205,6 +206,175 @@ class Api:
         if self._ui.on_restart:
             threading.Thread(target=self._ui.on_restart, daemon=True).start()
         return True
+
+    # ---------- Расширенный мост рабочего пространства Mike ----------
+
+    def ws_system_overview(self):
+        return workspace_bridge.system_overview()
+
+    def ws_list_chats(self, category=None, project_id=None, include_archived=False, search=""):
+        return workspace_bridge.get_store().list_chats(
+            category=category, project_id=project_id, include_archived=bool(include_archived), search=search or ""
+        )
+
+    def ws_create_chat(self, title="Новый чат", category="normal", project_id=None, model_override="", mode="auto"):
+        return workspace_bridge.get_store().create_chat(
+            title=title, category=category, project_id=project_id, model_override=model_override, mode=mode
+        )
+
+    def ws_get_chat(self, chat_id):
+        store = workspace_bridge.get_store()
+        chat = store.get_chat(str(chat_id))
+        if not chat:
+            return None
+        chat["messages"] = store.get_messages(str(chat_id))
+        return chat
+
+    def ws_update_chat(self, chat_id, fields):
+        if not isinstance(fields, dict):
+            return None
+        return workspace_bridge.get_store().update_chat(str(chat_id), **fields)
+
+    def ws_delete_chat(self, chat_id):
+        return workspace_bridge.get_store().delete_chat(str(chat_id))
+
+    def ws_add_message(self, chat_id, role, content, attachments_list=None, model_used="", stopped=False):
+        return workspace_bridge.get_store().add_message(
+            str(chat_id), str(role), str(content or ""),
+            attachments=attachments_list or [], model_used=str(model_used or ""), stopped=bool(stopped),
+        )
+
+    def ws_edit_message(self, message_id, new_content):
+        return workspace_bridge.get_store().edit_message(str(message_id), str(new_content or ""))
+
+    def ws_branch_chat(self, chat_id, message_id):
+        return workspace_bridge.get_store().branch_chat_from(str(chat_id), str(message_id))
+
+    def ws_search_messages(self, query, project_id=None, category=None):
+        return workspace_bridge.get_store().search_messages(str(query or ""), project_id=project_id, category=category)
+
+    def ws_export_chat(self, chat_id, fmt="markdown"):
+        return workspace_bridge.get_store().export_chat(str(chat_id), fmt=str(fmt or "markdown"))
+
+    def ws_list_projects(self, include_archived=False):
+        return workspace_bridge.get_store().list_projects(include_archived=bool(include_archived))
+
+    def ws_create_project(self, payload):
+        data = payload if isinstance(payload, dict) else {}
+        return workspace_bridge.get_store().create_project(
+            data.get("name", "Проект"),
+            description=data.get("description", ""),
+            folder_path=data.get("folder_path", ""),
+            instructions=data.get("instructions", ""),
+            model_fast=data.get("model_fast", ""),
+            model_default=data.get("model_default", ""),
+            model_deep=data.get("model_deep", ""),
+        )
+
+    def ws_get_project(self, project_id):
+        return workspace_bridge.get_store().get_project(str(project_id))
+
+    def ws_update_project(self, project_id, fields):
+        if not isinstance(fields, dict):
+            return None
+        return workspace_bridge.get_store().update_project(str(project_id), **fields)
+
+    def ws_delete_project(self, project_id):
+        return workspace_bridge.get_store().delete_project(str(project_id))
+
+    def ws_project_tree(self, project_id):
+        return workspace_bridge.get_store().get_project_tree(str(project_id))
+
+    def ws_list_memory(self, scope=None, scope_id=None, query=""):
+        return workspace_bridge.get_store().list_memory(scope=scope, scope_id=scope_id, query=query or "")
+
+    def ws_remember(self, content, scope="global", scope_id=""):
+        return workspace_bridge.get_store().remember(str(content or ""), scope=scope, scope_id=scope_id or "")
+
+    def ws_update_memory(self, item_id, content):
+        return workspace_bridge.get_store().update_memory(str(item_id), str(content or ""))
+
+    def ws_delete_memory(self, item_id):
+        return workspace_bridge.get_store().delete_memory(str(item_id))
+
+    def ws_clear_memory(self, scope=None, scope_id=None):
+        if not self._authorize_action("clear_history"):
+            return 0
+        return workspace_bridge.get_store().clear_memory(scope=scope, scope_id=scope_id)
+
+    def ws_inspect_attachment(self, path):
+        return workspace_bridge.inspect_file(str(path or ""))
+
+    def ws_paste_image(self, data_url):
+        return workspace_bridge.paste_image(str(data_url or ""))
+
+    def ws_read_project_file(self, project_root, rel_path):
+        return workspace_bridge.read_project_file(str(project_root or ""), str(rel_path or ""))
+
+    def ws_save_project_file(self, project_root, rel_path, content):
+        ok = self._authorize_action("settings_save", [str(rel_path or "")])
+        return workspace_bridge.save_project_file(str(project_root or ""), str(rel_path or ""), str(content or ""), explicit_consent=ok)
+
+    def ws_run_terminal(self, project_root, command):
+        ok = self._authorize_action("code_terminal", str(command or ""))
+        return workspace_bridge.run_terminal_command(str(project_root or ""), str(command or ""), explicit_consent=ok)
+
+    def ws_git_overview(self, project_root):
+        return workspace_bridge.git_info(str(project_root or ""))
+
+    def ws_checkpoints(self, project_root):
+        return workspace_bridge.checkpoints.list_checkpoints(str(project_root or ""))
+
+    def ws_create_checkpoint(self, project_root, label="Контрольная точка"):
+        return workspace_bridge.checkpoints.create_checkpoint(str(project_root or ""), str(label or "Контрольная точка"))
+
+    def ws_diff_checkpoint(self, checkpoint_id):
+        return workspace_bridge.checkpoints.diff_checkpoint(str(checkpoint_id or ""))
+
+    def ws_restore_checkpoint(self, checkpoint_id):
+        ok = self._authorize_action("settings_save", [str(checkpoint_id or "")])
+        return workspace_bridge.checkpoints.restore_checkpoint(str(checkpoint_id or ""), explicit_consent=ok)
+
+    def ws_extensions_overview(self):
+        return workspace_bridge.extensions_overview()
+
+    def ws_toggle_plugin(self, name, enabled):
+        return workspace_bridge.plugins.set_enabled(str(name or ""), bool(enabled))
+
+    def ws_toggle_hook(self, hook_id, enabled):
+        return workspace_bridge.hooks.get_manager().set_enabled(str(hook_id or ""), bool(enabled))
+
+    def ws_activity_list(self, status=None):
+        return workspace_bridge.get_activity().list_tasks(status=status)
+
+    def ws_activity_action(self, task_id, action):
+        act = workspace_bridge.get_activity()
+        tid = str(task_id or "")
+        if action == "pause":
+            return act.pause_task(tid)
+        if action == "resume":
+            return act.resume_task(tid)
+        if action == "cancel":
+            return act.cancel_task(tid)
+        if action == "confirm":
+            return act.confirm_task(tid, approved=True)
+        if action == "reject":
+            return act.confirm_task(tid, approved=False)
+        return None
+
+    def ws_export_backup(self, path):
+        return workspace_bridge.get_store().export_bundle(str(path or ""))
+
+    def ws_import_backup(self, path):
+        ok = self._authorize_action("settings_save", [str(path or "")])
+        if not ok:
+            return {"ok": False, "error": "Требуется подтверждение пользователя."}
+        return workspace_bridge.get_store().import_bundle(str(path or ""))
+
+    def ws_vision_toggle(self, start=False):
+        if start:
+            return workspace_bridge.vision.start_capture("continuous", manual_consent=True)
+        return workspace_bridge.vision.stop_capture()
 
 
 class UI:
