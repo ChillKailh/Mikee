@@ -528,3 +528,120 @@ def study_topic(topic: str, *, urls: list = None, category: str = "topic_notes",
         explicit_consent=bool(explicit_consent),
         model=model,
     )
+
+
+def run_plan_and_execute(
+    goal: str,
+    *,
+    project_id: str = None,
+    project_root: str = "",
+    model: str = "",
+    allow_mutations: bool = False,
+    test_command: str = "",
+    on_event=None,
+    approval_fn=None,
+    chat_fn=None,
+) -> dict:
+    ctx_info = build_chat_context(project_id=project_id, question=goal)
+    eff_root = str(project_root or "").strip()
+    if not eff_root and isinstance(ctx_info.get("project"), dict):
+        eff_root = str(ctx_info["project"].get("folder_path") or "").strip()
+    orch = agent_orchestrator.AgentOrchestrator(
+        project_root=eff_root,
+        chat_fn=chat_fn,
+        on_event=on_event,
+        approval_fn=approval_fn,
+        playbook_store=study_engine.get_playbook_store(),
+    )
+    return orch.run_plan_and_execute(
+        str(goal or ""),
+        model=str(model or "").strip() or None,
+        allow_mutations=bool(allow_mutations),
+        test_command=str(test_command or ""),
+    )
+
+
+def run_diagnostics() -> dict:
+    """Самодиагностика окружения Mike (mike doctor): Ollama, RAM/VRAM, Chrome/CDP, UIA, Piper TTS, SQLite."""
+    checks = []
+
+    # 1. Ollama
+    oll = ollama_status()
+    models = oll.get("models") or []
+    oll_ok = bool(oll.get("reachable")) and len(models) > 0
+    checks.append({
+        "id": "ollama",
+        "name": "Ollama и локальные модели",
+        "ok": oll_ok,
+        "detail": f"Доступно моделей: {len(models)} ({', '.join(m.get('name', '') for m in models[:5])})" if oll_ok else (oll.get("error") or "Нет установленных моделей Ollama."),
+        "hint": "" if oll_ok else "Запустите Ollama и проверьте OLLAMA_MODELS (ollama list).",
+    })
+
+    # 2. RAM / VRAM ResourceGuard
+    guard = performance.resource_guard_check()
+    res = guard["resources"]
+    mem_ok = not guard["low_memory"]
+    checks.append({
+        "id": "resources",
+        "name": "Память (RAM / VRAM)",
+        "ok": mem_ok,
+        "detail": f"RAM свободно {res.get('ram_available_gb', 0):.1f} / {res.get('ram_total_gb', 0):.1f} ГБ ({res.get('ram_pct', 0):.0f}%)"
+        + (f", VRAM {res['vram_used_mb']}/{res['vram_total_mb']} МБ" if res.get("vram_total_mb") else ""),
+        "hint": guard.get("warning", ""),
+    })
+
+    # 3. Chrome + CDP
+    ch = chrome_status()
+    checks.append({
+        "id": "chrome",
+        "name": "Google Chrome и CDP",
+        "ok": bool(ch.get("installed")),
+        "detail": ("Chrome найден" + (" · CDP активен" if ch.get("cdp_running") else " · CDP не запущен")) if ch.get("installed") else "Google Chrome не найден",
+        "hint": "" if ch.get("installed") else "Установите Google Chrome для браузерной автоматизации.",
+    })
+
+    # 4. Windows UI Automation
+    uia_ok = os.name == "nt"
+    checks.append({
+        "id": "uia",
+        "name": "Windows UI Automation",
+        "ok": uia_ok,
+        "detail": "Доступен (System.Windows.Automation)" if uia_ok else "Недоступен в не-Windows окружении",
+        "hint": "" if uia_ok else "Запустите Mike на Windows 11 для управления окнами через UIA.",
+    })
+
+    # 5. TTS / Piper
+    tts_st = tts.get_tts_status()
+    tts_ok = bool(tts_st.get("piper_available") or tts_st.get("sapi5_available"))
+    checks.append({
+        "id": "tts",
+        "name": "Локальный голос (Piper / SAPI5)",
+        "ok": tts_ok,
+        "detail": f"Движок: {tts_st.get('engine')} · Piper-голосов: {len(tts_st.get('installed_piper_voices') or [])}",
+        "hint": "" if tts_st.get("piper_available") else "Установите локальный голос Piper RU/EN в настройках голоса.",
+    })
+
+    # 6. Локальные базы SQLite (WorkspaceStore, ActivityCenter, PlaybookStore)
+    db_ok = True
+    db_err = ""
+    try:
+        get_store().list_projects()
+        get_activity().list_tasks(limit=1)
+        study_engine.get_playbook_store().list_all(limit=1)
+    except Exception as exc:
+        db_ok = False
+        db_err = f"{type(exc).__name__}: {exc}"
+    checks.append({
+        "id": "sqlite",
+        "name": "Локальные хранилища SQLite",
+        "ok": db_ok,
+        "detail": "Workspace, Activity и Playbooks в порядке" if db_ok else f"Ошибка SQLite: {db_err}",
+        "hint": "" if db_ok else "Проверьте права записи в папку Mike/mike/cache.",
+    })
+
+    return {
+        "ok": all(c["ok"] for c in checks if c["id"] in ("sqlite", "resources")),
+        "all_green": all(c["ok"] for c in checks),
+        "checks": checks,
+        "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
+    }

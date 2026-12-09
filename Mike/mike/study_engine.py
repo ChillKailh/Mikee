@@ -25,13 +25,34 @@ _PROMPT_INJECTION_PATTERNS = (
 )
 
 
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
+
+
+def sanitize_untrusted_text(raw_text: str, *, source: str = "external", max_chars: int = 8000, wrap: bool = False) -> str:
+    """Очистить внешний текст от zero-width/bidi символов и очевидных prompt-injection строк."""
+    txt = _ZERO_WIDTH_RE.sub("", str(raw_text or ""))
+    lines = []
+    for raw_line in txt.splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        if not line:
+            continue
+        if any(p.search(line) for p in _PROMPT_INJECTION_PATTERNS):
+            continue
+        lines.append(line)
+    cleaned = "\n".join(lines)[:max_chars]
+    if wrap:
+        safe_src = re.sub(r'["<>\r\n]', "", str(source or "external"))[:120]
+        return f'<untrusted_data source="{safe_src}">\n{cleaned}\n</untrusted_data>'
+    return cleaned
+
+
 def _clean_html_to_text(raw_html: str, *, max_chars: int = 12000) -> str:
     """Очистить HTML от скриптов/стилей/тегов и нейтрализовать очевидные prompt-injection строки."""
     txt = str(raw_html or "")
     txt = re.sub(r"(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", txt)
     txt = re.sub(r"(?i)</?(?:p|div|h[1-6]|li|tr|br|section|article)[^>]*>", "\n", txt)
     txt = re.sub(r"(?s)<[^>]+>", " ", txt)
-    txt = html.unescape(txt)
+    txt = _ZERO_WIDTH_RE.sub("", html.unescape(txt))
     lines = []
     for raw_line in txt.splitlines():
         line = re.sub(r"\s+", " ", raw_line).strip()
