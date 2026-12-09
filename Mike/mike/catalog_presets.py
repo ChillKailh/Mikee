@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import time
+
 import json
 import os
 import shutil
@@ -347,6 +350,7 @@ def _default_state() -> dict:
         "mcp": {m["id"]: bool(m["default_enabled"]) for m in MCP_PRESETS},
         "custom_skills": [],
         "custom_rules": [],
+        "custom_connectors": [],
     }
 
 
@@ -362,7 +366,7 @@ def _load_state(state_file: str = None) -> dict:
                     if isinstance(data.get(section), dict):
                         for k, v in data[section].items():
                             base[section][k] = bool(v)
-                for csec in ("custom_skills", "custom_rules"):
+                for csec in ("custom_skills", "custom_rules", "custom_connectors"):
                     if isinstance(data.get(csec), list):
                         base[csec] = [x for x in data[csec] if isinstance(x, dict) and x.get("id")]
         except Exception:
@@ -397,6 +401,22 @@ def get_catalog(state_file: str = None) -> dict:
             "requires_token": item["requires_token"],
             "enabled": state["mcp"].get(item["id"], False),
             "keywords": list(item["server_config"]["keywords"]),
+            "custom": False,
+        })
+    for c in state.get("custom_connectors", []):
+        mcp_items.append({
+            "id": c["id"],
+            "name": c.get("name", c["id"]),
+            "description": c.get("description", ""),
+            "runtime": "local",
+            "runtime_available": True,
+            "install_hint": "",
+            "requires_token": False,
+            "enabled": state["mcp"].get(c["id"], True),
+            "keywords": [],
+            "command": c.get("command", ""),
+            "args": list(c.get("args") or []),
+            "custom": True,
         })
 
     skill_items = [
@@ -596,3 +616,153 @@ def import_markdown_file(category: str, file_path: str, *, state_file: str = Non
     if cat == "skills":
         return add_custom_skill(name, desc, body, state_file=state_file)
     return add_custom_rule(name, desc, body, state_file=state_file)
+
+
+def add_custom_connector(
+    name: str,
+    description: str,
+    command: str,
+    *,
+    args: list = None,
+    state_file: str = None,
+) -> dict:
+    """Создать и добавить пользовательский MCP-коннектор (локальная команда) в каталог Mike."""
+    title = str(name or "").strip()[:80]
+    cmd = str(command or "").strip()
+    if not title or not cmd:
+        return {"ok": False, "error": "Нужно указать название коннектора и команду запуска."}
+    cid = "custom_conn_" + re.sub(r"[^a-zA-Z0-9_]+", "_", title.lower()).strip("_")[:32]
+    if not cid or cid == "custom_conn_":
+        cid = f"custom_conn_{int(time.time())}"
+    item = {
+        "id": cid,
+        "name": title,
+        "description": str(description or "").strip()[:200] or f"Коннектор: {cmd}",
+        "command": cmd,
+        "args": [str(a) for a in (args or [])],
+        "enabled": True,
+        "custom": True,
+    }
+    path = state_file or _STATE_FILE
+    with _LOCK:
+        st = _load_state(path)
+        custom_conns = st.setdefault("custom_connectors", [])
+        custom_conns = [c for c in custom_conns if isinstance(c, dict) and c.get("id") != cid]
+        custom_conns.append(item)
+        st["custom_connectors"] = custom_conns
+        st.setdefault("mcp", {})[cid] = True
+        _save_state(st, path)
+    return {"ok": True, "connector": item}
+
+
+def propose_smart_extensions(
+    *,
+    project_root: str = "",
+    recent_tasks: list = None,
+    use_llm: bool = True,
+    state_file: str = None,
+) -> dict:
+    """Майк сам анализирует проект и недавние задачи и пишет черновики 1 правила, 1 навыка и 1 коннектора."""
+    cat = get_catalog(state_file=state_file)
+    existing_names = set()
+    for sec in ("rules", "skills", "mcp"):
+        for it in (cat.get(sec) or []):
+            if isinstance(it, dict) and it.get("name"):
+                existing_names.add(str(it["name"]).lower())
+
+    tasks_text = "; ".join(str(t.get("title") or t.get("goal") or t)[:80] for t in (recent_tasks or [])[:6] if t)
+    has_py = bool(project_root and any(
+        f.endswith(".py") for f in (os.listdir(project_root) if os.path.isdir(project_root) else [])
+    ))
+
+    proposals = []
+    # Попытка сгенерировать через локальную Ollama (если доступна и включена)
+    if use_llm:
+        try:
+            import local_llm
+            st_oll = local_llm.check_ollama_status(timeout=1.5)
+            if st_oll.get("available"):
+                prompt = (
+                    "Ты Mike — локальный ИИ-ассистент на Windows 11. Придумай 3 полезных расширения для пользователя: "
+                    "1 правило (kind='rule'), 1 навык (kind='skill') и 1 локальный коннектор (kind='connector'). "
+                    f"Недавние задачи: {tasks_text or 'кодинг на Python, учёба, календарь, Word/Excel'}. "
+                    "Верни СТРОГО JSON-массив из 3 объектов с полями: kind, name, description, content, triggers (список для skill), command (для connector)."
+                )
+                raw = local_llm.chat(
+                    prompt,
+                    "Отвечай строго валидным JSON-массивом без Markdown-обёрток.",
+                    model=local_llm.resolve_model("fast"),
+                    profile="tool",
+                )
+                m_arr = re.search(r"\[[\s\S]*\]", str(raw or ""))
+                if m_arr:
+                    parsed = json.loads(m_arr.group(0))
+                    if isinstance(parsed, list):
+                        for p in parsed[:3]:
+                            if isinstance(p, dict) and p.get("kind") in ("rule", "skill", "connector") and p.get("name"):
+                                proposals.append({
+                                    "kind": str(p["kind"]),
+                                    "name": str(p["name"])[:80],
+                                    "description": str(p.get("description") or "")[:180],
+                                    "content": str(p.get("content") or p.get("description") or "")[:800],
+                                    "triggers": p.get("triggers") if isinstance(p.get("triggers"), list) else [],
+                                    "command": str(p.get("command") or "npx"),
+                                    "args": p.get("args") if isinstance(p.get("args"), list) else [],
+                                    "source": "ollama",
+                                })
+        except Exception:
+            pass
+
+    # Умный детерминированный фоллбэк (гарантирует качественные предложения даже без LLM)
+    if len(proposals) < 3:
+        fallback = [
+            {
+                "kind": "rule",
+                "name": "Стиль кода и авто-тесты" if has_py else "Краткость и конкретика ответов",
+                "description": "После каждой правки кода проверять синтаксис и запускать тесты без лишних объяснений.",
+                "content": "- Всегда делай минимальные точечные правки через patch_file.\n- После изменения кода проверяй синтаксис и прогоняй тесты.\n- Не выдумывай пути и имена функций — сначала читай файл.",
+                "source": "smart_heuristic",
+            },
+            {
+                "kind": "skill",
+                "name": "Утренний планёр и разбор задач",
+                "description": "Собирает события календаря, карточки SM-2 и 3 главных приоритета на день в один список.",
+                "content": "Проанализируй события на сегодня, карточки к повторению и открытые задачи. Выдай 3 главных приоритета на день с оценкой времени.",
+                "triggers": ["план на день", "что сегодня", "приоритеты"],
+                "source": "smart_heuristic",
+            },
+            {
+                "kind": "connector",
+                "name": "Локальный Git-инспектор (MCP)",
+                "description": "Даёт Mike прямой доступ к истории коммитов, веткам и diff репозитория.",
+                "content": "Локальный MCP-коннектор для работы с Git-репозиториями.",
+                "command": "uvx",
+                "args": ["mcp-server-git"],
+                "source": "smart_heuristic",
+            },
+        ]
+        have_kinds = {p["kind"] for p in proposals}
+        for fb in fallback:
+            if fb["kind"] not in have_kinds and fb["name"].lower() not in existing_names:
+                proposals.append(fb)
+
+    return {"ok": True, "proposals": proposals[:3]}
+
+
+def apply_proposed_extension(proposal: dict, *, state_file: str = None) -> dict:
+    """Записать и активировать предложенное Mike правило, навык или коннектор в 1 клик."""
+    if not isinstance(proposal, dict):
+        return {"ok": False, "error": "Некорректный формат предложения."}
+    kind = str(proposal.get("kind") or "").strip().lower()
+    name = str(proposal.get("name") or "").strip()
+    desc = str(proposal.get("description") or "").strip()
+    content = str(proposal.get("content") or desc).strip()
+    if kind == "rule":
+        return add_custom_rule(name, desc, content, state_file=state_file)
+    if kind == "skill":
+        return add_custom_skill(name, desc, content, triggers=proposal.get("triggers") or [], state_file=state_file)
+    if kind == "connector":
+        return add_custom_connector(
+            name, desc, str(proposal.get("command") or "npx"), args=proposal.get("args") or [], state_file=state_file
+        )
+    return {"ok": False, "error": f"Неизвестный тип расширения: {kind}"}

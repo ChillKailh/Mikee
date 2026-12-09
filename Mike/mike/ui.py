@@ -870,6 +870,19 @@ class Api:
     def ws_carry_over_events(self, event_ids=None, to_date=""):
         return workspace_bridge.carry_over_events(event_ids or [], to_date=str(to_date or ""))
 
+    def ws_get_user_name(self):
+        return workspace_bridge.get_user_name()
+
+    def ws_set_user_name(self, name):
+        return workspace_bridge.set_user_name(str(name or ""))
+
+    def ws_suggest_extensions(self, project_root="", use_llm=True):
+        return workspace_bridge.suggest_extensions(str(project_root or ""), use_llm=bool(use_llm))
+
+    def ws_apply_proposed_extension(self, proposal):
+        return workspace_bridge.apply_proposed_extension(proposal)
+
+
 
 
 class UI:

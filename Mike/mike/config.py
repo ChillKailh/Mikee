@@ -311,6 +311,7 @@ FOLLOWUP_CONVERSATION = True  # после ответа Mike несколько 
 FOLLOWUP_CONVERSATION_SEC = 6
 SILENT_STARTUP = True         # полностью тихий запуск в фоне (без приветственных окон и речи)
 MORNING_BRIEFING = False      # автоозвучка утренней сводки при старте выключена для тихого запуска
+USER_NAME = "Leon"            # имя пользователя (можно сменить в интерфейсе, ИИ его запомнит)
 UI_THEME = "auto"             # тема интерфейса: "light", "dark", "auto" (как в Windows)
 UI_ACCENT = "#d97757"         # цветовой акцент интерфейса
 PERFORMANCE_PROFILE = "eco"  # профиль производительности: "eco", "balanced", "max"

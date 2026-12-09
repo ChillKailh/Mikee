@@ -15,7 +15,8 @@ STARTUP_FILE = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\S
 
 # key: (подпись, тип, варианты, нужен ли перезапуск)
 SCHEMA = {
-    "MCP_SERVERS": ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
+    "USER_NAME":    ("Как к вам обращаться (имя пользователя)", "text", None, False),
+    "VOICE_FX":     ("Голос «Джарвиса» (пространственный эффект речи)", "bool", None, False),
     "WAKE_ENABLED":   ("Слушать слово «Майк»", "bool", None, False),
     "MIC_DEVICE":     ("Микрофон", "mic", None, True),
     "WINDOW_KEY":     ("Клавиша окна Mike (нажать — открыть, ещё раз — спрятать)", "choice",
@@ -60,6 +61,7 @@ SCHEMA = {
     "NETWORK_ENABLED": ("Сетевой доступ для веб-инструментов", "bool", None, False),
     "SILENT_STARTUP": ("Полностью тихий запуск в фоне", "bool", None, False),
     "AUTOSTART":      ("Запускать вместе с Windows", "bool", None, False),
+    "MCP_SERVERS":    ("Локальные и сетевые MCP-коннекторы (JSON)", "json", None, False),
 }
 LABELS = {"ollama": "Qwen3.5 · локально", "auto": "автоматически (найти работающий)", "gigaam": "GigaAM (русская, точная)", "whisper-gpu": "Whisper large (видеокарта)",
           "whisper-cpu": "Whisper small (процессор)", "piper": "Piper (локальный нейросетевой)", "sapi5": "Windows SAPI5 (встроенный офлайн)",

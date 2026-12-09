@@ -504,9 +504,6 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       <button class="chrome-pill" id="ideTogglePill" onclick="toggleIdeSplit()" title="Переключить IDE-панель файлов">
         <svg class="ico" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>IDE</span>
       </button>
-      <button class="chrome-pill" onclick="runVirtualDesktop('desktop2')" title="Переключить на Рабочий стол 2 (Windows 11)">
-        <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>Стол 2</span>
-      </button>
       <button class="chrome-pill" id="offlineToggle" onclick="toggleOfflineMode()" title="Переключить выход в интернет">Сеть: вкл</button>
     </div>
   </header>
@@ -607,15 +604,15 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       </div>
     </div>
 
-    <div class="profile-footer" onclick="switchTab('customize')" title="Открыть Customize и настройки">
+    <div class="profile-footer" onclick="renameUserPrompt()" title="Нажмите, чтобы изменить ваше имя (Mike запомнит его)">
       <div class="profile-left">
-        <div class="profile-avatar">L</div>
+        <div class="profile-avatar" id="profileAvatarEl">L</div>
         <div style="display:flex;align-items:center;gap:5px">
-          <span class="profile-name">Leon</span>
+          <span class="profile-name" id="profileNameEl">Leon</span>
           <span class="profile-sub">· Локально</span>
         </div>
       </div>
-      <span style="color:var(--muted);font-size:12px">⌄</span>
+      <span style="color:var(--muted);font-size:11px" title="Переименовать">✎</span>
     </div>
   </aside>
 
@@ -860,6 +857,14 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
     <!-- ── Customize Hub (Skills / Rules / Connectors / Diagnostics) ── -->
     <section class="view" id="view-customize">
       <div class="panel-scroll"><div class="panel-container">
+        <div class="card" id="aiSuggestExtCard" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px">
+            <h3 style="margin:0">Предложения от Mike (правила, навыки и коннекторы)</h3>
+            <button class="btn btn-sm btn-primary" onclick="loadAiExtensionSuggestions()">Предложить идеи</button>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Mike проанализирует ваш проект и недавние задачи, сам напишет черновики правила, навыка и коннектора — вы сможете добавить их в 1 клик.</div>
+          <div id="aiSuggestExtList" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
         <div class="card" id="noAiDictCard" style="margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
             <h3 style="margin:0">⚡ Словарик без ИИ <span id="noAiStatsBadge" class="badge-ok" style="font-weight:500"></span></h3>
@@ -1110,6 +1115,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 
 <script>
 const api = () => window.pywebview && window.pywebview.api;
+let userName = "Leon";
 let topMode = "code";        // chat | cowork | code
 let activeTab = "chat";      // chat | ide | cowork | routines | customize | memory | activity | settings
 let customizeSubtab = "skills";
@@ -1482,7 +1488,7 @@ function buildHomeDashboardHtml() {
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
           <path d="M12 2V7M12 17V22M2 12H7M17 12H22M4.9 4.9L8.5 8.5M15.5 15.5L19.1 19.1M19.1 4.9L15.5 8.5M8.5 15.5L4.9 19.1M7.5 3.4L9.8 7.8M14.2 16.2L16.5 20.6M20.6 7.5L16.2 9.8M7.8 14.2L3.4 16.5" stroke="#d97757" stroke-width="1.9" stroke-linecap="round"/>
         </svg>
-        <span>Чем займёмся, Leon?</span>
+        <span>Чем займёмся, ${escHtml(userName)}?</span>
       </div>
       <div class="stats-card">
         <div class="stats-head">
@@ -2326,14 +2332,48 @@ async function refreshSettings() {
   const items = await api().get_settings();
   const listEl = document.getElementById("settingsList");
   listEl.innerHTML = "";
-  (items || []).forEach(it => {
-    const row = document.createElement("div");
-    row.className = "settings-row";
+
+  const GROUPS = [
+    {
+      title: "Профиль и голос",
+      keys: ["USER_NAME", "WAKE_ENABLED", "VOICE_FX", "VOICE", "VOICE_EN", "VOICE_LANG", "VOICE_SPEED", "VOICE_VOLUME", "TTS_ENGINE", "STT_ENGINE", "MIC_DEVICE", "OVERLAY_ENABLED", "SOUND_CUES", "VOICE_ACTIVATION_MODE", "VOICE_RESPONSE_MODE", "VOICE_CONTINUOUS_MODE", "STOP_BY_VOICE", "FOLLOWUP_CONVERSATION"],
+      collapsed: false,
+    },
+    {
+      title: "Модели и производительность",
+      keys: ["PERFORMANCE_PROFILE", "ASSIST_EFFORT", "TASK_MODEL", "KB_ENABLED", "KB_RAG", "NETWORK_ENABLED"],
+      collapsed: false,
+    },
+    {
+      title: "Интерфейс, календарь и Telegram",
+      keys: ["UI_THEME", "UI_ACCENT", "HOME_CITY", "MORNING_BRIEFING", "TG_ENABLED", "TG_NOTIFY", "SILENT_STARTUP", "AUTOSTART", "WINDOW_KEY", "HOTKEY", "DICTATE_HOTKEY"],
+      collapsed: false,
+    },
+    {
+      title: "Расширенные (MCP, ключи API и конспекты)",
+      keys: [],
+      collapsed: true,
+    },
+  ];
+
+  const byKey = {};
+  (items || []).forEach(it => { byKey[it.key] = it; });
+  const used = new Set();
+
+  function renderRowHtml(it) {
     const kind = it.kind || it.type || "text";
-    const val = (it.value !== undefined && it.value !== null) ? it.value : "";
+    let val = (it.value !== undefined && it.value !== null) ? it.value : "";
+    if (Array.isArray(val)) val = val.join(", ");
     let inpHtml = "";
     if (kind === "bool") {
-      inpHtml = `<label class="claude-switch"><input type="checkbox" data-key="${escHtml(it.key)}" data-kind="bool" ${val ? "checked" : ""}><span class="slider"></span></label>`;
+      const checked = !!val;
+      inpHtml = `<div style="display:flex;align-items:center;gap:10px">
+        <label class="claude-switch">
+          <input type="checkbox" data-key="${escHtml(it.key)}" data-kind="bool" ${checked ? "checked" : ""} onchange="const sp=this.closest('div').querySelector('.sw-state'); if(sp) sp.textContent=this.checked?'Вкл':'Выкл';">
+          <span class="slider"></span>
+        </label>
+        <span class="sw-state" style="font-size:12px;color:var(--muted)">${checked ? "Вкл" : "Выкл"}</span>
+      </div>`;
     } else if (kind === "choice" && Array.isArray(it.options) && it.options.length) {
       const opts = it.options.map(o => {
         const ov = typeof o === "object" ? o.value : o;
@@ -2347,13 +2387,30 @@ async function refreshSettings() {
       const ph = val ? "Сохранён (введите новое значение для замены)" : "Не задан";
       inpHtml = `<input type="password" class="input-full" data-key="${escHtml(it.key)}" data-kind="secret" value="" placeholder="${ph}">`;
     } else {
-      const ph = val === "" ? "По умолчанию (не задано)" : "";
+      const ph = val === "" ? "Не задано (по умолчанию)" : "";
       inpHtml = `<input class="input-full" data-key="${escHtml(it.key)}" data-kind="${escHtml(kind)}" value="${escHtml(String(val))}" placeholder="${ph}">`;
     }
     const hint = it.restart ? `<div class="settings-hint">Применится после перезапуска Mike</div>` : "";
-    row.innerHTML = `<div><div class="settings-label">${escHtml(it.label || it.key)}</div>${hint}</div><div>${inpHtml}</div>`;
-    listEl.appendChild(row);
+    return `<div class="settings-row"><div><div class="settings-label">${escHtml(it.label || it.key)}</div>${hint}</div><div>${inpHtml}</div></div>`;
+  }
+
+  GROUPS.forEach(g => {
+    const groupItems = g.collapsed
+      ? (items || []).filter(it => !used.has(it.key))
+      : g.keys.map(k => byKey[k]).filter(Boolean);
+    groupItems.forEach(it => used.add(it.key));
+    if (!groupItems.length) return;
+    const rowsHtml = groupItems.map(renderRowHtml).join("");
+    const wrap = document.createElement(g.collapsed ? "details" : "div");
+    wrap.style.cssText = "margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid rgba(255,255,255,.06);";
+    if (g.collapsed) {
+      wrap.innerHTML = `<summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);user-select:none">${escHtml(g.title)} (${groupItems.length})</summary><div style="margin-top:10px">${rowsHtml}</div>`;
+    } else {
+      wrap.innerHTML = `<div style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--text)">${escHtml(g.title)}</div>${rowsHtml}`;
+    }
+    listEl.appendChild(wrap);
   });
+
   const ov = await api().ws_system_overview();
   const oll = ov && ov.ollama;
   document.getElementById("ollamaSettingsInfo").textContent = (oll && oll.reachable)
@@ -2374,6 +2431,7 @@ async function saveAllSettings() {
     changes[el.dataset.key] = el.type === "checkbox" ? el.checked : el.value;
   });
   const res = await api().save_settings(changes);
+  if (changes.USER_NAME && typeof applyUserNameToUi === "function") applyUserNameToUi(changes.USER_NAME);
   if (res && res.error) {
     toast("Ошибка сохранения: " + res.error);
   } else if (res && res.restart) {
@@ -3090,6 +3148,84 @@ window.addEventListener("pywebviewready", () => {
   setTimeout(refreshVramHud, 600);
   setTimeout(refreshNoAiDict, 1200);
 });
+
+
+// === v18: Имя пользователя + авто-предложения правил, навыков и коннекторов ===
+function applyUserNameToUi(name) {
+  const clean = String(name || "Leon").trim() || "Leon";
+  userName = clean;
+  const nEl = document.getElementById("profileNameEl");
+  const aEl = document.getElementById("profileAvatarEl");
+  if (nEl) nEl.textContent = clean;
+  if (aEl) aEl.textContent = clean[0].toUpperCase();
+  const heroSpan = document.querySelector(".hero-greeting span");
+  if (heroSpan && heroSpan.textContent.includes("Чем займёмся")) {
+    heroSpan.textContent = `Чем займёмся, ${clean}?`;
+  }
+}
+
+async function loadUserName() {
+  if (!api() || typeof api().ws_get_user_name !== "function") return;
+  try {
+    const n = await api().ws_get_user_name();
+    if (n) applyUserNameToUi(n);
+  } catch (e) {}
+}
+
+async function renameUserPrompt() {
+  const next = prompt("Как Mike должен к вам обращаться? (ИИ запомнит это имя)", userName);
+  if (!next || !next.trim()) return;
+  const clean = next.trim();
+  applyUserNameToUi(clean);
+  if (api() && typeof api().ws_set_user_name === "function") {
+    const res = await api().ws_set_user_name(clean);
+    toast(res && res.ok ? `Готово! Теперь Mike знает вас как ${clean}` : "Не удалось сохранить имя");
+  }
+}
+
+let lastAiProposals = [];
+async function loadAiExtensionSuggestions() {
+  const listEl = document.getElementById("aiSuggestExtList");
+  if (!listEl || !api() || typeof api().ws_suggest_extensions !== "function") return;
+  listEl.innerHTML = `<div style="font-size:12px;color:var(--muted)">Mike анализирует задачи и пишет предложения…</div>`;
+  const res = await api().ws_suggest_extensions(activeProjectRoot || "", true);
+  const props = (res && Array.isArray(res.proposals)) ? res.proposals : [];
+  lastAiProposals = props;
+  if (!props.length) {
+    listEl.innerHTML = `<div style="font-size:12px;color:var(--muted)">Новых предложений пока нет.</div>`;
+    return;
+  }
+  const kindLabels = { rule: "Правило", skill: "Навык", connector: "Коннектор" };
+  listEl.innerHTML = props.map((p, idx) => `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:var(--surface-2)">
+      <div style="min-width:0;flex:1">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px">
+          <span class="badge-ok" style="font-size:10.5px">${escHtml(kindLabels[p.kind] || p.kind)}</span>
+          <b style="font-size:12.5px">${escHtml(p.name)}</b>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">${escHtml(p.description || "")}</div>
+        <div style="font-size:11px;color:var(--muted);opacity:.85;white-space:pre-wrap;max-height:56px;overflow:hidden">${escHtml((p.content || p.command || "").slice(0, 220))}</div>
+      </div>
+      <button class="btn btn-sm btn-primary" onclick="applyAiProposal(${idx})">Добавить</button>
+    </div>
+  `).join("");
+}
+
+async function applyAiProposal(idx) {
+  const p = lastAiProposals[idx];
+  if (!p || !api() || typeof api().ws_apply_proposed_extension !== "function") return;
+  const res = await api().ws_apply_proposed_extension(p);
+  if (res && res.ok) {
+    toast(`Добавлено: ${p.name}`);
+    lastAiProposals.splice(idx, 1);
+    if (typeof loadCustomize === "function") loadCustomize();
+    loadAiExtensionSuggestions();
+  } else {
+    toast((res && res.error) || "Не удалось добавить расширение");
+  }
+}
+
+window.addEventListener("pywebviewready", () => { setTimeout(loadUserName, 300); });
 
 </script>
 </body>

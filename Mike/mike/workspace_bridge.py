@@ -1210,3 +1210,42 @@ def get_daily_review(date_str: str = "") -> dict:
 def carry_over_events(event_ids=None, to_date: str = "") -> dict:
     import daily_review
     return daily_review.carry_over_events(event_ids or [], to_date=str(to_date or "") or None)
+
+
+def get_user_name() -> str:
+    return str(getattr(config, "USER_NAME", "Leon") or "Leon").strip() or "Leon"
+
+
+def set_user_name(name: str) -> dict:
+    clean = str(name or "").strip()[:60]
+    if not clean:
+        return {"ok": False, "error": "Имя не может быть пустым."}
+    config.USER_NAME = clean
+    try:
+        import settings
+        settings.save({"USER_NAME": clean})
+    except Exception:
+        pass
+    try:
+        import memory
+        memory.remember(f"Пользователя зовут {clean}")
+    except Exception:
+        pass
+    return {"ok": True, "name": clean}
+
+
+def suggest_extensions(project_root: str = "", use_llm: bool = True) -> dict:
+    recent = []
+    try:
+        recent = get_activity().list_tasks(limit=8)
+    except Exception:
+        pass
+    return catalog_presets.propose_smart_extensions(
+        project_root=str(project_root or ""),
+        recent_tasks=recent,
+        use_llm=bool(use_llm),
+    )
+
+
+def apply_proposed_extension(proposal: dict) -> dict:
+    return catalog_presets.apply_proposed_extension(proposal if isinstance(proposal, dict) else {})
