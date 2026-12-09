@@ -288,6 +288,71 @@ class TestMCPHubCleanup(unittest.TestCase):
 
         self.assertTrue(resource.closed)
 
+    def test_mixed_partial_failure_rolls_back_failed_server_immediately_and_closes_healthy_once(self):
+        events = []
+
+        class TrackedResource:
+            def __init__(self, name):
+                self.name = name
+                self.close_count = 0
+
+            async def __aenter__(self):
+                events.append(("enter", self.name))
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                self.close_count += 1
+                events.append(("exit", self.name))
+
+        a_outer = TrackedResource("a_outer")
+        a_inner = TrackedResource("a_inner")
+        b_outer = TrackedResource("b_outer")
+        b_inner = TrackedResource("b_inner")
+
+        async def connect_with_stack(hub, server, server_stack):
+            if server["name"] == "server_a":
+                await server_stack.enter_async_context(a_outer)
+                await server_stack.enter_async_context(a_inner)
+                raise RuntimeError("session init failed")
+            await server_stack.enter_async_context(b_outer)
+            await server_stack.enter_async_context(b_inner)
+            fn_name, definition = mcp_connectors._mcp_tool_definition(
+                "server_b", "ping", {"type": "object", "properties": {}},
+            )
+            hub.sessions["server_b"] = object()
+            hub.tools.append(definition)
+            hub.tool_map[fn_name] = (server, "ping", hub.sessions["server_b"], True, "mcp")
+
+        async def scenario():
+            servers = [
+                {"name": "server_a", "readonly_tools": [], "include_tools": []},
+                {"name": "server_b", "readonly_tools": ["ping"], "include_tools": []},
+            ]
+            hub = mcp_connectors._Hub(servers)
+            with mock.patch.object(mcp_connectors._Hub, "_connect_with_stack", new=connect_with_stack):
+                await hub.open()
+                # Ресурсы упавшего server_a закрыты в обратном порядке ещё до работы с server_b.
+                self.assertEqual([e for e in events if e[0] == "exit"], [("exit", "a_inner"), ("exit", "a_outer")])
+                self.assertEqual(a_outer.close_count, 1)
+                self.assertEqual(a_inner.close_count, 1)
+                # Здоровый server_b остаётся активным и доступен для вызовов.
+                self.assertEqual(b_outer.close_count, 0)
+                self.assertEqual(b_inner.close_count, 0)
+                self.assertIn("mcp_server_b_ping", hub.tool_map)
+                self.assertNotIn("server_a", hub.sessions)
+                self.assertEqual(hub.failures, ["server_a"])
+                await hub.close()
+
+        asyncio.run(scenario())
+        self.assertEqual(a_outer.close_count, 1)
+        self.assertEqual(a_inner.close_count, 1)
+        self.assertEqual(b_outer.close_count, 1)
+        self.assertEqual(b_inner.close_count, 1)
+        self.assertEqual(
+            [e for e in events if e[0] == "exit"],
+            [("exit", "a_inner"), ("exit", "a_outer"), ("exit", "b_inner"), ("exit", "b_outer")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

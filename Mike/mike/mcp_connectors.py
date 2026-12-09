@@ -654,6 +654,12 @@ class _Hub:
         return self
 
     async def _connect(self, server):
+        async with AsyncExitStack() as server_stack:
+            await self._connect_with_stack(server, server_stack)
+            transferred = server_stack.pop_all()
+            await self.stack.enter_async_context(transferred)
+
+    async def _connect_with_stack(self, server, server_stack):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
         from mcp.client.streamable_http import streamable_http_client
@@ -663,7 +669,7 @@ class _Hub:
             params = StdioServerParameters(command=server["command"], args=server["args"],
                                            env=env or None, cwd=server["cwd"] or None)
             read_stream, write_stream = await asyncio.wait_for(
-                self.stack.enter_async_context(stdio_client(params)), timeout=20)
+                server_stack.enter_async_context(stdio_client(params)), timeout=20)
         else:
             parts = urlsplit(server["url"])
             import httpx
@@ -674,19 +680,19 @@ class _Hub:
                     _validate_public_host, parts.hostname, port), timeout=DNS_TIMEOUT)
                 transport = await _create_pinned_http_transport(httpx, parts.hostname, port, addresses)
             headers = {key: _expand(val) for key, val in server["headers"].items()}
-            client = await self.stack.enter_async_context(httpx.AsyncClient(
+            client = await server_stack.enter_async_context(httpx.AsyncClient(
                 headers=headers, timeout=30, trust_env=False, follow_redirects=False, transport=transport))
             streams = await asyncio.wait_for(
-                self.stack.enter_async_context(streamable_http_client(server["url"], http_client=client)),
+                server_stack.enter_async_context(streamable_http_client(server["url"], http_client=client)),
                 timeout=20)
             read_stream, write_stream = streams[0], streams[1]
-        session = await self.stack.enter_async_context(ClientSession(read_stream, write_stream))
+        session = await server_stack.enter_async_context(ClientSession(read_stream, write_stream))
         await asyncio.wait_for(session.initialize(), timeout=20)
         listing = await asyncio.wait_for(session.list_tools(), timeout=20)
-        self.sessions[server["name"]] = session
+        new_tools, new_tool_map = [], {}
         for tool in getattr(listing, "tools", []) or []:
-            if len(self.tools) >= MAX_TOOLS:
-                return
+            if len(self.tools) + len(new_tools) >= MAX_TOOLS:
+                break
             name = getattr(tool, "name", None)
             if not isinstance(name, str) or (server["include_tools"] and name not in server["include_tools"]):
                 continue
@@ -694,10 +700,13 @@ class _Hub:
             if built is None:
                 continue
             function_name, definition = built
-            if function_name in self.tool_map:
+            if function_name in self.tool_map or function_name in new_tool_map:
                 continue
-            self.tools.append(definition)
-            self.tool_map[function_name] = (server, name, session, name in server["readonly_tools"], "mcp")
+            new_tools.append(definition)
+            new_tool_map[function_name] = (server, name, session, name in server["readonly_tools"], "mcp")
+        self.sessions[server["name"]] = session
+        self.tools.extend(new_tools)
+        self.tool_map.update(new_tool_map)
 
     async def run(self, messages, *, options, on_text, cancel, timeout, approve, model=None, think=False):
         messages = list(messages)
