@@ -2911,6 +2911,25 @@ def _stop_app_services(timeout=5.0):
     return True
 
 
+def calendar_reminder_loop(stop_event=None):
+    """Фоновый цикл напоминаний и утреннего брифинга локального календаря Mike."""
+    stop_event = stop_event if stop_event is not None else _CORE_SERVICES_STOP
+    try:
+        import calendar_store
+        svc = calendar_store.CalendarReminderService(
+            on_notify=lambda title, body: (ui.toast(f"{title}: {body}"), tg_notify(f"{title}\n{body}"))
+        )
+    except Exception as exc:
+        print("календарь (напоминания):", type(exc).__name__, exc)
+        return
+    while not stop_event.is_set():
+        try:
+            svc.tick()
+        except Exception as exc:
+            print("календарь (тик):", type(exc).__name__, exc)
+        stop_event.wait(60.0)
+
+
 def _start_core_services():
     """Запустить монитор Ollama и периодические циклы Mike одним управляемым набором."""
     global _CORE_SERVICES_STOP, _CORE_SERVICES_THREADS
@@ -2919,6 +2938,7 @@ def _start_core_services():
         (usage_monitor.loop, "Mike-Ollama-monitor"),
         (skill_schedule_loop, "Mike-skill-scheduler"),
         (housekeeping_loop, "Mike-housekeeping"),
+        (calendar_reminder_loop, "Mike-calendar-reminders"),
     )
     with _CORE_SERVICES_LOCK:
         started, stop_event, threads, error = service_lifecycle.start_generation_workers(

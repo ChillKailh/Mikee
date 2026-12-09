@@ -35,7 +35,7 @@ a = Analysis(
         "pc_modes",
         "hotkey_ptt",
         "calendar_store",
-        "recording_studio", "office_tools", "mike_tg_photo", "mike_doc_ops", "git_worktree", "study_cards",
+        "recording_studio", "office_tools", "code_patcher", "mike_tg_photo", "mike_doc_ops", "git_worktree", "study_cards",
         "pattern_learner",
         "telegram_bridge",
     ],

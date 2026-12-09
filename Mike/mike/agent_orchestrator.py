@@ -14,6 +14,8 @@ import chrome_control
 import computer_control
 import local_llm
 import performance
+import fnmatch
+import code_patcher
 import office_tools
 import study_engine
 import vision
@@ -109,8 +111,15 @@ def build_repo_map(project_root: str, *, max_chars: int = 5500, max_files: int =
 # 2. Авто-сжатие контекста (Context Compaction под 6 ГБ VRAM)
 # ---------------------------------------------------------------------------
 
-def compact_messages(messages: list, *, max_chars: int = 14000, keep_recent: int = 6) -> list:
-    """Сжать старые ходы диалога, сохранив system-инструкции и последние сообщения."""
+def compact_messages(
+    messages: list,
+    *,
+    max_chars: int = 14000,
+    keep_recent: int = 6,
+    todo_items: list = None,
+    edited_files: list = None,
+) -> list:
+    """Умное сжатие контекста: схлопывает старые длинные чтения файлов, но всегда закрепляет Todo и изменённые файлы."""
     if not messages:
         return []
     total_chars = sum(len(str(m.get("content") or "")) for m in messages)
@@ -128,12 +137,29 @@ def compact_messages(messages: list, *, max_chars: int = 14000, keep_recent: int
     summary_lines = []
     for m in old:
         role = m.get("role", "user")
-        txt = re.sub(r"\s+", " ", str(m.get("content") or "")).strip()
+        tname = str(m.get("name") or "")
+        raw_txt = str(m.get("content") or "")
+        if role == "tool" and tname in ("read_project_file", "grep_code", "read_symbol", "office_read_file") and len(raw_txt) > 300:
+            flat = re.sub(r"\s+", " ", raw_txt)[:120]
+            summary_lines.append(f"[tool:{tname}] (сжато, {len(raw_txt)} симв.) {flat}")
+            continue
+        txt = re.sub(r"\s+", " ", raw_txt).strip()
         if not txt:
             continue
         summary_lines.append(f"[{role}] {txt[:180]}")
+
+    pinned_parts = []
+    if todo_items:
+        icons = {"done": "[x]", "in_progress": "[/]", "pending": "[ ]"}
+        todo_lines = [f"  {icons.get(str(it.get('status') or 'pending'), '[ ]')} {it.get('step', '')}" for it in todo_items[:12]]
+        pinned_parts.append("Активный Todo-план:\n" + "\n".join(todo_lines))
+    if edited_files:
+        pinned_parts.append("Изменённые файлы в сессии: " + ", ".join(sorted(set(edited_files))[:15]))
+
     compact_text = "Краткая выжимка предыдущих шагов:\n" + "\n".join(summary_lines[-14:])
-    compacted_msg = {"role": "system", "content": compact_text[:2800]}
+    if pinned_parts:
+        compact_text = "\n\n".join(pinned_parts) + "\n\n" + compact_text
+    compacted_msg = {"role": "system", "content": compact_text[:3400]}
     return system_msgs + [compacted_msg] + recent
 
 
@@ -408,6 +434,85 @@ ORCHESTRATOR_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "glob_files",
+            "description": "Найти файлы проекта по glob-маске (например, '**/*.py' или 'tests/test_*.py').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Glob-маска поиска"},
+                    "max_results": {"type": "integer", "description": "Максимум файлов (по умолчанию 60)"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_code",
+            "description": "Поиск по регулярному выражению в файлах проекта с номерами строк и ±2 строками контекста вокруг совпадения.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Регулярное выражение или подстрока"},
+                    "glob_filter": {"type": "string", "description": "Маска файлов, например '*.py' (опционально)"},
+                    "context_lines": {"type": "integer", "description": "Сколько строк контекста показать до и после (0..5)"},
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_symbol",
+            "description": "Прочитать только конкретную функцию, метод или класс из файла (через AST для Python) с номерами строк — экономит контекст.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Путь к файлу проекта"},
+                    "symbol_name": {"type": "string", "description": "Имя функции или класса"},
+                },
+                "required": ["path", "symbol_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_todo",
+            "description": "Обновить рабочий чек-лист шагов задачи (закрепляется в контексте, чтобы не терять план).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "description": "Список шагов вида [{step: '...', status: 'done|in_progress|pending'}]",
+                    },
+                },
+                "required": ["items"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "mcp_call_tool",
+            "description": "Вызвать инструмент подключённого локального MCP-сервера.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "server": {"type": "string", "description": "Имя MCP-сервера"},
+                    "tool_name": {"type": "string", "description": "Имя инструмента MCP"},
+                    "arguments": {"type": "object", "description": "Аргументы вызова"},
+                },
+                "required": ["server", "tool_name"],
+            },
+        },
+    },
 ]
 
 _MUTATING_TOOLS = frozenset({"edit_project_file", "run_project_tests", "uia_click_control", "office_create_docx", "office_edit_docx", "office_create_xlsx", "office_edit_xlsx", "office_write_file", "run_powershell"})
@@ -451,6 +556,8 @@ class AgentOrchestrator:
         self.approval_fn = approval_fn
         self.playbook_store = playbook_store
         self.checkpoint_store_dir = checkpoint_store_dir
+        self._todo_items = []
+        self._hook_manager = None
 
     def _emit(self, payload: dict):
         if self.on_event:
@@ -591,15 +698,39 @@ class AgentOrchestrator:
             checkpoints_out.append(cp["id"])
             old_text = args.get("old_text")
             new_text = str(args.get("new_text") or "")
+            patch_strategy = "full_write"
             if old_text:
-                if str(old_text) not in before:
-                    return {"ok": False, "error": f"Фрагмент old_text не найден в {rel}", "checkpoint_id": cp["id"]}
-                after = before.replace(str(old_text), new_text, 1)
+                patched = code_patcher.apply_smart_patch(before, str(old_text), new_text)
+                if not patched.get("ok"):
+                    return {"ok": False, "error": patched.get("error") or f"Фрагмент old_text не найден в {rel}", "checkpoint_id": cp["id"]}
+                after = patched["content"]
+                patch_strategy = patched.get("strategy", "exact")
             else:
                 after = new_text
+            existed_before = os.path.isfile(full)
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "w", encoding="utf-8") as f:
                 f.write(after)
+            verify = code_patcher.verify_file_syntax(full)
+            syn_err = "" if verify.get("ok") else str(verify.get("error") or "Ошибка синтаксиса")
+            if syn_err:
+                # Авто-откат сломанной правки, чтобы не оставлять битый файл на диске
+                if existed_before:
+                    with open(full, "w", encoding="utf-8") as f:
+                        f.write(before)
+                else:
+                    try:
+                        os.remove(full)
+                    except OSError:
+                        pass
+                return {
+                    "ok": False,
+                    "path": rel,
+                    "checkpoint_id": cp["id"],
+                    "rolled_back": True,
+                    "syntax_error": syn_err,
+                    "error": f"Правка автоматически откачена из-за синтаксической ошибки: {syn_err}",
+                }
             diff_txt = "".join(
                 difflib.unified_diff(
                     before.splitlines(keepends=True),
@@ -610,13 +741,18 @@ class AgentOrchestrator:
             )
             diffs_out.append({"path": rel, "diff": diff_txt})
             self._emit({"t": "diff", "path": rel, "diff": diff_txt})
-            syn_err = _check_py_syntax(full)
+            if self._hook_manager is not None:
+                try:
+                    self._hook_manager.emit("on_file_edit", {"path": rel, "strategy": patch_strategy}, explicit_consent=allow_mutations)
+                except Exception:
+                    pass
             return {
-                "ok": not bool(syn_err),
+                "ok": True,
                 "path": rel,
                 "checkpoint_id": cp["id"],
+                "patch_strategy": patch_strategy,
                 "diff": diff_txt[:4000],
-                "syntax_error": syn_err,
+                "syntax_error": "",
             }
 
         if name == "run_project_tests":
@@ -743,6 +879,125 @@ class AgentOrchestrator:
                 cwd=self.project_root or None,
             )
 
+
+        if name == "glob_files":
+            if not self.project_root:
+                return {"ok": False, "error": "Папка проекта не выбрана."}
+            pat = str(args.get("pattern") or "*").strip()
+            max_res = max(1, min(200, int(args.get("max_results") or 60)))
+            skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mike_worktrees", "dist", "build"}
+            found = []
+            for cur_root, dirs, files in os.walk(self.project_root):
+                dirs[:] = [d for d in dirs if d not in skip_dirs]
+                for fn in files:
+                    full = os.path.join(cur_root, fn)
+                    rel = os.path.relpath(full, self.project_root).replace("\\", "/")
+                    if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(fn, pat):
+                        found.append(rel)
+                        if len(found) >= max_res:
+                            break
+                if len(found) >= max_res:
+                    break
+            return {"ok": True, "pattern": pat, "files": sorted(found), "count": len(found)}
+
+        if name == "grep_code":
+            if not self.project_root:
+                return {"ok": False, "error": "Папка проекта не выбрана."}
+            pat = str(args.get("pattern") or "").strip()
+            if not pat:
+                return {"ok": False, "error": "Укажите шаблон поиска."}
+            gfilter = str(args.get("glob_filter") or "*").strip()
+            ctx_n = max(0, min(5, int(args.get("context_lines") if args.get("context_lines") is not None else 2)))
+            try:
+                rx = re.compile(pat, re.IGNORECASE)
+            except re.error as exc:
+                return {"ok": False, "error": f"Некорректная регулярка: {exc}"}
+            skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mike_worktrees"}
+            matches = []
+            for cur_root, dirs, files in os.walk(self.project_root):
+                dirs[:] = [d for d in dirs if d not in skip_dirs]
+                for fn in files:
+                    full = os.path.join(cur_root, fn)
+                    rel = os.path.relpath(full, self.project_root).replace("\\", "/")
+                    if gfilter != "*" and not (fnmatch.fnmatch(rel, gfilter) or fnmatch.fnmatch(fn, gfilter)):
+                        continue
+                    try:
+                        if os.path.getsize(full) > 512_000:
+                            continue
+                        with open(full, "r", encoding="utf-8", errors="ignore") as f:
+                            flines = f.read().splitlines()
+                    except OSError:
+                        continue
+                    for idx, line in enumerate(flines):
+                        if rx.search(line):
+                            lo = max(0, idx - ctx_n)
+                            hi = min(len(flines), idx + ctx_n + 1)
+                            snippet = "\n".join(f"{j + 1}: {flines[j]}" for j in range(lo, hi))
+                            matches.append({"path": rel, "line": idx + 1, "snippet": snippet[:500]})
+                            if len(matches) >= 40:
+                                return {"ok": True, "matches": matches, "truncated": True}
+            return {"ok": True, "matches": matches, "truncated": False}
+
+        if name == "read_symbol":
+            if not self.project_root:
+                return {"ok": False, "error": "Папка проекта не выбрана."}
+            sym = str(args.get("symbol_name") or "").strip()
+            if not sym:
+                return {"ok": False, "error": "Укажите имя символа (функции или класса)."}
+            try:
+                full = _safe_project_path(self.project_root, args.get("path", ""))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+            if not os.path.isfile(full):
+                return {"ok": False, "error": f"Файл не найден: {args.get('path')}"}
+            with open(full, "r", encoding="utf-8", errors="replace") as f:
+                src_text = f.read()
+            lines = src_text.splitlines()
+            if full.lower().endswith(".py"):
+                try:
+                    tree = ast.parse(src_text)
+                    for node in ast.walk(tree):
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == sym:
+                            s_ln = max(1, int(node.lineno))
+                            e_ln = min(len(lines), int(getattr(node, "end_lineno", s_ln + 40)))
+                            numbered = "\n".join(f"{i}: {lines[i - 1]}" for i in range(s_ln, e_ln + 1))
+                            return {"ok": True, "path": os.path.relpath(full, self.project_root).replace("\\", "/"), "symbol": sym, "start_line": s_ln, "end_line": e_ln, "code": numbered[:8000]}
+                except SyntaxError:
+                    pass
+            # Regex fallback для JS/TS/других языков
+            pat = re.compile(rf"\b(?:def|class|function|async\s+function)\s+{re.escape(sym)}\b")
+            for idx, ln in enumerate(lines):
+                if pat.search(ln):
+                    e_ln = min(len(lines), idx + 50)
+                    numbered = "\n".join(f"{i + 1}: {lines[i]}" for i in range(idx, e_ln))
+                    return {"ok": True, "path": os.path.relpath(full, self.project_root).replace("\\", "/"), "symbol": sym, "start_line": idx + 1, "end_line": e_ln, "code": numbered[:8000]}
+            return {"ok": False, "error": f"Символ «{sym}» не найден в {args.get('path')}"}
+
+        if name == "update_todo":
+            raw_items = args.get("items") or []
+            clean_items = []
+            for it in raw_items[:20]:
+                if isinstance(it, dict) and str(it.get("step") or "").strip():
+                    st = str(it.get("status") or "pending").strip().lower()
+                    if st not in ("done", "in_progress", "pending"):
+                        st = "pending"
+                    clean_items.append({"step": str(it["step"]).strip()[:200], "status": st})
+            self._todo_items = clean_items
+            self._emit({"t": "todo", "items": clean_items})
+            return {"ok": True, "items": clean_items, "count": len(clean_items)}
+
+        if name == "mcp_call_tool":
+            srv = str(args.get("server") or "").strip()
+            t_nm = str(args.get("tool_name") or "").strip()
+            t_args = args.get("arguments") if isinstance(args.get("arguments"), dict) else {}
+            try:
+                import mcp_connectors
+                if hasattr(mcp_connectors, "call_tool"):
+                    return mcp_connectors.call_tool(srv, t_nm, t_args)
+                return {"ok": False, "error": "MCP-коннектор не содержит активной функции call_tool."}
+            except Exception as exc:
+                return {"ok": False, "error": f"Ошибка вызова MCP {srv}.{t_nm}: {exc}"}
+
         if name == "search_playbooks":
             if self.playbook_store is None:
                 return {"ok": True, "items": []}
@@ -800,8 +1055,17 @@ class AgentOrchestrator:
         taint_sources = []
         step_limit = max(1, min(int(max_steps or 8), 16))
 
+        recent_sigs = []
+        sig_counts = {}
         for step_idx in range(1, step_limit + 1):
-            messages = compact_messages(messages, max_chars=context_max_chars, keep_recent=6)
+            edited_paths = [d.get("path", "") for d in diffs if d.get("path")]
+            messages = compact_messages(
+                messages,
+                max_chars=context_max_chars,
+                keep_recent=6,
+                todo_items=self._todo_items,
+                edited_files=edited_paths,
+            )
             res = self.chat_fn(messages, tools=ORCHESTRATOR_TOOLS, model=chosen_model)
             msg = (res.get("message") or {}) if isinstance(res, dict) else {}
             content = str(msg.get("content") or "").strip()
@@ -821,16 +1085,53 @@ class AgentOrchestrator:
                         targs = json.loads(targs)
                     except Exception:
                         targs = {}
+
+                # Loop Guard: защита от зацикливания 4B/9B на одном и том же вызове
+                call_sig = f"{tname}:{json.dumps(targs, sort_keys=True, ensure_ascii=False)}"
+                sig_counts[call_sig] = sig_counts.get(call_sig, 0) + 1
+                is_loop = (recent_sigs and recent_sigs[-1] == call_sig) or sig_counts[call_sig] >= 3
+                recent_sigs.append(call_sig)
+                if is_loop:
+                    tout = {
+                        "ok": False,
+                        "loop_detected": True,
+                        "error": f"Обнаружен повтор одинакового вызова {tname}. Не повторяй его — прочитай контекст через grep_code/read_symbol или измени подход.",
+                    }
+                    self._emit({"t": "tool_result", "name": tname, "ok": False, "step": step_idx, "loop_detected": True})
+                    steps.append({"step": step_idx, "tool": tname, "args": targs, "result": tout})
+                    messages.append({"role": "tool", "name": tname, "content": json.dumps(tout, ensure_ascii=False)})
+                    continue
+
+                # PreToolUse hook
+                hook_blocked = ""
+                if self._hook_manager is not None:
+                    try:
+                        h_res = self._hook_manager.emit("before_tool", {"tool": tname, "args": targs}, explicit_consent=allow_mutations)
+                        for hr in h_res:
+                            if hr.get("blocked"):
+                                hook_blocked = str(hr.get("reason") or f"Заблокировано хуком {hr.get('hook_id')}")
+                                break
+                    except Exception:
+                        pass
+
                 self._emit({"t": "tool", "name": tname, "args": targs, "step": step_idx})
-                tout = self._dispatch_tool(
-                    tname,
-                    targs,
-                    allow_mutations=allow_mutations,
-                    diffs_out=diffs,
-                    checkpoints_out=cp_ids,
-                    test_command_default=test_command,
-                    tainted=tainted,
-                )
+                if hook_blocked:
+                    tout = {"ok": False, "blocked_by_hook": True, "error": hook_blocked}
+                else:
+                    tout = self._dispatch_tool(
+                        tname,
+                        targs,
+                        allow_mutations=allow_mutations,
+                        diffs_out=diffs,
+                        checkpoints_out=cp_ids,
+                        test_command_default=test_command,
+                        tainted=tainted,
+                    )
+                if self._hook_manager is not None:
+                    try:
+                        self._hook_manager.emit("after_tool", {"tool": tname, "ok": bool(tout.get("ok"))}, explicit_consent=allow_mutations)
+                    except Exception:
+                        pass
                 if tname in _UNTRUSTED_READ_TOOLS and tout.get("ok"):
                     tainted = True
                     taint_sources.append(tname)

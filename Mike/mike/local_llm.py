@@ -135,6 +135,28 @@ def list_models(*, timeout=3.0) -> list:
     ]
 
 
+
+GENERATION_PROFILES = {
+    "code": {"temperature": 0.1, "top_p": 0.9, "repeat_penalty": 1.08},
+    "tools": {"temperature": 0.1, "top_p": 0.9, "repeat_penalty": 1.08},
+    "analysis": {"temperature": 0.25, "top_p": 0.92, "repeat_penalty": 1.05},
+    "chat": {"temperature": 0.65, "top_p": 0.95, "repeat_penalty": 1.05},
+}
+
+
+def resolve_generation_options(profile: str = None, *, has_tools: bool = False, base_options: dict = None) -> dict:
+    """Собрать оптимальные параметры Ollama (temperature, top_p, repeat_penalty) под тип задачи."""
+    eff = dict(base_options or {})
+    prof_key = str(profile or "").strip().lower()
+    if not prof_key:
+        prof_key = "tools" if has_tools else "chat"
+    preset = GENERATION_PROFILES.get(prof_key, GENERATION_PROFILES["chat"])
+    for k, v in preset.items():
+        if k not in eff:
+            eff[k] = v
+    return eff
+
+
 def chat(messages, *, tools=None, options=None, on_text=None, cancel=None, timeout=None, model=None, think=False):
     """Сериализованный запрос генерации: очередь и сеть используют общий тайм-аут."""
     raw_timeout = config.OLLAMA_TIMEOUT if timeout is None else timeout
@@ -177,7 +199,7 @@ def _chat_unlocked(messages, *, tools=None, options=None, on_text=None, cancel=N
     if not math.isfinite(request_timeout) or request_timeout <= 0:
         raise LocalModelError("Тайм-аут запроса к Ollama должен быть положительным числом.")
     request_timeout = min(request_timeout, MAX_REQUEST_TIMEOUT)
-    eff_options = dict(options or {})
+    eff_options = resolve_generation_options(has_tools=bool(tools), base_options=options)
     eff_keep_alive = getattr(config, "OLLAMA_KEEP_ALIVE", "60s")
     try:
         import performance as _perf
