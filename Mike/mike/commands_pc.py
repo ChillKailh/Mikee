@@ -298,4 +298,13 @@ def pc_command(t: str, explicit_consent=False):
         import pc_modes
         res = pc_modes.virtual_desktop_action("desktop1")
         return res.get("message") or res.get("reason") or res.get("error") or "Не удалось вернуться на первый рабочий стол."
+    m_bg = re.search(r"(?:найди|поищи|открой)\s+(?:в\s+)?(?:фоновом\s+)?браузер[еа]\s+(.+)", t)
+    if m_bg:
+        import chrome_control
+        q = m_bg.group(1).strip()
+        res = chrome_control.background_browser_search(q, explicit_consent=bool(explicit_consent))
+        if not res.get("ok"):
+            return res.get("error") or "Не удалось выполнить поиск в фоновом браузере."
+        snippet = str(res.get("text") or "").strip()[:320]
+        return f"Нашёл в фоновом браузере ({res.get('title') or res.get('url')}): {snippet}" if snippet else (res.get("note") or "Открыто в фоновом браузере.")
     return None

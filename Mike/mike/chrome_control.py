@@ -539,3 +539,49 @@ def click_element(
     except Exception:
         return {"ok": False, "error": f"Неожиданный ответ CDP: {val}"}
     return parsed if isinstance(parsed, dict) else {"ok": False, "error": "Некорректный результат клика."}
+
+
+def background_browser_search(
+    query: str,
+    *,
+    port: int = DEFAULT_CDP_PORT,
+    explicit_consent: bool = False,
+    wait_sec: float = 2.0,
+) -> dict:
+    """Найти информацию через изолированный фоновый Chrome CDP, не перехватывая мышь на Рабочем столе 1."""
+    q = str(query or "").strip()
+    if not q:
+        return {"ok": False, "error": "Не указан поисковый запрос."}
+    import urllib.parse
+    import time
+
+    url = q if q.startswith(("http://", "https://")) else (
+        "https://duckduckgo.com/?q=" + urllib.parse.quote_plus(q)
+    )
+    if not cdp_is_running(port=port):
+        if not explicit_consent:
+            return {
+                "ok": False,
+                "needs_cdp": True,
+                "url": url,
+                "error": "Фоновый Chrome CDP не запущен. Разрешите запуск изолированного Chrome CDP.",
+            }
+        launched = launch_chrome_with_cdp(url=url, port=port, use_existing_session=False, explicit_consent=True)
+        if not launched.get("ok"):
+            return launched
+        time.sleep(min(4.0, max(0.5, float(wait_sec))))
+    else:
+        opened = new_tab(url, port=port)
+        if not opened.get("ok"):
+            return opened
+        time.sleep(min(3.0, max(0.3, float(wait_sec))))
+
+    extracted = extract_page_text("", port=port)
+    if not extracted.get("ok"):
+        return {"ok": True, "url": url, "text": "", "note": "Страница открыта в фоновом Chrome CDP."}
+    return {
+        "ok": True,
+        "url": extracted.get("url") or url,
+        "title": extracted.get("title") or "",
+        "text": str(extracted.get("text") or "")[:3000],
+    }

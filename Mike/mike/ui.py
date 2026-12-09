@@ -575,6 +575,41 @@ class Api:
     def ws_virtual_desktop(self, action):
         return workspace_bridge.virtual_desktop_action(str(action or ""))
 
+    def ws_save_pc_mode(self, mode_data):
+        return workspace_bridge.save_pc_mode(dict(mode_data or {}))
+
+    def ws_delete_pc_mode(self, mode_id):
+        return workspace_bridge.delete_pc_mode(str(mode_id or ""))
+
+    def ws_game_trigger_status(self):
+        return workspace_bridge.game_trigger_status()
+
+    def ws_game_trigger_toggle(self, enabled, watched_exes=None):
+        return workspace_bridge.game_trigger_toggle(bool(enabled), watched_exes=watched_exes)
+
+    def ws_ptt_status(self):
+        return workspace_bridge.ptt_status()
+
+    def ws_ptt_toggle(self, enabled, hotkey=None):
+        return workspace_bridge.ptt_toggle(bool(enabled), hotkey=hotkey, on_trigger=self._ui.on_dictate)
+
+    def ws_bg_browser_search(self, query):
+        consent = self._authorize_action("settings_save", [str(query or "")[:120]])
+        return workspace_bridge.bg_browser_search(str(query or ""), explicit_consent=bool(consent))
+
+    def ws_apply_issue_fix(self, fix_id):
+        consent = self._authorize_action("settings_save", [str(fix_id or "")[:80]])
+        return workspace_bridge.apply_issue_fix(str(fix_id or ""), explicit_consent=bool(consent))
+
+    def ws_add_custom_preset(self, category, name, description, body, triggers=None):
+        return workspace_bridge.add_custom_preset(category, name, description, body, triggers=triggers)
+
+    def ws_delete_custom_preset(self, category, item_id):
+        return workspace_bridge.delete_custom_preset(category, item_id)
+
+    def ws_import_preset_file(self, category, file_path):
+        return workspace_bridge.import_preset_file(category, file_path)
+
     def ws_run_plan_and_execute(self, goal, project_id=None, project_root="", model="", allow_mutations=False, test_command=""):
         consent = self._authorize_action("settings_save", [str(goal or "")[:120]]) if allow_mutations else False
         return workspace_bridge.run_plan_and_execute(

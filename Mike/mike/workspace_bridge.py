@@ -19,6 +19,7 @@ import skills
 import tts
 import vision
 import catalog_presets
+import hotkey_ptt
 import issue_watcher
 import pc_modes
 from workspace_store import WorkspaceStore
@@ -689,3 +690,68 @@ def apply_pc_mode(mode_id: str, *, explicit_consent: bool = False) -> dict:
 
 def virtual_desktop_action(action: str) -> dict:
     return pc_modes.virtual_desktop_action(str(action or ""))
+
+
+_PTT = None
+
+
+def get_ptt(on_trigger=None) -> hotkey_ptt.PushToTalkHotkey:
+    global _PTT
+    if _PTT is None:
+        _PTT = hotkey_ptt.PushToTalkHotkey(
+            hotkey=str(getattr(config, "PTT_HOTKEY", "Alt+M") or "Alt+M"),
+            on_trigger=on_trigger,
+        )
+    elif on_trigger is not None:
+        _PTT.on_trigger = on_trigger
+    return _PTT
+
+
+def ptt_status() -> dict:
+    return get_ptt().status()
+
+
+def ptt_toggle(enabled: bool, hotkey: str = None, *, on_trigger=None) -> dict:
+    p = get_ptt(on_trigger=on_trigger)
+    return p.start(hotkey=hotkey) if enabled else p.stop()
+
+
+def save_pc_mode(mode_data: dict) -> dict:
+    return pc_modes.save_mode(mode_data)
+
+
+def delete_pc_mode(mode_id: str) -> dict:
+    return pc_modes.delete_mode(str(mode_id or ""))
+
+
+def game_trigger_status() -> dict:
+    return pc_modes.get_game_trigger().status()
+
+
+def game_trigger_toggle(enabled: bool, watched_exes: list = None) -> dict:
+    return pc_modes.get_game_trigger().set_enabled(bool(enabled), watched_exes=watched_exes)
+
+
+def bg_browser_search(query: str, *, explicit_consent: bool = False) -> dict:
+    return chrome_control.background_browser_search(str(query or ""), explicit_consent=bool(explicit_consent))
+
+
+def apply_issue_fix(fix_id: str, *, explicit_consent: bool = False) -> dict:
+    return issue_watcher.apply_fix(str(fix_id or ""), explicit_consent=bool(explicit_consent))
+
+
+def add_custom_preset(category: str, name: str, description: str, body: str, *, triggers: list = None) -> dict:
+    cat = str(category or "").strip().lower()
+    if cat == "skills":
+        return catalog_presets.add_custom_skill(name, description, body, triggers=triggers)
+    if cat == "rules":
+        return catalog_presets.add_custom_rule(name, description, body)
+    return {"ok": False, "error": f"Неизвестная категория: {category}"}
+
+
+def delete_custom_preset(category: str, item_id: str) -> dict:
+    return catalog_presets.delete_custom_item(category, item_id)
+
+
+def import_preset_file(category: str, file_path: str) -> dict:
+    return catalog_presets.import_markdown_file(category, file_path)

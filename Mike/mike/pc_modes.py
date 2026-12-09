@@ -55,8 +55,14 @@ def list_modes(modes_file: str = None) -> list:
                 raw = json.load(f)
             if isinstance(raw, dict):
                 for k, v in raw.items():
-                    if isinstance(v, dict) and k in merged:
-                        merged[k].update(v)
+                    if isinstance(v, dict):
+                        if k in merged:
+                            merged[k].update(v)
+                        else:
+                            item = dict(v)
+                            item["id"] = str(k)
+                            item["custom"] = True
+                            merged[k] = item
         except Exception:
             pass
     return list(merged.values())
@@ -230,3 +236,153 @@ def virtual_desktop_action(action: str) -> dict:
         return {"ok": True, "action": act, "message": labels[act]}
     except Exception as exc:
         return {"ok": False, "action": act, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def save_mode(mode_data: dict, *, modes_file: str = None) -> dict:
+    """Создать или обновить пользовательский режим ПК (сохраняется в cache/pc_modes.json)."""
+    if not isinstance(mode_data, dict):
+        return {"ok": False, "error": "Ожидался объект настроек режима."}
+    raw_id = str(mode_data.get("id") or mode_data.get("name") or "").strip().lower()
+    mode_id = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in raw_id).strip("_")[:40]
+    if not mode_id:
+        return {"ok": False, "error": "Укажите название или идентификатор режима."}
+    name = str(mode_data.get("name") or mode_id).strip()[:80]
+    close_procs = [str(x).strip() for x in (mode_data.get("close_processes") or []) if str(x).strip()][:20]
+    launch_apps = [str(x).strip() for x in (mode_data.get("launch_apps") or []) if str(x).strip()][:20]
+    theme = str(mode_data.get("windows_theme") or "dark").strip().lower()
+    if theme not in ("dark", "light"):
+        theme = "dark"
+    record = {
+        "id": mode_id,
+        "name": name,
+        "description": str(mode_data.get("description") or f"Пользовательский режим «{name}».").strip()[:200],
+        "close_processes": close_procs,
+        "launch_apps": launch_apps,
+        "windows_theme": theme,
+        "mike_ui_theme": theme,
+        "unload_llm_vram": bool(mode_data.get("unload_llm_vram", False)),
+        "custom": mode_id not in DEFAULT_MODES,
+    }
+    path = modes_file or _MODES_FILE
+    with _LOCK:
+        existing = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    existing = loaded
+            except Exception:
+                existing = {}
+        existing[mode_id] = record
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(existing, f, ensure_ascii=False, indent=2)
+    return {"ok": True, "mode": record}
+
+
+def delete_mode(mode_id: str, *, modes_file: str = None) -> dict:
+    """Удалить пользовательский режим ПК (встроенные work/game/focus защищены)."""
+    key = str(mode_id or "").strip().lower()
+    if key in DEFAULT_MODES:
+        return {"ok": False, "error": "Встроенный режим нельзя удалить (его можно отредактировать)."}
+    path = modes_file or _MODES_FILE
+    with _LOCK:
+        if not os.path.isfile(path):
+            return {"ok": False, "error": "Режим не найден."}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+        except Exception:
+            existing = {}
+        if not isinstance(existing, dict) or key not in existing:
+            return {"ok": False, "error": "Режим не найден."}
+        del existing[key]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(existing, f, ensure_ascii=False, indent=2)
+    return {"ok": True, "deleted": key}
+
+
+DEFAULT_WATCHED_GAMES = [
+    "cs2.exe", "dota2.exe", "valorant.exe", "cyberpunk2077.exe",
+    "eldenring.exe", "gta5.exe", "witcher3.exe", "fortniteclient-win64-shipping.exe",
+]
+
+
+class GameAutoTrigger:
+    """Лёгкий фоновый триггер: при запуске игры автоматически выгружает LLM из VRAM RTX 4050."""
+
+    def __init__(self, watched_exes: list = None, *, interval_sec: float = 15.0):
+        self.watched_exes = [str(x).lower() for x in (watched_exes or DEFAULT_WATCHED_GAMES)]
+        self.interval_sec = max(5.0, float(interval_sec))
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+        self._enabled = False
+        self._last_detected_game = ""
+        self._unloaded_for_game = False
+
+    def status(self) -> dict:
+        with self._lock:
+            return {
+                "enabled": self._enabled,
+                "watched_exes": list(self.watched_exes),
+                "last_detected_game": self._last_detected_game,
+                "interval_sec": self.interval_sec,
+            }
+
+    def check_once(self, running_names: set = None) -> dict:
+        if running_names is None:
+            running_names = set()
+            try:
+                import psutil
+                for p in psutil.process_iter(["name"]):
+                    nm = str((p.info or {}).get("name") or "").lower()
+                    if nm:
+                        running_names.add(nm)
+            except Exception:
+                pass
+        found = next((g for g in self.watched_exes if g in running_names), "")
+        if found:
+            with self._lock:
+                already = self._unloaded_for_game and self._last_detected_game == found
+                self._last_detected_game = found
+                self._unloaded_for_game = True
+            if not already:
+                res = local_llm.unload_model()
+                return {"triggered": True, "game": found, "unload": res}
+            return {"triggered": False, "game": found, "already_unloaded": True}
+        with self._lock:
+            self._unloaded_for_game = False
+            self._last_detected_game = ""
+        return {"triggered": False, "game": ""}
+
+    def set_enabled(self, enabled: bool, *, watched_exes: list = None) -> dict:
+        with self._lock:
+            if watched_exes is not None:
+                self.watched_exes = [str(x).strip().lower() for x in watched_exes if str(x).strip()][:40]
+            if not enabled:
+                self._enabled = False
+                self._stop.set()
+                return self.status()
+            if self._enabled and self._thread and self._thread.is_alive():
+                return self.status()
+            self._enabled = True
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._loop, name="Mike-GameAutoTrigger", daemon=True)
+            self._thread.start()
+            return self.status()
+
+    def _loop(self):
+        while not self._stop.wait(self.interval_sec):
+            try:
+                self.check_once()
+            except Exception:
+                pass
+
+
+_GAME_TRIGGER = GameAutoTrigger()
+
+
+def get_game_trigger() -> GameAutoTrigger:
+    return _GAME_TRIGGER

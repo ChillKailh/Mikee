@@ -38,8 +38,8 @@ def _check_settings_overrides(settings_file: str = None) -> list:
             "severity": "info",
             "title": "Фоновое прослушивание микрофона (WAKE_ENABLED) включено",
             "detail": "Постоянный захват микрофона и VAD дополнительно нагружают CPU в простое.",
-            "solution": "Отключите WAKE_ENABLED в Настройках, если пользуетесь кнопкой микрофона вручную.",
-            "action": "open_settings",
+            "solution": "Нажмите «Применить эко-профиль» для отключения WAKE_ENABLED и снижения нагрузки.",
+            "action": "fix:apply_eco_settings",
         })
     if str(raw.get("PERFORMANCE_PROFILE") or "").lower() == "max":
         issues.append({
@@ -47,8 +47,8 @@ def _check_settings_overrides(settings_file: str = None) -> list:
             "severity": "info",
             "title": "Выбран максимальный профиль нагрузки (max)",
             "detail": "Профиль max держит модель в VRAM дольше (5 мин) и разрешает больше параллельных задач.",
-            "solution": "Для снижения шума и нагрузки на 16 ГБ RAM переключитесь на профиль eco или balanced.",
-            "action": "open_settings",
+            "solution": "Нажмите «Применить эко-профиль», чтобы переключить Mike в режим eco (keep_alive 60s).",
+            "action": "fix:apply_eco_settings",
         })
     return issues
 
@@ -166,8 +166,8 @@ def detect_issues(
             "severity": "info",
             "title": "Chrome CDP не активен",
             "detail": "Без CDP браузерные задачи работают ограниченно (нет прямого управления вкладками в фоне).",
-            "solution": "Запустите Chrome с флагом --remote-debugging-port=9222 или через кнопку фонового браузера Mike.",
-            "action": "open_customize",
+            "solution": "Нажмите «Запустить фоновый Chrome CDP», чтобы Mike мог искать в браузере в фоне.",
+            "action": "fix:launch_chrome_cdp",
         })
 
     # 6. Переопределения в settings.json
@@ -184,3 +184,61 @@ def detect_issues(
         "has_node": bool(shutil.which("node")),
         "issues": issues,
     }
+
+
+def apply_fix(fix_id: str, *, explicit_consent: bool = False, settings_file: str = None) -> dict:
+    """Выполнить безопасное авто-исправление найденной проблемы в один клик."""
+    fid = str(fix_id or "").strip().lower()
+    if fid.startswith("fix:"):
+        fid = fid[4:]
+
+    if fid == "unload_vram":
+        import local_llm
+        res = local_llm.unload_model()
+        return {"ok": bool(res.get("ok")), "fix_id": fid, "message": "Модель выгружена из VRAM." if res.get("ok") else str(res.get("error") or "Не удалось выгрузить.")}
+
+    if fid == "apply_eco_settings":
+        if not explicit_consent:
+            return {"ok": False, "fix_id": fid, "error": "Изменение settings.json требует подтверждения."}
+        path = settings_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+        data = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        data["WAKE_ENABLED"] = False
+        data["PERFORMANCE_PROFILE"] = "eco"
+        data["OLLAMA_KEEP_ALIVE"] = "60s"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        config.WAKE_ENABLED = False
+        config.PERFORMANCE_PROFILE = "eco"
+        config.OLLAMA_KEEP_ALIVE = "60s"
+        return {"ok": True, "fix_id": fid, "message": "Применён эко-профиль (WAKE_ENABLED=False, eco, keep_alive=60s)."}
+
+    if fid == "launch_chrome_cdp":
+        if not explicit_consent:
+            return {"ok": False, "fix_id": fid, "error": "Запуск фонового Chrome CDP требует подтверждения."}
+        import chrome_control
+        res = chrome_control.launch_chrome_with_cdp(url="about:blank", port=9222, use_existing_session=False, explicit_consent=True)
+        return {"ok": bool(res.get("ok")), "fix_id": fid, "message": "Фоновый Chrome CDP запущен." if res.get("ok") else str(res.get("error") or "Не удалось запустить Chrome CDP.")}
+
+    if fid == "clean_temp_cache":
+        tmp_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "tmp")
+        removed = 0
+        if os.path.isdir(tmp_dir):
+            for name in os.listdir(tmp_dir):
+                full = os.path.join(tmp_dir, name)
+                if os.path.isfile(full):
+                    try:
+                        os.remove(full)
+                        removed += 1
+                    except Exception:
+                        pass
+        return {"ok": True, "fix_id": fid, "removed": removed, "message": f"Очищено временных файлов: {removed}."}
+
+    return {"ok": False, "fix_id": fid, "error": f"Неизвестное авто-исправление: {fid}"}

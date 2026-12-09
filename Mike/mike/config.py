@@ -21,6 +21,8 @@ OVERLAY_STATES = ("listening", "thinking", "speaking")   # пока Mike гов�
 
 # Активация по слову
 WAKE_ENABLED = False
+PTT_ENABLED = True            # глобальная горячая клавиша Push-to-Talk (0% CPU в простое)
+PTT_HOTKEY = "Alt+M"          # комбинация Push-to-Talk ("Alt+M", "Ctrl+Space", "Ctrl+Alt+M")
 WAKE_WORDS = ["майк", "mike", "майкл", "маик", "майка", "мэйк", "майки", "майкс"]
 WAKE_MODEL = "tiny"           # быстрая модель для проверки «это Майк?»
 VAD_THRESHOLD = 0.45          # уверенность детектора речи (0..1); выше = строже, меньше ложных

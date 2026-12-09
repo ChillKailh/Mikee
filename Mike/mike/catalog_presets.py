@@ -218,6 +218,20 @@ SKILL_PRESETS = [
         "prompt": "Сначала напиши короткий тест, фиксирующий ожидаемое поведение, затем минимальную реализацию и прогони тесты.",
     },
     {
+        "id": "skill_author_skills_and_rules",
+        "name": "Создание навыков и правил (Skill & Rule Author)",
+        "description": "Обучает Mike самостоятельно проектировать, оформлять и добавлять новые навыки (SKILL.md) и правила (MIKE.md).",
+        "default_enabled": True,
+        "triggers": ["создай навык", "добавь навык", "новое правило", "создай правило", "skill.md", "mike.md"],
+        "prompt": (
+            "Когда пользователь просит создать новый навык или правило для Mike: "
+            "1) Сформулируй короткое понятное имя, 1 предложение описания, 3–6 триггерных слов (для навыка) "
+            "и компактную пошаговую инструкцию (до 120 слов, без воды, чтобы экономить контекст 4B/9B модели). "
+            "2) Для правил используй чёткие буллиты с проверяемыми ограничениями. "
+            "3) Сохраняй через catalog_presets.add_custom_skill(...) / add_custom_rule(...) или в формате Markdown с YAML-шапкой (name, description)."
+        ),
+    },
+    {
         "id": "skill_git_workflow",
         "name": "Git Workflow & Branch Finish",
         "description": "Проверка git diff, прогон тестов, чистый commit message, защита ветки main.",
@@ -273,6 +287,17 @@ RULE_PRESETS = [
         ),
     },
     {
+        "id": "rule_self_authoring_skills",
+        "name": "Как Mike создаёт и добавляет навыки и правила",
+        "description": "Стандарт создания собственных навыков (SKILL.md) и правил (MIKE.md) без раздувания промпта.",
+        "default_enabled": True,
+        "content": (
+            "- Новые навыки Mike должны содержать: короткое имя, описание, 3–6 триггеров и конкретный алгоритм действий до 120 слов.\n"
+            "- Новые правила Mike должны быть короткими, проверяемыми буллитами без общих фраз и дублей.\n"
+            "- Пользовательские навыки и правила добавляются через Customize («+ Создать» / импорт .md/.mdc) или catalog_presets.add_custom_skill / add_custom_rule."
+        ),
+    },
+    {
         "id": "rule_web_frontend",
         "name": "Web / Frontend (HTML/JS/TS)",
         "description": "Чистый валидный JS, экранирование HTML (защита от XSS), адаптивная вёрстка.",
@@ -290,6 +315,8 @@ def _default_state() -> dict:
         "skills": {s["id"]: bool(s["default_enabled"]) for s in SKILL_PRESETS},
         "rules": {r["id"]: bool(r["default_enabled"]) for r in RULE_PRESETS},
         "mcp": {m["id"]: bool(m["default_enabled"]) for m in MCP_PRESETS},
+        "custom_skills": [],
+        "custom_rules": [],
     }
 
 
@@ -304,8 +331,10 @@ def _load_state(state_file: str = None) -> dict:
                 for section in ("skills", "rules", "mcp"):
                     if isinstance(data.get(section), dict):
                         for k, v in data[section].items():
-                            if k in base[section]:
-                                base[section][k] = bool(v)
+                            base[section][k] = bool(v)
+                for csec in ("custom_skills", "custom_rules"):
+                    if isinstance(data.get(csec), list):
+                        base[csec] = [x for x in data[csec] if isinstance(x, dict) and x.get("id")]
         except Exception:
             pass
     return base
@@ -347,8 +376,19 @@ def get_catalog(state_file: str = None) -> dict:
             "description": s["description"],
             "triggers": list(s["triggers"]),
             "enabled": state["skills"].get(s["id"], False),
+            "custom": False,
         }
         for s in SKILL_PRESETS
+    ] + [
+        {
+            "id": s["id"],
+            "name": s.get("name", s["id"]),
+            "description": s.get("description", ""),
+            "triggers": list(s.get("triggers") or []),
+            "enabled": state["skills"].get(s["id"], True),
+            "custom": True,
+        }
+        for s in state.get("custom_skills", [])
     ]
 
     rule_items = [
@@ -358,8 +398,19 @@ def get_catalog(state_file: str = None) -> dict:
             "description": r["description"],
             "content": r["content"],
             "enabled": state["rules"].get(r["id"], False),
+            "custom": False,
         }
         for r in RULE_PRESETS
+    ] + [
+        {
+            "id": r["id"],
+            "name": r.get("name", r["id"]),
+            "description": r.get("description", ""),
+            "content": r.get("content", ""),
+            "enabled": state["rules"].get(r["id"], True),
+            "custom": True,
+        }
+        for r in state.get("custom_rules", [])
     ]
 
     return {
@@ -409,10 +460,109 @@ def get_active_rules_prompt(state_file: str = None) -> str:
     with _LOCK:
         state = _load_state(state_file)
     parts = []
-    active_rules = [r["content"] for r in RULE_PRESETS if state["rules"].get(r["id"])]
+    all_rules = list(RULE_PRESETS) + list(state.get("custom_rules", []))
+    all_skills = list(SKILL_PRESETS) + list(state.get("custom_skills", []))
+    active_rules = [r.get("content", "") for r in all_rules if state["rules"].get(r["id"]) and r.get("content")]
     if active_rules:
         parts.append("Активные правила Mike:\n" + "\n".join(active_rules))
-    active_skills = [f"- {s['name']}: {s['prompt']}" for s in SKILL_PRESETS if state["skills"].get(s["id"])]
+    active_skills = [f"- {s.get('name', s['id'])}: {s.get('prompt', '')}" for s in all_skills if state["skills"].get(s["id"]) and s.get("prompt")]
     if active_skills:
         parts.append("Активные навыки:\n" + "\n".join(active_skills))
     return "\n\n".join(parts)
+
+
+def _slug(prefix: str, text: str) -> str:
+    raw = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in str(text or "").strip().lower()).strip("_")
+    return f"{prefix}_{raw[:32] or 'custom'}"
+
+
+def add_custom_skill(name: str, description: str, prompt: str, *, triggers: list = None, state_file: str = None) -> dict:
+    """Добавить пользовательский навык Mike (сохраняется и сразу включается)."""
+    nm = str(name or "").strip()[:80]
+    pr = str(prompt or "").strip()[:2000]
+    if not nm or not pr:
+        return {"ok": False, "error": "Укажите название и инструкцию навыка."}
+    item_id = _slug("cskill", nm)
+    tr = [str(x).strip() for x in (triggers or []) if str(x).strip()][:12]
+    item = {
+        "id": item_id,
+        "name": nm,
+        "description": str(description or nm).strip()[:200],
+        "triggers": tr,
+        "prompt": pr,
+    }
+    with _LOCK:
+        state = _load_state(state_file)
+        state["custom_skills"] = [x for x in state["custom_skills"] if x.get("id") != item_id]
+        state["custom_skills"].append(item)
+        state["skills"][item_id] = True
+        _save_state(state, state_file)
+    return {"ok": True, "item": item}
+
+
+def add_custom_rule(name: str, description: str, content: str, *, state_file: str = None) -> dict:
+    """Добавить пользовательское правило MIKE.md (сохраняется и сразу включается)."""
+    nm = str(name or "").strip()[:80]
+    ct = str(content or "").strip()[:2000]
+    if not nm or not ct:
+        return {"ok": False, "error": "Укажите название и текст правила."}
+    item_id = _slug("crule", nm)
+    item = {
+        "id": item_id,
+        "name": nm,
+        "description": str(description or nm).strip()[:200],
+        "content": ct,
+    }
+    with _LOCK:
+        state = _load_state(state_file)
+        state["custom_rules"] = [x for x in state["custom_rules"] if x.get("id") != item_id]
+        state["custom_rules"].append(item)
+        state["rules"][item_id] = True
+        _save_state(state, state_file)
+    return {"ok": True, "item": item}
+
+
+def delete_custom_item(category: str, item_id: str, *, state_file: str = None) -> dict:
+    """Удалить пользовательский навык или правило."""
+    cat = str(category or "").strip().lower()
+    if cat not in ("skills", "rules"):
+        return {"ok": False, "error": "Удалять можно только пользовательские навыки или правила."}
+    csec = "custom_skills" if cat == "skills" else "custom_rules"
+    with _LOCK:
+        state = _load_state(state_file)
+        before = len(state[csec])
+        state[csec] = [x for x in state[csec] if x.get("id") != item_id]
+        state[cat].pop(item_id, None)
+        if len(state[csec]) == before:
+            return {"ok": False, "error": "Пользовательская запись не найдена."}
+        _save_state(state, state_file)
+    return {"ok": True, "deleted": item_id}
+
+
+def import_markdown_file(category: str, file_path: str, *, state_file: str = None) -> dict:
+    """Импортировать навык (SKILL.md) или правило (.md/.mdc/MIKE.md) с диска."""
+    cat = str(category or "").strip().lower()
+    if cat not in ("skills", "rules"):
+        return {"ok": False, "error": "Категория импорта должна быть skills или rules."}
+    p = os.path.abspath(str(file_path or "").strip())
+    if not os.path.isfile(p):
+        return {"ok": False, "error": f"Файл не найден: {file_path}"}
+    if os.path.getsize(p) > 65536:
+        return {"ok": False, "error": "Файл превышает лимит 64 КБ."}
+    with open(p, "r", encoding="utf-8", errors="replace") as f:
+        raw = f.read().strip()
+    name = os.path.splitext(os.path.basename(p))[0]
+    desc = f"Импортировано из {os.path.basename(p)}"
+    body = raw
+    if raw.startswith("---"):
+        parts = raw.split("---", 2)
+        if len(parts) == 3:
+            fm, body = parts[1], parts[2].strip()
+            for line in fm.splitlines():
+                if line.lower().startswith("name:"):
+                    name = line.split(":", 1)[1].strip().strip('"').strip("'") or name
+                elif line.lower().startswith("description:"):
+                    desc = line.split(":", 1)[1].strip().strip('"').strip("'") or desc
+    if cat == "skills":
+        return add_custom_skill(name, desc, body, state_file=state_file)
+    return add_custom_rule(name, desc, body, state_file=state_file)

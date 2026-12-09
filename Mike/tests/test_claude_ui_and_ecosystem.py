@@ -168,5 +168,88 @@ class TestClaudeUiContract(unittest.TestCase):
         self.assertEqual(missing, [], f"Missing Python API methods: {missing}")
 
 
+
+class TestSixRoadmapUpgrades(unittest.TestCase):
+    def test_custom_pc_mode_and_game_auto_trigger(self):
+        with tempfile.TemporaryDirectory() as d:
+            mf = os.path.join(d, "pc_modes.json")
+            res = pc_modes.save_mode({
+                "name": "Стрим",
+                "close_processes": ["telegram.exe"],
+                "launch_apps": ["obs64"],
+                "windows_theme": "dark",
+                "unload_llm_vram": True,
+            }, modes_file=mf)
+            self.assertTrue(res["ok"])
+            mid = res["mode"]["id"]
+            self.assertTrue(any(m["id"] == mid for m in pc_modes.list_modes(modes_file=mf)))
+            self.assertTrue(pc_modes.delete_mode(mid, modes_file=mf)["ok"])
+            self.assertFalse(pc_modes.delete_mode("work", modes_file=mf)["ok"])
+
+        gt = pc_modes.GameAutoTrigger(["cs2.exe"])
+        with mock.patch.object(pc_modes.local_llm, "unload_model", return_value={"ok": True}) as m_u:
+            r1 = gt.check_once({"explorer.exe", "cs2.exe"})
+            r2 = gt.check_once({"explorer.exe", "cs2.exe"})
+        self.assertTrue(r1["triggered"])
+        self.assertFalse(r2["triggered"])
+        m_u.assert_called_once()
+
+    def test_hotkey_ptt_parser_and_status(self):
+        import hotkey_ptt
+        self.assertIsNotNone(hotkey_ptt.parse_hotkey("Alt+M"))
+        self.assertIsNotNone(hotkey_ptt.parse_hotkey("Ctrl+Space"))
+        self.assertIsNone(hotkey_ptt.parse_hotkey("Invalid+Key"))
+        ptt = hotkey_ptt.PushToTalkHotkey("Alt+M")
+        st = ptt.status()
+        self.assertEqual(st["hotkey"], "Alt+M")
+        self.assertIn("Ctrl+Space", st["supported_hotkeys"])
+
+    def test_background_browser_search_uses_cdp(self):
+        import chrome_control
+        with mock.patch.object(chrome_control, "cdp_is_running", return_value=True),                 mock.patch.object(chrome_control, "new_tab", return_value={"ok": True}),                 mock.patch.object(chrome_control, "extract_page_text", return_value={"ok": True, "title": "Python Docs", "url": "https://docs.python.org", "text": "Python 3.13"}):
+            res = chrome_control.background_browser_search("python 3.13", explicit_consent=True, wait_sec=0.0)
+        self.assertTrue(res["ok"])
+        self.assertIn("Python 3.13", res["text"])
+
+    def test_issue_watcher_apply_fix_eco_and_vram(self):
+        saved_wake = config.WAKE_ENABLED
+        saved_prof = config.PERFORMANCE_PROFILE
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                sf = os.path.join(d, "settings.json")
+                denied = issue_watcher.apply_fix("apply_eco_settings", explicit_consent=False, settings_file=sf)
+                self.assertFalse(denied["ok"])
+                ok = issue_watcher.apply_fix("apply_eco_settings", explicit_consent=True, settings_file=sf)
+                self.assertTrue(ok["ok"])
+                saved = json.loads(Path(sf).read_text(encoding="utf-8"))
+                self.assertFalse(saved["WAKE_ENABLED"])
+                self.assertEqual(saved["PERFORMANCE_PROFILE"], "eco")
+        finally:
+            config.WAKE_ENABLED = saved_wake
+            config.PERFORMANCE_PROFILE = saved_prof
+
+    def test_self_authoring_rules_and_custom_skill_import(self):
+        with tempfile.TemporaryDirectory() as d:
+            sf = os.path.join(d, "customize.json")
+            prompt = catalog_presets.get_active_rules_prompt(state_file=sf)
+            self.assertIn("Создание навыков и правил", prompt)
+            self.assertIn("catalog_presets.add_custom_skill", prompt)
+
+            md_path = os.path.join(d, "SKILL.md")
+            Path(md_path).write_text("---\nname: FastAPI Helper\ndescription: Помощник FastAPI\n---\nИспользуй Pydantic v2.", encoding="utf-8")
+            imp = catalog_presets.import_markdown_file("skills", md_path, state_file=sf)
+            self.assertTrue(imp["ok"])
+            self.assertEqual(imp["item"]["name"], "FastAPI Helper")
+            self.assertIn("Pydantic v2", catalog_presets.get_active_rules_prompt(state_file=sf))
+
+            del_res = catalog_presets.delete_custom_item("skills", imp["item"]["id"], state_file=sf)
+            self.assertTrue(del_res["ok"])
+
+    def test_installer_spec_includes_all_new_modules(self):
+        spec = (MIKE_DIR.parent / "installer" / "mike.spec").read_text(encoding="utf-8")
+        for mod in ("catalog_presets", "issue_watcher", "pc_modes", "hotkey_ptt", "agent_orchestrator", "study_engine", "mike_helpers"):
+            self.assertIn(f'"{mod}"', spec)
+
+
 if __name__ == "__main__":
     unittest.main()

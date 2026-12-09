@@ -599,11 +599,50 @@ button { cursor: pointer; }
     <section class="view" id="view-routines">
       <div class="panel-scroll"><div class="panel-container">
         <div class="card">
-          <h3>Режимы ПК (голосом или в один клик)</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">Режимы ПК (голосом или в один клик)</h3>
+            <button class="btn btn-sm btn-primary" onclick="createCustomPcMode()">＋ Свой режим</button>
+          </div>
           <p style="font-size:12px;color:var(--muted);margin-bottom:10px">
             Скажи Mike: «включи режим работы», «включи режим игры» или «режим фокуса». Режим игры автоматически выгружает LLM из VRAM RTX 4050.
           </p>
           <div class="grid-3" id="pcModesGrid"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>🎮 Авто-триггер игр (освобождение VRAM)</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:8px">При запуске игры Mike сам выгружает модель из VRAM RTX 4050.</p>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+              <span id="gameTriggerStatus" style="font-size:12px;color:var(--muted)">Выкл</span>
+              <label class="switch">
+                <input type="checkbox" id="gameTriggerToggle" onchange="toggleGameTrigger(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <input class="input-full" id="gameTriggerExes" placeholder="cs2.exe, dota2.exe, cyberpunk2077.exe">
+          </div>
+          <div class="card">
+            <h3>🎤 Голосовой Push-to-Talk (0% CPU в простое)</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:8px">Нажми глобальную комбинацию из любой программы или игры.</p>
+            <div style="display:flex;align-items:center;gap:8px">
+              <select class="input-full" id="pttHotkeySelect">
+                <option value="Alt+M">Alt+M</option>
+                <option value="Ctrl+Space">Ctrl+Space</option>
+                <option value="Ctrl+Alt+M">Ctrl+Alt+M</option>
+                <option value="Ctrl+Shift+M">Ctrl+Shift+M</option>
+              </select>
+              <button class="btn btn-sm btn-primary" id="pttToggleBtn" onclick="togglePttHotkey()">Включить</button>
+            </div>
+            <div id="pttStatusText" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>🌐 Фоновый поиск в браузере (Chrome CDP, не мешая Рабочему столу 1)</h3>
+          <div style="display:flex;gap:8px">
+            <input class="input-full" id="bgSearchInput" placeholder="Что найти в фоновом браузере? (или URL)">
+            <button class="btn btn-primary" onclick="runBgBrowserSearch()">Найти в фоне</button>
+          </div>
+          <div id="bgSearchResult" style="font-size:12px;color:var(--muted);margin-top:8px;white-space:pre-wrap"></div>
         </div>
         <div class="card">
           <h3>Второй рабочий стол Windows 11 (Desktop 2)</h3>
@@ -1350,7 +1389,9 @@ async function refreshIssues(showToast) {
     } else {
       listEl.innerHTML = issues.map(it => {
         let actBtn = "";
-        if (it.action === "unload_vram") actBtn = `<button class="btn btn-sm btn-primary" onclick="unloadOllamaModel()">Выгрузить VRAM</button>`;
+        if (it.action === "unload_vram") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('unload_vram')">Выгрузить VRAM</button>`;
+        else if (it.action === "fix:apply_eco_settings") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('apply_eco_settings')">Применить eco</button>`;
+        else if (it.action === "fix:launch_chrome_cdp") actBtn = `<button class="btn btn-sm btn-primary" onclick="applyIssueFix('launch_chrome_cdp')">Запустить CDP</button>`;
         else if (it.action === "open_settings") actBtn = `<button class="btn btn-sm" onclick="switchTab('settings')">Настройки</button>`;
         else if (it.action === "open_customize") actBtn = `<button class="btn btn-sm" onclick="switchTab('customize')">Customize</button>`;
         else if (it.action === "open_activity") actBtn = `<button class="btn btn-sm" onclick="switchTab('activity')">Открыть</button>`;
@@ -1374,20 +1415,104 @@ function toggleIssuesDrawer() {
 }
 
 /* ── Routines, PC Modes & Virtual Desktop 2 ── */
+async function applyIssueFix(fixId) {
+  if (!api()) return;
+  const res = await api().ws_apply_issue_fix(fixId);
+  toast((res && (res.message || res.error)) || "Готово");
+  refreshIssues(false);
+}
+
 async function refreshRoutines() {
   if (!api()) return;
   const modes = await api().ws_list_pc_modes();
   const grid = document.getElementById("pcModesGrid");
   grid.innerHTML = (modes || []).map(m => `
     <div class="card" style="background:var(--bg);padding:12px">
-      <div style="font-weight:600;margin-bottom:4px">${escHtml(m.name)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <b>${escHtml(m.name)}</b>
+        ${m.custom ? `<button class="btn btn-sm btn-ghost" onclick="deleteCustomPcMode('${escHtml(m.id)}')">×</button>` : ""}
+      </div>
       <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">${escHtml(m.description)}</div>
       <button class="btn btn-sm btn-primary" onclick="applyPcMode('${escHtml(m.id)}')">Включить</button>
     </div>`).join("");
+
+  const gt = await api().ws_game_trigger_status();
+  if (gt) {
+    document.getElementById("gameTriggerToggle").checked = !!gt.enabled;
+    document.getElementById("gameTriggerStatus").textContent = gt.enabled ? "Активен (проверка раз в 15с)" : "Выкл";
+    document.getElementById("gameTriggerExes").value = (gt.watched_exes || []).join(", ");
+  }
+  const ptt = await api().ws_ptt_status();
+  if (ptt) {
+    document.getElementById("pttHotkeySelect").value = ptt.hotkey || "Alt+M";
+    document.getElementById("pttToggleBtn").textContent = ptt.enabled ? "Выключить" : "Включить";
+    document.getElementById("pttStatusText").textContent = ptt.enabled
+      ? `Активен: ${ptt.hotkey}`
+      : (ptt.error || "Выключен (нажми Включить для глобального хоткея)");
+  }
+
   const tasks = await api().ws_activity_list();
   document.getElementById("routinesActivityList").innerHTML = (tasks || []).length
     ? tasks.map(t => `<div class="preset-row"><div><b>${escHtml(t.title)}</b><div class="preset-meta">${escHtml(t.status)} · ${escHtml(t.summary || "")}</div></div></div>`).join("")
     : `<div style="color:var(--muted);font-size:12px">Пока нет выполненных фоновых задач.</div>`;
+}
+
+async function createCustomPcMode() {
+  if (!api()) return;
+  const name = prompt("Название режима (например: Учёба или Стрим):");
+  if (!name || !name.trim()) return;
+  const closeStr = prompt("Какие процессы закрыть (через запятую, например: steam.exe, discord.exe):", "") || "";
+  const launchStr = prompt("Какие программы открыть (через запятую, например: code, chrome):", "") || "";
+  const unload = confirm("Выгружать LLM из VRAM RTX 4050 при включении этого режима?");
+  const res = await api().ws_save_pc_mode({
+    name: name.trim(),
+    close_processes: closeStr.split(",").map(x => x.trim()).filter(Boolean),
+    launch_apps: launchStr.split(",").map(x => x.trim()).filter(Boolean),
+    windows_theme: "dark",
+    unload_llm_vram: unload,
+  });
+  toast((res && res.ok) ? "Режим сохранён" : ((res && res.error) || "Ошибка"));
+  refreshRoutines();
+}
+
+async function deleteCustomPcMode(id) {
+  if (!api()) return;
+  await api().ws_delete_pc_mode(id);
+  toast("Режим удалён");
+  refreshRoutines();
+}
+
+async function toggleGameTrigger(enabled) {
+  if (!api()) return;
+  const raw = (document.getElementById("gameTriggerExes").value || "").split(",").map(x => x.trim()).filter(Boolean);
+  await api().ws_game_trigger_toggle(!!enabled, raw.length ? raw : null);
+  toast(enabled ? "Авто-триггер игр включён" : "Авто-триггер игр выключен");
+  refreshRoutines();
+}
+
+let pttEnabledUi = false;
+async function togglePttHotkey() {
+  if (!api()) return;
+  const st = await api().ws_ptt_status();
+  pttEnabledUi = !(st && st.enabled);
+  const hk = document.getElementById("pttHotkeySelect").value || "Alt+M";
+  const res = await api().ws_ptt_toggle(pttEnabledUi, hk);
+  toast((res && res.ok) ? (pttEnabledUi ? `Push-to-Talk включён (${hk})` : "Push-to-Talk выключен") : ((res && res.error) || "Недоступно"));
+  refreshRoutines();
+}
+
+async function runBgBrowserSearch() {
+  if (!api()) return;
+  const q = (document.getElementById("bgSearchInput").value || "").trim();
+  if (!q) return;
+  const out = document.getElementById("bgSearchResult");
+  out.textContent = "Ищу в фоновом Chrome CDP…";
+  const res = await api().ws_bg_browser_search(q);
+  if (res && res.ok) {
+    out.textContent = (res.title ? res.title + "\n" : "") + (res.text || res.note || "Готово");
+  } else {
+    out.textContent = (res && res.error) || "Не удалось выполнить поиск";
+  }
 }
 
 async function applyPcMode(modeId) {
@@ -1449,23 +1574,70 @@ async function renderCustomizeBody() {
   }
   const cat = cachedCatalog || { skills: [], rules: [], mcp: [] };
   const items = cat[customizeSubtab] || [];
-  el.innerHTML = `<div class="card">${items.map(it => {
+  const toolbar = (customizeSubtab === "skills" || customizeSubtab === "rules")
+    ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px;color:var(--muted)">Mike сам знает формат навыков и правил — можно создать вручную или импортировать .md / .mdc</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="createCustomPreset('${customizeSubtab}')">＋ Создать</button>
+          <button class="btn btn-sm" onclick="importPresetFile('${customizeSubtab}')">📥 Импорт .md/.mdc</button>
+        </div>
+      </div>`
+    : "";
+  el.innerHTML = `<div class="card">${toolbar}${items.map(it => {
     const rtBadge = customizeSubtab === "mcp"
       ? (it.runtime_available
           ? `<span class="badge-ok">● среда ${escHtml(it.runtime)} готова</span>`
           : `<span class="badge-warn">● нужна среда ${escHtml(it.runtime)} (${escHtml(it.install_hint)})</span>`)
+      : (it.custom ? `<span class="badge-ok">● свой</span>` : "");
+    const delBtn = it.custom
+      ? `<button class="btn btn-sm btn-ghost" title="Удалить" onclick="deleteCustomPreset('${customizeSubtab}','${escHtml(it.id)}')">×</button>`
       : "";
     return `<div class="preset-row">
       <div>
         <b>${escHtml(it.name)}</b> ${rtBadge}
         <div class="preset-meta">${escHtml(it.description)}</div>
       </div>
-      <label class="switch">
-        <input type="checkbox" ${it.enabled ? "checked" : ""} onchange="togglePreset('${customizeSubtab}','${escHtml(it.id)}',this.checked)">
-        <span class="slider"></span>
-      </label>
+      <div style="display:flex;align-items:center;gap:6px">
+        ${delBtn}
+        <label class="switch">
+          <input type="checkbox" ${it.enabled ? "checked" : ""} onchange="togglePreset('${customizeSubtab}','${escHtml(it.id)}',this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
     </div>`;
   }).join("")}</div>`;
+}
+
+async function createCustomPreset(category) {
+  if (!api()) return;
+  const label = category === "skills" ? "навыка" : "правила";
+  const name = prompt(`Название нового ${label}:`);
+  if (!name || !name.trim()) return;
+  const desc = prompt(`Короткое описание ${label}:`, name.trim()) || name.trim();
+  const body = prompt(category === "skills" ? "Пошаговая инструкция навыка (до 120 слов):" : "Текст правила (буллитами):");
+  if (!body || !body.trim()) return;
+  const triggers = category === "skills"
+    ? (prompt("Триггерные слова через запятую (опционально):", "") || "").split(",").map(x => x.trim()).filter(Boolean)
+    : [];
+  const res = await api().ws_add_custom_preset(category, name.trim(), desc.trim(), body.trim(), triggers);
+  toast((res && res.ok) ? "Сохранено и включено" : ((res && res.error) || "Ошибка"));
+  await refreshCustomize();
+}
+
+async function importPresetFile(category) {
+  if (!api()) return;
+  const path = prompt("Путь к файлу SKILL.md / MIKE.md / .mdc на диске:");
+  if (!path || !path.trim()) return;
+  const res = await api().ws_import_preset_file(category, path.trim());
+  toast((res && res.ok) ? "Импортировано и включено" : ((res && res.error) || "Ошибка импорта"));
+  await refreshCustomize();
+}
+
+async function deleteCustomPreset(category, id) {
+  if (!api()) return;
+  await api().ws_delete_custom_preset(category, id);
+  toast("Удалено");
+  await refreshCustomize();
 }
 
 async function togglePreset(category, id, enabled) {
