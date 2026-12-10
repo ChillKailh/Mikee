@@ -470,7 +470,7 @@ class Mic:
                 raise
         self.rec = chunks
         try:
-            while (keyboard.is_pressed(hotkey) and not _listen_cancel.is_set()
+            while (is_hotkey_held(hotkey) and not _listen_cancel.is_set()
                    and not _voice_shutdown.is_set()):
                 _voice_shutdown.wait(0.03)
         finally:
@@ -481,6 +481,72 @@ class Mic:
                 finally:
                     temp.close()
         return np.concatenate(chunks) if chunks else np.zeros(0, dtype="float32")
+
+    def start_hold_recording(self) -> bool:
+        """Начать запись по удержанию кнопки микрофона в окне (Claude-style hold-to-talk)."""
+        if _voice_shutdown.is_set():
+            return False
+        with self._stream_lock:
+            if getattr(self, "_hold_active", False):
+                return True
+            chunks = []
+            temp = None
+            if self.stream is None:
+                temp = self._open()
+                try:
+                    temp.start()
+                except Exception:
+                    temp.close()
+                    raise
+            self._hold_chunks = chunks
+            self._hold_temp = temp
+            self._hold_active = True
+            self.rec = chunks
+            return True
+
+    def stop_hold_recording(self) -> np.ndarray:
+        """Остановить запись по отпусканию кнопки микрофона и вернуть аудио."""
+        with self._stream_lock:
+            active = getattr(self, "_hold_active", False)
+            chunks = getattr(self, "_hold_chunks", None) or []
+            temp = getattr(self, "_hold_temp", None)
+            self._hold_active = False
+            self._hold_chunks = None
+            self._hold_temp = None
+            self.rec = None
+        if temp is not None:
+            try:
+                temp.stop()
+            finally:
+                temp.close()
+        if not active or not chunks:
+            return np.zeros(0, dtype="float32")
+        return np.concatenate(chunks)
+
+
+_WIN_VK_MAP = {
+    "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75,
+    "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
+    "pause": 0x13, "scroll lock": 0x91, "insert": 0x2D, "home": 0x24, "end": 0x23,
+}
+
+
+def is_hotkey_held(hotkey: str) -> bool:
+    """Надёжно проверить удержание клавиши (WinAPI GetAsyncKeyState на Windows + fallback keyboard)."""
+    key = str(hotkey or "").strip().lower()
+    if not key or key == "off":
+        return False
+    import sys
+    if sys.platform == "win32" and key in _WIN_VK_MAP:
+        try:
+            import ctypes
+            return bool(ctypes.windll.user32.GetAsyncKeyState(_WIN_VK_MAP[key]) & 0x8000)
+        except Exception:
+            pass
+    try:
+        return bool(keyboard.is_pressed(hotkey))
+    except Exception:
+        return False
 
 
 mic = Mic()

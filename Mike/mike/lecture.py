@@ -60,7 +60,9 @@ class TranscriptionJob:
 
 
 class Recorder:
-    def __init__(self):
+    def __init__(self, out_dir: str = "", include_system: bool = True):
+        self.out_dir = str(out_dir or "").strip() or DATA_DIR
+        self.default_use_system = bool(include_system)
         self.running = False
         self.started = 0.0
         self.title = ""
@@ -83,24 +85,38 @@ class Recorder:
     def seconds(self) -> int:
         return int(time.time() - self.started) if self.running else 0
 
-    def start(self, title: str, use_mic: bool = True, use_system: bool = True) -> list:
+    def start(self, title: str = "Запись", use_mic: bool = True, use_system: bool = None) -> list:
         """Начать запись. Нельзя запускать новый сеанс поверх незавершённых потоков."""
         with self._lock:
             if self.running or self._finalizing or any(thread.is_alive() for thread in self._threads):
                 raise RuntimeError("Предыдущая запись ещё не завершена.")
-            import soundcard as sc
-            os.makedirs(DATA_DIR, exist_ok=True)
+            eff_system = self.default_use_system if use_system is None else bool(use_system)
+            target_dir = self.out_dir or DATA_DIR
+            os.makedirs(target_dir, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             sources = []
+            sc = None
+            try:
+                import soundcard as _sc
+                sc = _sc
+            except Exception as e:
+                self.errors.append(f"soundcard: {e}")
             if use_mic:
-                try:
-                    sources.append(("mic", sc.default_microphone()))
-                except Exception as e:
-                    self.errors.append(f"микрофон: {e}")
-            if use_system:
+                if sc is not None:
+                    try:
+                        sources.append(("mic", sc.default_microphone(), "soundcard"))
+                    except Exception as e:
+                        self.errors.append(f"микрофон (soundcard): {e}")
+                if not any(s[0] == "mic" for s in sources):
+                    try:
+                        import sounddevice as _sd  # noqa: F401
+                        sources.append(("mic", None, "sounddevice"))
+                    except Exception as e:
+                        self.errors.append(f"микрофон (sounddevice): {e}")
+            if eff_system and sc is not None:
                 try:
                     spk = sc.default_speaker()
-                    sources.append(("system", sc.get_microphone(id=str(spk.name), include_loopback=True)))
+                    sources.append(("system", sc.get_microphone(id=str(spk.name), include_loopback=True), "soundcard"))
                 except Exception as e:
                     self.errors.append(f"звук компьютера: {e}")
             if not sources:
@@ -110,14 +126,16 @@ class Recorder:
             self._stop = stop_event
             self.paths, self._threads = {}, []
             self.output_path = ""
-            self.title, self.started, self.running = title, time.time(), True
+            self.title, self.started, self.running = str(title or "Запись"), time.time(), True
             started = []
             try:
-                for name, dev in sources:
-                    path = os.path.join(DATA_DIR, f"{stamp}-{name}.wav")
+                for name, dev, backend in sources:
+                    path = os.path.join(target_dir, f"{stamp}-{name}.wav")
                     self.paths[name] = path
+                    target_fn = self._record if backend == "soundcard" else self._record_sounddevice
+                    args = (dev, path, name, stop_event) if backend == "soundcard" else (path, name, stop_event)
                     thread = threading.Thread(
-                        target=self._record, args=(dev, path, name, stop_event),
+                        target=target_fn, args=args,
                         name=f"Mike-record-{name}", daemon=True)
                     thread.start()
                     started.append(thread)
@@ -129,7 +147,7 @@ class Recorder:
                 self._threads = [thread for thread in started if thread.is_alive()]
                 self.running = bool(self._threads)
                 raise
-            return [name for name, _ in sources]
+            return [name for name, _, _ in sources]
 
     def _record(self, dev, path: str, name: str, stop_event):
         with wave.open(path, "wb") as w:
@@ -144,6 +162,21 @@ class Recorder:
                             data = rec.record(numframes=BLOCK)
                             mono = data.mean(axis=1) if data.ndim > 1 else data
                             w.writeframes((np.clip(mono, -1, 1) * 32767).astype(np.int16).tobytes())
+            except Exception as e:
+                self.errors.append(f"{name}: {type(e).__name__}: {e}")
+
+    def _record_sounddevice(self, path: str, name: str, stop_event):
+        import sounddevice as sd
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            try:
+                with sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=BLOCK) as stream:
+                    while not stop_event.is_set():
+                        data, _ = stream.read(BLOCK)
+                        mono = data.mean(axis=1) if data.ndim > 1 else data
+                        w.writeframes((np.clip(mono, -1, 1) * 32767).astype(np.int16).tobytes())
             except Exception as e:
                 self.errors.append(f"{name}: {type(e).__name__}: {e}")
 

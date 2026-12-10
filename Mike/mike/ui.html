@@ -85,9 +85,50 @@ svg.ico { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-wi
 }
 .chrome-pill:hover { background: var(--surface-2); color: var(--text); border-color: var(--border-soft); }
 .chrome-status {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
-  font-size: 11px; color: var(--muted-2);
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
+  font-size: 11.5px; color: var(--muted-2); border: 1px solid transparent;
+  background: transparent; border-radius: 999px; transition: .15s; cursor: default;
 }
+.chrome-status.clickable {
+  cursor: pointer; color: var(--text); background: rgba(217,119,87,.14);
+  border-color: rgba(217,119,87,.45);
+}
+.chrome-status.clickable:hover {
+  background: rgba(217,119,87,.24); border-color: var(--accent);
+}
+.ptt-mic-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
+  border-radius: 7px; border: 1px solid var(--border-soft); background: var(--surface-3);
+  color: var(--muted); font-size: 11.5px; transition: .12s; user-select: none; touch-action: none;
+}
+.ptt-mic-btn:hover { color: var(--text); border-color: var(--border); }
+.ptt-mic-btn.recording {
+  background: rgba(239,68,68,.2); border-color: #ef4444; color: #fecaca;
+  box-shadow: 0 0 0 2px rgba(239,68,68,.22);
+}
+.ptt-mic-btn.transcribing {
+  background: rgba(217,119,87,.18); border-color: var(--accent); color: var(--text);
+}
+.send-round.active-send { background: var(--accent); color: #fff; }
+.send-round.stop-mode { background: #dc2626; color: #fff; }
+.send-round.stop-mode:hover { background: #ef4444; }
+.claude-thinking-row {
+  display: flex; align-items: center; gap: 9px; padding: 10px 14px;
+  border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-soft);
+  color: var(--muted); font-size: 12.5px; width: fit-content; max-width: 100%;
+}
+.claude-spark {
+  display: inline-block; color: var(--accent); font-size: 15px; line-height: 1;
+  animation: claudeSpin 2.4s linear infinite;
+}
+@keyframes claudeSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.scroll-bottom-btn {
+  position: absolute; right: 26px; bottom: 156px; z-index: 15;
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); display: none;
+  align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.3);
+}
+.scroll-bottom-btn.visible { display: flex; }
 
 .workspace-body {
   flex: 1; display: flex; min-height: 0; padding: 0 10px 10px 10px; gap: 10px;
@@ -543,7 +584,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
       <button class="chrome-btn" onclick="navHistoryStep(1)" title="Вперёд">
         <svg class="ico" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
-      <span class="chrome-status"><span class="dot" id="statusDot"></span><span id="statusText">Готов</span></span>
+      <button class="chrome-status" id="statusChip" onclick="jumpToThinkingChat()" title="Статус Mike"><span class="dot" id="statusDot"></span><span id="statusText">Готов</span></button>
       <button class="pill pill-btn" id="issuesBadge" style="display:none" onclick="toggleIssuesDrawer()">⚠ Проблемы: 0</button>
       <span class="vram-chip-clean" id="vramHudChip" title="Видеопамять GPU и активная модель Ollama">
         <span id="vramHudText">VRAM · —</span>
@@ -686,9 +727,10 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
 
     <!-- ── Primary Chat / Code Session View ── -->
     <section class="view active" id="view-chat">
-      <div class="chat-scroll" id="chatScroll">
+      <div class="chat-scroll" id="chatScroll" onscroll="onChatScrollChange()">
         <div class="chat-container" id="chatMessages"></div>
       </div>
+      <button class="scroll-bottom-btn" id="scrollBottomBtn" onclick="scrollChatToBottom(true)" title="Вниз к последнему сообщению">↓</button>
 
       <div class="composer-wrap">
         <div class="composer-shell">
@@ -734,8 +776,12 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
           <div class="composer-box">
             <div class="attach-strip" id="attachStrip"></div>
             <div class="composer-input-row">
-              <textarea class="composer-input" id="promptInput" rows="1" placeholder="Опишите задачу или задайте вопрос" onkeydown="onPromptKey(event)" oninput="autoGrow(this)"></textarea>
-              <button class="send-round" id="sendBtn" onclick="sendPrompt()" title="Отправить (Enter)">↵</button>
+              <textarea class="composer-input" id="promptInput" rows="1" placeholder="Опишите задачу или задайте вопрос… (Enter — отправить, Shift+Enter — перенос)" onkeydown="onPromptKey(event)" oninput="autoGrow(this);syncSendButtonState()"></textarea>
+              <button class="ptt-mic-btn" id="pttMicBtn" onpointerdown="startHoldVoice(event)" onpointerup="stopHoldVoice(event)" onpointercancel="stopHoldVoice(event)" title="Зажми и говори — текст вставится в поле ввода (как в Claude)">
+                <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                <span id="pttMicLabel">Голос</span>
+              </button>
+              <button class="send-round" id="sendBtn" onclick="onSendOrStopClick()" title="Отправить (Enter)">↑</button>
             </div>
             <div class="composer-foot">
               <div class="composer-foot-left">
@@ -753,9 +799,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 <button class="btn btn-sm btn-ghost" onclick="understandScreenToChat()" title="Прочитать активное окно (OCR / Vision) и вставить контекст в чат" style="padding:3px 7px;font-size:11.5px">
                   Глянь экран
                 </button>
-                <button class="btn btn-sm btn-ghost" onclick="dictateNow()" title="Голосовой ввод" style="padding:3px 6px">
-                  <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-                </button>
+
                 <select class="select-clean" id="effortSelect" onchange="setEffortLevel(this.value)" title="Уровень рассуждений (/effort)">
                   <option value="low">Усилие: Низкое</option>
                   <option value="normal" selected>Усилие: Среднее</option>
@@ -1589,6 +1633,7 @@ function onControlHandoff(info) {
 
 /* ── Streaming (50ms + RAF throttled) ── */
 function onStreamStart(info) {
+  removeClaudeThinkingIndicator();
   streamingBuffer = "";
   const box = document.getElementById("chatMessages");
   if (!box) return;
@@ -1633,6 +1678,7 @@ function onStreamEnd(info) {
     streamingBubbleEl = null;
     streamingBuffer = "";
   }
+  removeClaudeThinkingIndicator();
   if (activeChatId) openChat(activeChatId);
   refreshUsageStats();
 }
@@ -1647,13 +1693,215 @@ function addMessage(msg) {
   legacyMessages.push(msg);
   renderMessages(legacyMessages);
 }
-function setStatus(name) {
+let thinkingChatId = null;
+let thinkingChatTitle = "";
+let currentMikeStatus = "idle";
+let thinkingElapsedTimer = null;
+let thinkingStartedAt = 0;
+
+function updateThinkingChipUi() {
+  const chip = document.getElementById("statusChip");
   const dot = document.getElementById("statusDot");
   const txt = document.getElementById("statusText");
   const map = { idle: "Готов", listening: "Слушаю…", thinking: "Думаю…", speaking: "Говорю…" };
-  if (txt) txt.textContent = map[name] || name || "Готов";
-  if (dot) dot.className = "dot" + (name && name !== "idle" ? " busy" : "");
+  const isBusy = currentMikeStatus === "thinking" || currentMikeStatus === "speaking";
+  const canJump = isBusy && !!thinkingChatId;
+  if (txt) txt.textContent = canJump ? ((map[currentMikeStatus] || "Думаю…") + " ↗") : (map[currentMikeStatus] || currentMikeStatus || "Готов");
+  if (dot) dot.className = "dot" + (currentMikeStatus && currentMikeStatus !== "idle" ? " busy" : "");
+  if (chip) {
+    chip.classList.toggle("clickable", canJump);
+    chip.title = canJump
+      ? ("Перейти в чат: " + (thinkingChatTitle || "активный запрос"))
+      : "Статус Mike";
+  }
+  syncSendButtonState();
 }
+
+function setStatus(name) {
+  currentMikeStatus = name || "idle";
+  if (currentMikeStatus === "idle") {
+    removeClaudeThinkingIndicator();
+  }
+  updateThinkingChipUi();
+}
+
+function jumpToThinkingChat() {
+  if (!thinkingChatId) return;
+  switchTab("chat");
+  openChat(thinkingChatId);
+  scrollChatToBottom(true);
+}
+
+function showClaudeThinkingIndicator() {
+  const box = document.getElementById("chatMessages");
+  if (!box) return;
+  removeClaudeThinkingIndicator();
+  thinkingStartedAt = Date.now();
+  const row = document.createElement("div");
+  row.className = "claude-thinking-row";
+  row.innerHTML = '<span class="claude-spark">✳</span><span class="claude-thinking-text">Mike думает…</span><button class="btn btn-sm btn-ghost" style="padding:1px 7px;font-size:11px;margin-left:6px" onclick="stopRun()">Стоп (Esc)</button>';
+  box.appendChild(row);
+  scrollChatToBottom(false);
+  thinkingElapsedTimer = setInterval(() => {
+    const el = document.querySelector(".claude-thinking-row .claude-thinking-text");
+    if (!el) return;
+    const sec = Math.max(1, Math.floor((Date.now() - thinkingStartedAt) / 1000));
+    el.textContent = `Mike думает… ${sec}с`;
+  }, 1000);
+}
+
+function removeClaudeThinkingIndicator() {
+  if (thinkingElapsedTimer) { clearInterval(thinkingElapsedTimer); thinkingElapsedTimer = null; }
+  const row = document.querySelector(".claude-thinking-row");
+  if (row) row.remove();
+}
+
+function syncSendButtonState() {
+  const btn = document.getElementById("sendBtn");
+  const inp = document.getElementById("promptInput");
+  if (!btn) return;
+  const isBusy = currentMikeStatus === "thinking" || currentMikeStatus === "speaking";
+  if (isBusy) {
+    btn.className = "send-round stop-mode";
+    btn.textContent = "■";
+    btn.title = "Остановить генерацию (Esc)";
+  } else {
+    const hasText = !!(inp && inp.value.trim()) || (Array.isArray(pendingAttachments) && pendingAttachments.length > 0);
+    btn.className = "send-round" + (hasText ? " active-send" : "");
+    btn.textContent = "↑";
+    btn.title = "Отправить (Enter)";
+  }
+}
+
+function onSendOrStopClick() {
+  if (currentMikeStatus === "thinking" || currentMikeStatus === "speaking") {
+    stopRun();
+  } else {
+    sendPrompt();
+  }
+}
+
+let chatPinnedBottom = true;
+function onChatScrollChange() {
+  const sc = document.getElementById("chatScroll");
+  const btn = document.getElementById("scrollBottomBtn");
+  if (!sc) return;
+  const dist = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+  chatPinnedBottom = dist < 80;
+  if (btn) btn.classList.toggle("visible", !chatPinnedBottom && sc.scrollHeight > sc.clientHeight + 120);
+}
+function scrollChatToBottom(force) {
+  const sc = document.getElementById("chatScroll");
+  if (!sc) return;
+  if (force || chatPinnedBottom) {
+    sc.scrollTop = sc.scrollHeight;
+    chatPinnedBottom = true;
+    const btn = document.getElementById("scrollBottomBtn");
+    if (btn) btn.classList.remove("visible");
+  }
+}
+
+/* ── Claude-style Hold-to-Talk Voice Input ── */
+let pttHolding = false;
+let pttPointerId = null;
+let pttTimer = null;
+let pttStartedAt = 0;
+
+function insertTextIntoPrompt(text) {
+  const inp = document.getElementById("promptInput");
+  if (!inp || !text) return;
+  const clean = String(text).trim();
+  if (!clean) return;
+  const start = typeof inp.selectionStart === "number" ? inp.selectionStart : inp.value.length;
+  const end = typeof inp.selectionEnd === "number" ? inp.selectionEnd : inp.value.length;
+  const before = inp.value.slice(0, start);
+  const after = inp.value.slice(end);
+  const sepBefore = (before && !/\s$/.test(before)) ? " " : "";
+  const sepAfter = (after && !/^\s/.test(after)) ? " " : "";
+  inp.value = before + sepBefore + clean + sepAfter + after;
+  const caret = (before + sepBefore + clean).length;
+  inp.focus();
+  try { inp.setSelectionRange(caret, caret); } catch (_) {}
+  autoGrow(inp);
+  syncSendButtonState();
+}
+
+async function startHoldVoice(ev) {
+  if (ev) ev.preventDefault();
+  if (pttHolding || !api() || !api().ptt_hold_start) return;
+  const btn = document.getElementById("pttMicBtn");
+  const lbl = document.getElementById("pttMicLabel");
+  pttHolding = true;
+  pttStartedAt = Date.now();
+  if (btn && ev && ev.pointerId !== undefined && btn.setPointerCapture) {
+    pttPointerId = ev.pointerId;
+    try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
+  }
+  if (btn) btn.classList.add("recording");
+  if (lbl) lbl.textContent = "0:00";
+  pttTimer = setInterval(() => {
+    const sec = Math.floor((Date.now() - pttStartedAt) / 1000);
+    if (lbl) lbl.textContent = `0:${String(sec).padStart(2, "0")}`;
+  }, 250);
+  const res = await api().ptt_hold_start();
+  if (!res || !res.ok) {
+    pttHolding = false;
+    if (pttTimer) { clearInterval(pttTimer); pttTimer = null; }
+    if (btn) btn.classList.remove("recording");
+    if (lbl) lbl.textContent = "Голос";
+    toast((res && res.error) || "Не удалось включить микрофон");
+  }
+}
+
+async function stopHoldVoice(ev) {
+  if (!pttHolding) return;
+  pttHolding = false;
+  if (pttTimer) { clearInterval(pttTimer); pttTimer = null; }
+  const btn = document.getElementById("pttMicBtn");
+  const lbl = document.getElementById("pttMicLabel");
+  if (btn && pttPointerId !== null && btn.releasePointerCapture) {
+    try { btn.releasePointerCapture(pttPointerId); } catch (_) {}
+  }
+  pttPointerId = null;
+  if (btn) {
+    btn.classList.remove("recording");
+    btn.classList.add("transcribing");
+  }
+  if (lbl) lbl.textContent = "…";
+  try {
+    const res = api() && api().ptt_hold_stop ? await api().ptt_hold_stop() : null;
+    if (res && res.ok && res.text) {
+      insertTextIntoPrompt(res.text);
+    } else if (res && res.error) {
+      toast(res.error);
+    }
+  } finally {
+    if (btn) btn.classList.remove("transcribing");
+    if (lbl) lbl.textContent = "Голос";
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    const drawer = document.getElementById("issuesDrawer");
+    if (drawer && drawer.classList.contains("open")) {
+      drawer.classList.remove("open");
+      return;
+    }
+    if (currentMikeStatus === "thinking" || currentMikeStatus === "speaking") {
+      stopRun();
+    }
+  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "n") && !e.shiftKey) {
+    e.preventDefault();
+    newChat(modeCategory(topMode));
+    const inp = document.getElementById("promptInput");
+    if (inp) inp.focus();
+  } else if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+    e.preventDefault();
+    const inp = document.getElementById("promptInput");
+    if (inp) inp.focus();
+  }
+});
 function setInfo(info) {
   if (!info) return;
   if (info.theme) document.body.setAttribute("data-theme", info.theme === "light" ? "light" : "dark");
@@ -1988,6 +2236,11 @@ async function sendPrompt() {
     const atts = pendingAttachments.slice();
     pendingAttachments = [];
     renderAttachments();
+    thinkingChatId = activeChatId;
+    const _chatObj = (allChats || []).find(c => c.id === activeChatId);
+    thinkingChatTitle = (_chatObj && _chatObj.title) ? _chatObj.title : text.slice(0, 42);
+    setStatus("thinking");
+    showClaudeThinkingIndicator();
     await api().ws_send_chat(activeChatId, text, activeProjectId, modelOverride, atts);
     await openChat(activeChatId);
     refreshUsageStats();
@@ -2738,9 +2991,20 @@ async function refreshSettings() {
     ? "Установлены: " + ((oll.models || []).map(m => m.name).join(", ") || "нет моделей")
     : ("Ollama недоступна: " + ((oll && oll.error) || ""));
   const ch = await api().ws_chrome_status();
-  document.getElementById("chromeVisionInfo").textContent = ch && ch.installed
+  let hkSummary = "";
+  if (api().ws_hotkey_status) {
+    try {
+      const hk = await api().ws_hotkey_status();
+      if (hk && hk.ok) {
+        const reg = hk.registered || {};
+        const fmt = (k, r) => `${String(k || "off").toUpperCase()}: ${(r && r.active) ? "активна" : (k === "off" ? "выкл" : "не перехвачена")}`;
+        hkSummary = ` · Клавиши: окно ${fmt(hk.window_key, reg.window)}, диктовка ${fmt(hk.dictate_hotkey, reg.dictate)}, голос ${fmt(hk.talk_hotkey, reg.talk)}`;
+      }
+    } catch (_) {}
+  }
+  document.getElementById("chromeVisionInfo").textContent = (ch && ch.installed
     ? ("Google Chrome найден · CDP: " + (ch.cdp_running ? "активен" : "выкл"))
-    : "Google Chrome не найден";
+    : "Google Chrome не найден") + hkSummary;
 }
 
 

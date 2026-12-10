@@ -82,6 +82,21 @@ class Api:
             threading.Thread(target=self._ui.on_dictate, daemon=True).start()
         return True
 
+    def ptt_hold_start(self):
+        if self._ui.on_ptt_start:
+            return self._ui.on_ptt_start()
+        return {"ok": False, "error": "Голосовой ввод недоступен"}
+
+    def ptt_hold_stop(self):
+        if self._ui.on_ptt_stop:
+            return self._ui.on_ptt_stop()
+        return {"ok": False, "text": "", "error": "Голосовой ввод недоступен"}
+
+    def ws_hotkey_status(self):
+        if self._ui.on_hotkey_status:
+            return self._ui.on_hotkey_status()
+        return {"ok": True, "hotkeys": {}}
+
     def clear_history(self):
         if not self._authorize_action("clear_history"):
             return False
@@ -1006,6 +1021,9 @@ class UI:
         self.on_ws_chat = None   # расширенный обработчик чата (chat_id, project_id, model_override, attachments)
         self.on_clear_history = None
         self.on_dictate = None
+        self.on_ptt_start = None
+        self.on_ptt_stop = None
+        self.on_hotkey_status = None
         self.on_mode = None
         self.on_effort = None
         self.on_quick = None     # быстрый чат поверх окон
