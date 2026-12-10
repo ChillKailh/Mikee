@@ -46,24 +46,78 @@ def vision_messages(prompt, system, image_path):
         {"role": "user", "content": str(prompt or ""), "images": [image]},
     ]
 
-def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model=None):
-    """Send an image and prompt to the configured local Ollama model."""
-    model = model or getattr(config, "OLLAMA_VISION_MODEL", config.OLLAMA_MODEL)
+_NON_VISION_MODELS = set()
+
+
+def pick_fastest_installed_vision_model(*, exclude=None, timeout=2.0) -> str:
+    """Выбрать самую быструю (компактную) уже установленную Vision-модель Ollama без автоскачивания."""
+    excluded = {str(x).strip() for x in (exclude or ()) if x} | set(_NON_VISION_MODELS)
     try:
-        response = chat(vision_messages(prompt, system, image_path), options=options,
-                        timeout=timeout, model=model)
-    except LocalModelError as exc:
-        error = str(exc).lower()
-        if "image input is not supported" in error or "mmproj" in error:
-            raise LocalModelError(
-                f"Модель {model} установлена без поддержки изображений (Vision). Выберите установленную мультимодальную модель в настройках."
-            ) from exc
-        if "не нашла модель" in error or "model not found" in error:
-            raise LocalModelError(
-                f"Vision-модель {model} не найдена среди установленных моделей Ollama. Выберите доступную модель в настройках."
-            ) from exc
-        raise
-    return str((response.get("message") or {}).get("content") or "").strip()
+        models = list_models_detailed(timeout=timeout)
+    except LocalModelError:
+        return ""
+    candidates = [
+        m for m in models
+        if m.get("supports_vision") and m.get("name") and m["name"] not in excluded
+    ]
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda m: (
+        1 if "q4km" in m["name"].lower() else 0,
+        int(m.get("size_bytes") or 0) if int(m.get("size_bytes") or 0) > 0 else 10**15,
+        m["name"],
+    ))
+    return candidates[0]["name"]
+
+
+def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model=None,
+                auto_fallback=True, used_model_out=None):
+    """Send an image and prompt to an installed local Ollama Vision model (fastest fallback, no auto-download)."""
+    requested = model or getattr(config, "OLLAMA_VISION_MODEL", config.OLLAMA_MODEL)
+    messages = vision_messages(prompt, system, image_path)
+    tried = set()
+    current = requested
+    if auto_fallback and current in _NON_VISION_MODELS:
+        alt = pick_fastest_installed_vision_model(exclude={current})
+        if alt:
+            current = alt
+
+    last_exc = None
+    for _ in range(4):
+        if not current or current in tried:
+            break
+        tried.add(current)
+        try:
+            response = chat(messages, options=options, timeout=timeout, model=current)
+            if isinstance(used_model_out, dict):
+                used_model_out["model"] = current
+            return str((response.get("message") or {}).get("content") or "").strip()
+        except LocalModelError as exc:
+            last_exc = exc
+            error = str(exc).lower()
+            is_no_vision = "image input is not supported" in error or "mmproj" in error
+            is_missing = "не нашла модель" in error or "model not found" in error
+            if is_no_vision:
+                _NON_VISION_MODELS.add(current)
+            if auto_fallback and (is_no_vision or is_missing):
+                alt = pick_fastest_installed_vision_model(exclude=tried)
+                if alt:
+                    current = alt
+                    continue
+            if is_no_vision:
+                raise LocalModelError(
+                    f"Модель {current} установлена без поддержки изображений (Vision). Откройте Настройки → «Модели и Ollama» и выберите установленную мультимодальную модель в поле «Модель зрения»."
+                ) from exc
+            if is_missing:
+                raise LocalModelError(
+                    f"Vision-модель {current} не найдена среди установленных моделей Ollama. Выберите доступную модель в настройках."
+                ) from exc
+            raise
+    if last_exc is not None:
+        raise LocalModelError(
+            f"Модель {requested} установлена без поддержки изображений (Vision). Откройте Настройки → «Модели и Ollama» и выберите установленную мультимодальную модель в поле «Модель зрения»."
+        ) from last_exc
+    raise LocalModelError("Не найдена установленная локальная Vision-модель Ollama.")
 
 
 def _valid_tool_calls(value) -> list:

@@ -354,7 +354,7 @@ class RecordingStudio:
                     out_dir=self.vault_dir,
                     include_system=self._include_system,
                 )
-                rec.start()
+                rec.start(title=self._session_id, use_mic=True, use_system=self._include_system)
                 self._recorder = rec
             except Exception as exc:
                 self._recorder = None
