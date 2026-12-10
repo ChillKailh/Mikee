@@ -72,6 +72,19 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         approved = self.activity.confirm_task(risky_task["id"], approved=True)
         self.assertEqual(approved["status"], "running")
 
+    def test_recovery_keeps_already_queued_safe_task_unchanged(self):
+        task = self.activity.create_task("Уже поставлена в очередь", safe_to_resume=True, status="queued")
+        with self.activity._connect() as conn:
+            conn.execute("UPDATE activity_tasks SET updated_at = 123.0 WHERE id = ?", (task["id"],))
+
+        first = self.activity.recover_after_restart()
+        self.assertIn(task["id"], first["auto_resumed"])
+        self.assertEqual(self.activity.get_task(task["id"])["updated_at"], 123.0)
+
+        second = self.activity.recover_after_restart()
+        self.assertIn(task["id"], second["auto_resumed"])
+        self.assertEqual(self.activity.get_task(task["id"])["updated_at"], 123.0)
+
     def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
         roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
         for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
