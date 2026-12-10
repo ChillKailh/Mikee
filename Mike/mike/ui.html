@@ -834,6 +834,60 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
           <h3>Мои проекты</h3>
           <div id="projectsList"></div>
         </div>
+
+        <div class="card" id="researchSourcesCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">Проверка источников (Research Engine)</h3>
+            <button class="btn btn-sm" onclick="fillResearchSourcesExample()">Заполнить пример</button>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+            Проверяет валидность URL, политику Egress, свежесть публикаций, разнообразие доменов и противоречия между источниками с обязательной пометкой <code>taint</code>.
+          </div>
+          <textarea class="input-full" id="researchSourcesInput" rows="4" placeholder='[{"title":"Источник","url":"https://docs.python.org/3/","published_at":"2026-01-10","text":"..."}]'></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input class="input-full" id="researchRefYear" type="number" style="width:140px" placeholder="Год (напр. 2026)">
+            <button class="btn btn-sm btn-primary" id="btnAssessResearch" onclick="runResearchAssessUi()">Проверить свежесть и противоречия</button>
+          </div>
+          <div id="researchAssessOutput" style="margin-top:8px;font-size:12px;color:var(--muted)">Источники ещё не проверялись.</div>
+        </div>
+
+        <div class="card" id="browserAgentCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">Контролируемый Browser Agent (Chrome CDP + Egress)</h3>
+            <span class="pill">ToolRuntime · Control Handoff</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+            Все действия браузера проходят через <code>ToolRuntime</code> и <code>EgressManager</code>. Поля паролей, 2FA и платёжных данных жёстко блокируются с передачей управления пользователю.
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <select class="input-full" id="browserActionSelect" style="width:200px">
+                <option value="list_tabs">list_tabs (список вкладок)</option>
+                <option value="extract_page_text">extract_page_text (текст страницы)</option>
+                <option value="new_tab">new_tab (новая вкладка)</option>
+                <option value="navigate_tab">navigate_tab (переход по URL)</option>
+                <option value="fill_form_field">fill_form_field (заполнить поле)</option>
+                <option value="click_element">click_element (клик по селектору)</option>
+                <option value="activate_tab">activate_tab (активировать вкладку)</option>
+                <option value="close_tab">close_tab (закрыть вкладку)</option>
+              </select>
+              <input class="input-full" id="browserTabId" style="flex:1;min-width:140px" placeholder="tab_id (опционально)">
+              <input class="input-full" id="browserTargetUrl" style="flex:2;min-width:200px" placeholder="URL (для new_tab / navigate_tab)">
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input-full" id="browserSelector" style="flex:1;min-width:180px" placeholder="CSS-селектор (для fill_form_field / click_element)">
+              <input class="input-full" id="browserFieldValue" style="flex:1;min-width:180px" placeholder="Значение поля (пароли блокируются)">
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
+                <input type="checkbox" id="browserConsentCheck">
+                <span>Я явно разрешаю выполнить выбранное действие в Chrome CDP</span>
+              </label>
+              <button class="btn btn-sm btn-primary" id="btnRunBrowserAction" onclick="runBrowserActionUi()">Выполнить действие</button>
+            </div>
+          </div>
+          <div id="browserActionOutput" style="margin-top:8px;font-size:12px;color:var(--muted)">Действия браузера ещё не выполнялись.</div>
+        </div>
       </div></div>
     </section>
 
@@ -3114,6 +3168,124 @@ async function rollbackSelfImproveUi(proposalId) {
   const res = await api().ws_rollback_self_improvement_proposal(proposalId, repoRoot, true);
   toast((res && res.ok) ? "Предложение откачено" : ("Ошибка отката: " + ((res && res.error) || "ошибка")));
   refreshSelfImproveUi();
+}
+
+function fillResearchSourcesExample() {
+  const el = document.getElementById("researchSourcesInput");
+  if (!el) return;
+  el.value = JSON.stringify([
+    {
+      title: "Официальная документация Python",
+      url: "https://docs.python.org/3/",
+      published_at: "2026-02-15",
+      text: "Функция включена по умолчанию и работает за 120 мс."
+    },
+    {
+      title: "Старая заметка в блоге",
+      url: "https://example.org/legacy-note",
+      published_at: "2019-05-01",
+      text: "Функция отключена и занимает 650 мс."
+    }
+  ], null, 2);
+}
+
+async function runResearchAssessUi() {
+  if (!api() || !api().ws_assess_research_sources) return;
+  const rawEl = document.getElementById("researchSourcesInput");
+  const yearEl = document.getElementById("researchRefYear");
+  const out = document.getElementById("researchAssessOutput");
+  const btn = document.getElementById("btnAssessResearch");
+  const raw = (rawEl && rawEl.value.trim()) ? rawEl.value.trim() : "";
+  if (!raw) {
+    toast("Вставьте JSON-список источников или нажмите «Заполнить пример»");
+    return;
+  }
+  let sources;
+  try {
+    sources = JSON.parse(raw);
+    if (!Array.isArray(sources)) throw new Error("Ожидается JSON-массив источников");
+  } catch (e) {
+    if (out) out.textContent = "Некорректный JSON: " + String(e);
+    return;
+  }
+  const refRaw = (yearEl && yearEl.value.trim()) ? parseInt(yearEl.value.trim(), 10) : null;
+  const refYear = Number.isFinite(refRaw) ? refRaw : null;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_assess_research_sources(sources, refYear);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка проверки источников: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const srcRows = (res.sources || []).map(s =>
+      "<div>• <strong>" + escHtml(s.title || "") + "</strong> (" + escHtml(s.domain || "—") + ") · " +
+      "свежесть: <code>" + escHtml(s.freshness || "undated") + "</code> · " +
+      "URL: " + (s.url_valid ? "OK" : "невалиден") + " · " +
+      "Egress: " + (s.egress_allowed ? "разрешён" : "заблокирован") + "</div>"
+    ).join("");
+    const conflicts = (res.contradictions || []).map(c =>
+      "<div style='color:var(--accent)'>⚠ " + escHtml(c.type || "conflict") + ": " + escHtml(c.detail || JSON.stringify(c)) + "</div>"
+    ).join("");
+    if (out) {
+      out.innerHTML =
+        "<div style='margin-bottom:4px'><strong>Сводка:</strong> " + escHtml(res.summary_ru || "") +
+        " · <strong>requires_taint:</strong> <code>" + escHtml(String(!!res.requires_taint)) + "</code></div>" +
+        srcRows + conflicts;
+    }
+    toast("Проверка источников завершена");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка проверки источников: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runBrowserActionUi() {
+  if (!api() || !api().ws_browser_action) return;
+  const actEl = document.getElementById("browserActionSelect");
+  const tabEl = document.getElementById("browserTabId");
+  const urlEl = document.getElementById("browserTargetUrl");
+  const selEl = document.getElementById("browserSelector");
+  const valEl = document.getElementById("browserFieldValue");
+  const consentEl = document.getElementById("browserConsentCheck");
+  const out = document.getElementById("browserActionOutput");
+  const btn = document.getElementById("btnRunBrowserAction");
+
+  const action = (actEl && actEl.value) ? actEl.value : "list_tabs";
+  const params = {};
+  if (tabEl && tabEl.value.trim()) params.tab_id = tabEl.value.trim();
+  if (urlEl && urlEl.value.trim()) params.url = urlEl.value.trim();
+  if (selEl && selEl.value.trim()) params.selector = selEl.value.trim();
+  if (valEl && valEl.value.trim()) params.value = valEl.value.trim();
+  const consent = !!(consentEl && consentEl.checked);
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_browser_action(action, params, consent);
+    if (!res) return;
+    if (res.handoff_recommended) {
+      if (out) {
+        out.innerHTML = "<div style='color:var(--accent);font-weight:600'>✋ Требуется Control Handoff: " +
+          escHtml(res.error || "передайте ввод чувствительных данных пользователю") + "</div>";
+      }
+      toast("Control Handoff: ввод чувствительных данных заблокирован");
+      return;
+    }
+    if (!res.ok) {
+      if (out) out.textContent = "Действие отклонено: " + (res.error || res.status || "нет доступа");
+      return;
+    }
+    const preview = JSON.stringify(res, null, 2).slice(0, 1400);
+    if (out) {
+      out.innerHTML = "<div><strong>Действие выполнено:</strong> <code>" + escHtml(action) + "</code></div>" +
+        "<pre style='margin-top:6px;max-height:200px;overflow:auto;background:var(--surface-1);padding:8px;border-radius:6px;white-space:pre-wrap'>" + escHtml(preview) + "</pre>";
+    }
+    toast("Действие браузера выполнено");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка Browser Agent: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function populateModels() {
