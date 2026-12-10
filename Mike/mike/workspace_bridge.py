@@ -668,6 +668,7 @@ def run_diagnostics() -> dict:
         "ok": all(c["ok"] for c in checks if c["id"] in ("sqlite", "resources")),
         "all_green": all(c["ok"] for c in checks),
         "checks": checks,
+        "isolation": probe_isolation(),
         "network_enabled": bool(getattr(config, "NETWORK_ENABLED", True)),
     }
 
@@ -1350,3 +1351,12 @@ def run_vscode_practice(practice_dir: str, *, repeat_count: int = 1, export_skil
         return report
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def probe_isolation() -> dict:
+    """Проверить доступные на ПК механизмы OS-изоляции (Windows Sandbox, Job Objects, AppContainer)."""
+    try:
+        import sandbox_probe
+        return sandbox_probe.probe_isolation_capabilities()
+    except Exception as exc:
+        return {"subprocess_is_sandbox": False, "strong_isolation_available": False, "error": f"{type(exc).__name__}: {exc}"}

@@ -578,6 +578,11 @@ class Api:
         import workspace_bridge as _wb
         return _wb.run_local_benchmark(models=models)
 
+    def ws_probe_isolation(self):
+        """Проверить доступные механизмы OS-изоляции для недоверенного кода."""
+        import workspace_bridge as _wb
+        return _wb.probe_isolation()
+
     def ws_diagnostics(self):
         return workspace_bridge.run_diagnostics()
 
