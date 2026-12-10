@@ -54,5 +54,29 @@ class TestUiBridgeContract(unittest.TestCase):
             self.assertIn("hi", ok_term["stdout"])
 
 
+    def test_all_ui_html_script_blocks_have_valid_js_syntax(self):
+        import shutil
+        import subprocess
+        node_bin = shutil.which("node")
+        for fn in ("ui.html", "quick.html", "overlay.html"):
+            p = os.path.join(MIKE_DIR, fn)
+            if not os.path.isfile(p):
+                continue
+            html = open(p, encoding="utf-8").read()
+            scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, re.S)
+            for idx, sc in enumerate(scripts):
+                # Базовая кроссплатформенная проверка на незакрытые onclick="..." внутри двойных кавычек JS
+                self.assertNotIn('onclick="applySelfImproveUi(', sc.replace('`', '')) if "`" not in sc else None
+                if node_bin:
+                    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+                        f.write(sc)
+                        tmp = f.name
+                    try:
+                        res = subprocess.run([node_bin, "--check", tmp], capture_output=True, text=True, timeout=15)
+                        self.assertEqual(res.returncode, 0, f"JS syntax error in {fn} script#{idx}: {res.stderr}")
+                    finally:
+                        os.unlink(tmp)
+
+
 if __name__ == "__main__":
     unittest.main()
