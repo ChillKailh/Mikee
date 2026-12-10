@@ -1419,3 +1419,36 @@ def assess_research_sources(sources: list, *, reference_year: int = None) -> dic
         )
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def export_audit_snapshot(out_path: str = "", *, limit: int = 100) -> dict:
+    """Собрать и при указании пути экспортировать санитизированный аудит безопасности."""
+    try:
+        import telemetry_audit
+        return telemetry_audit.export_audit_snapshot(str(out_path or ""), limit=int(limit or 100))
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def route_with_resources(
+    text: str,
+    *,
+    text_mode: bool = True,
+    manual: str = None,
+    vram_free_mb: int = None,
+    installed_models: list = None,
+    benchmark_hint: dict = None,
+) -> dict:
+    """Подобрать локальный профиль модели и размер контекста с учётом VRAM и замеров (без автоскачивания)."""
+    try:
+        import router
+        return router.route_with_resources(
+            str(text or ""),
+            text_mode=bool(text_mode),
+            manual=manual,
+            vram_free_mb=vram_free_mb,
+            installed_models=installed_models,
+            benchmark_hint=benchmark_hint,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

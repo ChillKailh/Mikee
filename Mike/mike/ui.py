@@ -931,6 +931,19 @@ class Api:
             reference_year=reference_year,
         )
 
+    def ws_export_audit_snapshot(self, out_path="", limit=100):
+        return workspace_bridge.export_audit_snapshot(str(out_path or ""), limit=int(limit or 100))
+
+    def ws_route_with_resources(self, text="", text_mode=True, manual=None, vram_free_mb=None, installed_models=None, benchmark_hint=None):
+        return workspace_bridge.route_with_resources(
+            str(text or ""),
+            text_mode=bool(text_mode),
+            manual=manual,
+            vram_free_mb=vram_free_mb,
+            installed_models=installed_models,
+            benchmark_hint=benchmark_hint,
+        )
+
 
 
 
