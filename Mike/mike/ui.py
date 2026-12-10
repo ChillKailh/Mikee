@@ -978,6 +978,9 @@ class Api:
             explicit_consent=bool(explicit_consent),
         )
 
+    def ws_acceptance_status(self, report_json_path=""):
+        return workspace_bridge.get_acceptance_status(str(report_json_path or ""))
+
 
 
 

@@ -1345,6 +1345,16 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 </div>
                 <div id="routerProbeOutput" style="font-size:12px;color:var(--muted)">Введите запрос и нажмите «Проверить маршрут».</div>
               </div>
+
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft);margin-top:12px">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px">5. Статус локальной приёмки (Windows 11 / RTX 4050)</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Показывает текущую сводку матрицы требований <code>docs/MIkee-requirements.md</code> и fail-closed валидацию <code>windows_acceptance_report.json</code>.</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <input class="input-full" id="acceptanceReportPath" style="flex:1;min-width:220px" placeholder="Путь к windows_acceptance_report.json (пусто = по умолчанию)">
+                  <button class="btn btn-sm btn-primary" id="btnAcceptanceStatus" onclick="runAcceptanceStatusUi()">Проверить статус приёмки</button>
+                </div>
+                <div id="acceptanceStatusOutput" style="font-size:12px;color:var(--muted)">Нажмите «Проверить статус приёмки» или запустите <code>.\Mike\installer\verify_windows.ps1</code> на Windows 11.</div>
+              </div>
             </div>
           </div>
         </div>
@@ -3283,6 +3293,41 @@ async function runBrowserActionUi() {
     toast("Действие браузера выполнено");
   } catch (e) {
     if (out) out.textContent = "Ошибка Browser Agent: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runAcceptanceStatusUi() {
+  if (!api() || !api().ws_acceptance_status) return;
+  const pathEl = document.getElementById("acceptanceReportPath");
+  const out = document.getElementById("acceptanceStatusOutput");
+  const btn = document.getElementById("btnAcceptanceStatus");
+  const repPath = (pathEl && pathEl.value.trim()) ? pathEl.value.trim() : "";
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_acceptance_status(repPath);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка статуса приёмки: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const c = res.status_counts || {};
+    const rv = res.report_validation || {};
+    const repLine = rv.present
+      ? ("<div><strong>Отчёт приёмки:</strong> " + (rv.valid ? ("валиден (" + escHtml(rv.verdict || "") + ")") : ("отклонён: " + escHtml((rv.errors || []).join("; ")))) + "</div>")
+      : ("<div><strong>Отчёт приёмки:</strong> ещё не сгенерирован · выполните <code>" + escHtml(res.windows_command || ".\Mike\installer\verify_windows.ps1") + "</code></div>");
+    if (out) {
+      out.innerHTML =
+        "<div><strong>Требований:</strong> " + escHtml(String(res.total_requirements || 0)) +
+        " · Integration Tested: <strong>" + escHtml(String(c["Integration Tested"] || 0)) + "</strong>" +
+        " · Ready for Local Verification: <strong>" + escHtml(String(c["Ready for Local Verification"] || 0)) + "</strong>" +
+        " · Windows Verified: <strong>" + escHtml(String(c["Windows Verified"] || 0)) + "</strong>" +
+        " · Hardware Verified: <strong>" + escHtml(String(c["Hardware Verified"] || 0)) + "</strong></div>" +
+        repLine;
+    }
+    toast("Статус локальной приёмки обновлён");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка статуса приёмки: " + String(e);
   } finally {
     if (btn) btn.disabled = false;
   }

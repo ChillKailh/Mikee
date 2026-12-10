@@ -1555,3 +1555,80 @@ def rollback_self_improvement_proposal(
         return eng.rollback_proposal(str(proposal_id or "").strip())
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def get_acceptance_status(report_json_path: str = "", *, requirements_path: str = "") -> dict:
+    """Собрать честную сводку статусов матрицы требований и (при наличии) валидацию windows_acceptance_report.json."""
+    try:
+        import json
+        import re
+        import importlib.util
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        req_file = os.path.abspath(requirements_path) if str(requirements_path or "").strip() else os.path.join(
+            repo_root, "docs", "MIkee-requirements.md"
+        )
+        rep_file = os.path.abspath(report_json_path) if str(report_json_path or "").strip() else os.path.join(
+            repo_root, "windows_acceptance_report.json"
+        )
+
+        status_counts = {
+            "Integration Tested": 0,
+            "Ready for Local Verification": 0,
+            "Windows Verified": 0,
+            "Hardware Verified": 0,
+            "Completed": 0,
+        }
+        requirements = []
+        if os.path.isfile(req_file):
+            with open(req_file, encoding="utf-8") as f:
+                for line in f:
+                    m = re.match(r"^\|\s*\*\*([A-Z0-9_-]+)\*\*\s*\|", line)
+                    if not m:
+                        continue
+                    cols = [c.strip() for c in line.strip().strip("|").split("|")]
+                    if len(cols) >= 7:
+                        req_id = m.group(1)
+                        raw_status = cols[6]
+                        matched = "Other"
+                        for key in status_counts:
+                            if f"**{key}**" in raw_status or raw_status.startswith(key):
+                                status_counts[key] += 1
+                                matched = key
+                                break
+                        requirements.append({"id": req_id, "status": matched})
+
+        report_validation = {"present": False, "path": rep_file}
+        if os.path.isfile(rep_file):
+            apply_mod_path = os.path.join(repo_root, "Mike", "tests", "apply_acceptance_report.py")
+            spec = importlib.util.spec_from_file_location("apply_acceptance_report", apply_mod_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            with open(rep_file, encoding="utf-8") as f:
+                payload = json.load(f)
+            val = mod.validate_acceptance_report(payload)
+            err_msg = str(val.get("error") or "").strip()
+            verdict_lbl = (
+                "Hardware Verified" if val.get("hardware_verified")
+                else ("Windows Verified" if val.get("ok") else "")
+            )
+            report_validation = {
+                "present": True,
+                "path": rep_file,
+                "valid": bool(val.get("ok")),
+                "verdict": verdict_lbl,
+                "errors": [err_msg] if err_msg else [],
+                "updates": val.get("eligible_updates") or {},
+            }
+
+        return {
+            "ok": True,
+            "requirements_file": req_file,
+            "total_requirements": len(requirements),
+            "status_counts": status_counts,
+            "requirements": requirements,
+            "report_validation": report_validation,
+            "windows_command": ".\Mike\installer\verify_windows.ps1",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

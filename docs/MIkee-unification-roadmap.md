@@ -1397,3 +1397,12 @@ Fast Track обслуживает существующие фазы, но не �
   - Живая проверка запуска `--help` в subprocess для всех 4 CLI-точек входа (`local_doctor.py`, `mike_setup.py`, `windows_acceptance_runner.py`, `apply_acceptance_report.py`).
 - **Фактические проверки (Linux Python 3.11)**: `PYTHONDONTWRITEBYTECODE=1 python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **761 тест обнаружен, 0 падений, 68 помечены «нужен Windows»** (693 теста реально выполнены локально).
 - **Итог кроссплатформенного цикла (`v22–v35`)**: весь программный, тестовый и UI-контур реализован и подтверждён как `Integration Tested`. Единственный оставшийся рубеж до `Windows Verified` / `Hardware Verified` — живой прогон на ПК пользователя (Windows 11 + RTX 4050).
+
+## Master Spec v4.0 — Итерация 15: One-Click Windows 11 Верификатор и статус приёмки в UI (2026-12-10)
+
+- **One-click PowerShell-скрипт локальной приёмки (`Mike/installer/verify_windows.ps1`)**: одной командой `.\Mike\installererify_windows.ps1` на Windows 11 проверяет ветку `mikee-unification-work`, делает бэкап БД/настроек (`mike_setup.py --backup`), запускает `windows_acceptance_runner.py --benchmark --eval` и применяет fail-closed валидатор `apply_acceptance_report.py` без автоскачивания моделей Ollama.
+- **Статус приёмки в UI и мосте (`Mike/mike/workspace_bridge.py`, `Mike/mike/ui.py`, `Mike/mike/ui.html`)**:
+  - Добавлены `get_acceptance_status` / `ws_acceptance_status` — читают сводку матрицы `docs/MIkee-requirements.md` и (при наличии `windows_acceptance_report.json`) прогоняют read-only fail-closed валидацию через `apply_acceptance_report.validate_acceptance_report()`.
+  - В раздел **Настройки → Диагностика и аудит** добавлен 5-й блок «Статус локальной приёмки (Windows 11 / RTX 4050)» (`acceptanceStatusOutput`, `runAcceptanceStatusUi()`).
+- **Кроссплатформенные тесты (`Mike/tests/test_v36_windows_verifier_and_acceptance_status.py`)**: 3 новых теста (проверка пайплайна и отсутствия `ollama pull` в `verify_windows.ps1`, fail-closed отклонение Linux-отчёта и принятие валидного Windows/RTX-отчёта в `get_acceptance_status`, AST-контракт `ws_acceptance_status`).
+- **Фактические проверки (Linux Python 3.11)**: `PYTHONDONTWRITEBYTECODE=1 python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **764 теста обнаружено, 0 падений, 68 помечены «нужен Windows»** (696 тестов реально выполнены локально).
