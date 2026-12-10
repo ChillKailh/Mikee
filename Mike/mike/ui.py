@@ -583,6 +583,11 @@ class Api:
         import workspace_bridge as _wb
         return _wb.probe_isolation()
 
+    def ws_run_evaluation_suite(self, model=None, label="local_ollama"):
+        """Запустить объективный набор эталонных проверок качества."""
+        import workspace_bridge as _wb
+        return _wb.run_evaluation_suite(model=model, label=label)
+
     def ws_run_local_doctor(self, include_benchmark=False):
         """Собрать полный локальный отчёт готовности устройства."""
         import workspace_bridge as _wb

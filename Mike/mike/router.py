@@ -133,3 +133,63 @@ def route(text: str, text_mode: bool = False, manual=None, last_level=None):
         level = "default"
     reason = ", ".join(reasons[:3]) if reasons else "обычный запрос"
     return level, f"авто ({score:+d}): {reason}"
+
+
+def route_with_resources(
+    text: str,
+    *,
+    text_mode: bool = False,
+    manual=None,
+    last_level=None,
+    vram_free_mb: int = None,
+    installed_models: list = None,
+    benchmark_hint: dict = None,
+) -> dict:
+    """Выбрать профиль (fast/default/deep), модель и безопасный контекст с учётом VRAM, наличия моделей и замеров.
+
+    НИКОГДА не запускает автоскачивание отсутствующих моделей.
+    """
+    level, reason = route(text, text_mode=text_mode, manual=manual, last_level=last_level)
+    chosen_model = config.OLLAMA_MODELS.get(level, config.OLLAMA_MODELS["default"])
+    num_ctx = config.OLLAMA_CONTEXT_BY_LEVEL.get(level, config.OLLAMA_CONTEXT)
+    warnings = []
+
+    # 1. Защита от перегрузки VRAM (6 ГБ VRAM): мягко снижаем контекст/уровень при нехватке памяти
+    if vram_free_mb is not None and int(vram_free_mb) < 2200:
+        num_ctx = min(num_ctx, 4096)
+        if level in ("deep", "default") and not manual:
+            level = "fast"
+            chosen_model = config.OLLAMA_MODELS.get("fast", chosen_model)
+            reason += " · снижен до fast из-за нехватки VRAM"
+        warnings.append(f"мало свободной VRAM ({vram_free_mb} МБ): контекст ограничен {num_ctx}")
+
+    # 2. Учёт замеров производительности (если fast/default слишком медленный по замерам)
+    if isinstance(benchmark_hint, dict) and benchmark_hint.get("tokens_per_sec"):
+        tps = float(benchmark_hint["tokens_per_sec"])
+        if tps < 6.0 and level == "deep" and not manual:
+            level = "default"
+            chosen_model = config.OLLAMA_MODELS.get("default", chosen_model)
+            reason += f" · адаптация по замеру ({tps:.1f} tok/s)"
+
+    # 3. Проверка фактического наличия модели в Ollama (без автоскачивания)
+    available = True
+    if installed_models is not None:
+        inst_set = {str(m).strip() for m in installed_models if str(m).strip()}
+        if chosen_model not in inst_set:
+            available = False
+            fallback = next((config.OLLAMA_MODELS[k] for k in ("default", "fast", "deep") if config.OLLAMA_MODELS.get(k) in inst_set), "")
+            if fallback:
+                warnings.append(f"модель {chosen_model} не установлена, использована {fallback}")
+                chosen_model = fallback
+                available = True
+            else:
+                warnings.append(f"модель {chosen_model} не установлена в Ollama (автоскачивание запрещено)")
+
+    return {
+        "level": level,
+        "model": chosen_model,
+        "num_ctx": int(num_ctx),
+        "reason": reason,
+        "model_available": available,
+        "warnings": warnings,
+    }

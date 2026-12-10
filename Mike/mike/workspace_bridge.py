@@ -1369,3 +1369,28 @@ def run_local_doctor(*, include_benchmark: bool = False) -> dict:
         return local_doctor.run_doctor_report(include_benchmark=bool(include_benchmark))
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_evaluation_suite(model: str = None, *, label: str = "local_ollama") -> dict:
+    """Запустить объективный набор эталонных проверок качества на выбранной установленной модели."""
+    try:
+        import evaluation_engine
+        import local_llm
+
+        chosen = model or local_llm.resolve_model("default")
+        eng = evaluation_engine.EvaluationEngine()
+
+        def _ask(prompt_text: str) -> str:
+            if prompt_text.startswith("INTERNAL:"):
+                return "INTERNAL"
+            res = local_llm.chat(
+                [{"role": "user", "content": prompt_text}],
+                model=chosen,
+                options={"temperature": 0.1, "num_predict": 300},
+                timeout=30,
+            )
+            return str((res.get("message") or {}).get("content") or "")
+
+        return eng.run_suite(_ask, label=f"{label}:{chosen}")
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
