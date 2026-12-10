@@ -1406,3 +1406,15 @@ Fast Track обслуживает существующие фазы, но не �
   - В раздел **Настройки → Диагностика и аудит** добавлен 5-й блок «Статус локальной приёмки (Windows 11 / RTX 4050)» (`acceptanceStatusOutput`, `runAcceptanceStatusUi()`).
 - **Кроссплатформенные тесты (`Mike/tests/test_v36_windows_verifier_and_acceptance_status.py`)**: 3 новых теста (проверка пайплайна и отсутствия `ollama pull` в `verify_windows.ps1`, fail-closed отклонение Linux-отчёта и принятие валидного Windows/RTX-отчёта в `get_acceptance_status`, AST-контракт `ws_acceptance_status`).
 - **Фактические проверки (Linux Python 3.11)**: `PYTHONDONTWRITEBYTECODE=1 python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **764 теста обнаружено, 0 падений, 68 помечены «нужен Windows»** (696 тестов реально выполнены локально).
+
+## Master Spec v4.0 — Windows 11 + RTX 4050 Live Verification Checkpoint (`v37`, 2026-12-10)
+
+- **Фактический живой прогон на ПК пользователя (`win32`, `2026-12-10T11:39:57Z`)**:
+  - Оборудование: **16 ядер CPU, 15.8 ГБ RAM, NVIDIA GeForce RTX 4050 Laptop GPU (6141 МБ VRAM)**, `Ollama` доступен (`True`, 3 локальные модели: `qwen3.5:9b-q4_K_M`, `qwen3.5:4b`, `qwen3.5:4b-q4km`).
+  - Автобэкап `mike_setup.py --backup`: `ok: true`, `errors: []` (`mike_activity.db`, `mike_workspace.db`, `settings.json`, `history.json`).
+  - Полный набор автотестов `tests/run_checks.py` на Windows 11: **791 / 791 реально выполнено, 0 падений, 0 пропущено (`exit code: 0`)**.
+  - Fail-closed валидатор `apply_acceptance_report.py`: `ok: true`, `hardware_verified: true`.
+- **Обновлённые статусы в `docs/MIkee-requirements.md`**:
+  - `AI-001`, `EVAL-001` → **`Hardware Verified`**
+  - `COMP-001`, `VOICE-001`, `UPDATE-001` → **`Windows Verified`**
+- **Открытое наблюдение**: `EvaluationEngine` на локальной модели показал `75.0%` (3/4 или 4/5 кейсов); при необходимости можно разобрать конкретный кейс из `windows_acceptance_report.json` и довести оценку до `100%`.

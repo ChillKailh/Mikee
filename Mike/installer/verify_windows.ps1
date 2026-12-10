@@ -14,6 +14,7 @@ param(
     [switch]$SkipBenchmark,
     [switch]$SkipEval,
     [switch]$AllowNonWorkBranch,
+    [switch]$Apply,
     [string]$ReportPath = "windows_acceptance_report.md"
 )
 
@@ -56,7 +57,9 @@ try {
     }
 
     Write-Host "[3/4] Validating report (fail-closed) and updating docs/MIkee-requirements.md..." -ForegroundColor Yellow
-    & python "Mike\tests\apply_acceptance_report.py" $jsonReport
+    $applyArgs = @("Mike\tests\apply_acceptance_report.py", $jsonReport)
+    if ($Apply) { $applyArgs += "--apply" }
+    & python @applyArgs
     $applyExit = $LASTEXITCODE
 
     Write-Host "[4/4] Summary:" -ForegroundColor Green

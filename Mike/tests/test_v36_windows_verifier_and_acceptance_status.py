@@ -38,8 +38,12 @@ class TestV36WindowsVerifierAndAcceptanceStatus(unittest.TestCase):
         self.assertGreaterEqual(base.get("total_requirements", 0), 15)
         counts = base.get("status_counts") or {}
         self.assertGreater(counts.get("Integration Tested", 0), 0)
-        self.assertGreater(counts.get("Ready for Local Verification", 0), 0)
-        self.assertEqual(counts.get("Windows Verified", 0), 0)
+        verified_or_ready = (
+            counts.get("Ready for Local Verification", 0)
+            + counts.get("Windows Verified", 0)
+            + counts.get("Hardware Verified", 0)
+        )
+        self.assertGreater(verified_or_ready, 0)
 
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Linux report must be rejected fail-closed
