@@ -267,6 +267,11 @@ class PlaybookStore:
 
 
 def _default_fetch_url(url: str, timeout: float = 12.0) -> str:
+    import egress_manager
+
+    dec = egress_manager.EGRESS.evaluate(url, category="docs_fetch", data_class=egress_manager.DATA_PUBLIC)
+    if not dec.allowed:
+        raise ValueError(f"Egress заблокирован: {dec.reason}")
     req = urllib.request.Request(url, headers={"User-Agent": "Mike-Local-Assistant/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read(250_000).decode("utf-8", errors="replace")

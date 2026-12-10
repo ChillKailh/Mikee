@@ -226,6 +226,9 @@ def _safe_search_query(query):
 
 
 def search(query):
+    import egress_manager
+    if egress_manager.contains_secret_pattern(str(query or "")):
+        raise WebError("Поиск отклонён политикой безопасности: в запросе обнаружены секреты или токены.")
     if not getattr(config, "NETWORK_ENABLED", True):
         raise WebError("Сетевой доступ отключён пользователем для текущей сессии.")
     """Use Bing's public RSS results; the only outbound user content is the search query."""

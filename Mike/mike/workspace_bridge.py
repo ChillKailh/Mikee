@@ -1316,3 +1316,37 @@ def run_local_benchmark(models: list = None) -> dict:
         return local_benchmark.run_full_benchmark(models=models)
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_vscode_practice(practice_dir: str, *, repeat_count: int = 1, export_skills_root: str = "", explicit_consent: bool = False) -> dict:
+    """Запустить практический курс освоения VS Code/Python-проекта в разрешённой папке с объективной проверкой."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Для запуска практического курса требуется явное подтверждение пользователя."}
+    try:
+        import execution_runtime
+        import learning_engine
+
+        abs_dir = os.path.abspath(str(practice_dir or "").strip())
+        ctx = execution_runtime.ExecutionContext(
+            mode="code",
+            agent_id="learning",
+            workspace_root=abs_dir,
+            allowed_dirs=(abs_dir,),
+            permission_scope="B",
+        )
+        curriculum = learning_engine.build_vscode_curriculum()
+        engine = learning_engine.LearningEngine()
+        report = engine.run_practice(
+            curriculum,
+            practice_dir=abs_dir,
+            ctx=ctx,
+            repeat_count=repeat_count,
+            explicit_consent=True,
+        )
+        if report.get("ok") and export_skills_root:
+            report["exported_skill"] = engine.export_skill_package(
+                curriculum, report, skills_root=export_skills_root
+            )
+        return report
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

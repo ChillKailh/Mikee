@@ -563,6 +563,16 @@ class Api:
             explicit_consent=consent,
         )
 
+    def ws_run_vscode_practice(self, practice_dir, repeat_count=1, export_skills_root="", explicit_consent=False):
+        """Запустить практический курс VS Code в разрешённой папке с объективной проверкой."""
+        import workspace_bridge as _wb
+        return _wb.run_vscode_practice(
+            practice_dir,
+            repeat_count=repeat_count,
+            export_skills_root=export_skills_root,
+            explicit_consent=bool(explicit_consent),
+        )
+
     def ws_run_local_benchmark(self, models=None):
         """Запустить локальный benchmark оборудования и установленных моделей Ollama."""
         import workspace_bridge as _wb
