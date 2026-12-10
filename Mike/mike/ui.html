@@ -1105,9 +1105,12 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
     <section class="view" id="view-activity">
       <div class="panel-scroll"><div class="panel-container">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
             <h3 style="margin:0">Центр активности и задач</h3>
-            <button class="btn btn-sm" onclick="refreshActivity()">Обновить</button>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-sm" onclick="openDiagnosticsPanel()">Диагностика и аудит</button>
+              <button class="btn btn-sm" onclick="refreshActivity()">Обновить</button>
+            </div>
           </div>
           <div id="activityList"></div>
         </div>
@@ -1128,6 +1131,7 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
             <button class="settings-nav-item" data-ssec="appearance" onclick="selectSettingsCategory('appearance', this)">Внешний вид и окна</button>
             <button class="settings-nav-item" data-ssec="integrations" onclick="selectSettingsCategory('integrations', this)">Календарь и Telegram</button>
             <button class="settings-nav-item" data-ssec="advanced" onclick="selectSettingsCategory('advanced', this)">Расширенные и бэкап</button>
+            <button class="settings-nav-item" data-ssec="diagnostics" onclick="selectSettingsCategory('diagnostics', this)">Диагностика и аудит</button>
             <button class="settings-nav-item" data-ssec="all" onclick="selectSettingsCategory('all', this)">Все параметры</button>
           </aside>
           <div class="claude-settings-body">
@@ -1173,6 +1177,58 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
                 <input class="input-full" id="backupPath" placeholder="Путь к файлу резервной копии (backup.json)">
                 <button class="btn" onclick="exportBackup()">Экспорт</button>
                 <button class="btn" onclick="importBackup()">Импорт</button>
+              </div>
+            </div>
+            <div id="settingsDiagnosticsBlock" style="margin-top:18px;display:none">
+              <div class="claude-settings-section-title">Диагностика устройства, аудит и оценка качества</div>
+
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft);margin-bottom:12px">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px">1. Локальная диагностика (Local Doctor и OS-изоляция)</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Проверяет CPU/RAM/GPU, установленные модели Ollama (без автоскачивания), голос, целостность SQLite БД и реальные механизмы изоляции ОС.</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <button class="btn btn-sm btn-primary" id="btnRunDoctor" onclick="runLocalDoctorUi(false)">Проверить устройство</button>
+                  <button class="btn btn-sm" id="btnRunDoctorBench" onclick="runLocalDoctorUi(true)">Диагностика + замер GPU/Ollama</button>
+                  <button class="btn btn-sm" id="btnProbeIsolation" onclick="runIsolationProbeUi()">Проверить OS-изоляцию</button>
+                </div>
+                <div id="doctorReportOutput" style="font-size:12px;color:var(--muted)">Нажмите «Проверить устройство» для сбора локального снимка.</div>
+              </div>
+
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft);margin-bottom:12px">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px">2. Единый аудит безопасности и телеметрии</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Агрегирует события ToolRuntime, разрешения PERMISSIONS, журнал исходящего трафика Egress и задачи ActivityCenter с автоматической очисткой секретов.</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <input class="input-full" id="auditExportPath" style="flex:1;min-width:220px" placeholder="Путь для экспорта (например, audit_snapshot.md или .json)">
+                  <select class="input-full" id="auditLimitSelect" style="width:120px">
+                    <option value="50">50 записей</option>
+                    <option value="100" selected>100 записей</option>
+                    <option value="250">250 записей</option>
+                  </select>
+                  <button class="btn btn-sm btn-primary" id="btnAuditCollect" onclick="runAuditSnapshotUi(false)">Собрать срез</button>
+                  <button class="btn btn-sm" id="btnAuditExport" onclick="runAuditSnapshotUi(true)">Экспорт в файл</button>
+                </div>
+                <div id="auditReportOutput" style="font-size:12px;color:var(--muted)">Срез аудита ещё не собран.</div>
+              </div>
+
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft);margin-bottom:12px">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px">3. Независимая оценка качества (Evaluation Suite и Benchmark)</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Запускает объективный набор проверок (JSON, Python AST/unittest, защита от prompt-injection, качество RU, запрет эскалации прав) и локальный замер TTFT/tok/s.</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <input class="input-full" id="evalModelInput" style="flex:1;min-width:200px" placeholder="Установленная модель Ollama (пусто = текущая по умолчанию)">
+                  <button class="btn btn-sm btn-primary" id="btnRunEval" onclick="runEvaluationSuiteUi()">Запустить Evaluation Suite</button>
+                  <button class="btn btn-sm" id="btnRunBench" onclick="runLocalBenchmarkUi()">Замерить скорость моделей</button>
+                </div>
+                <div id="evalReportOutput" style="font-size:12px;color:var(--muted)">Оценка качества ещё не запускалась.</div>
+              </div>
+
+              <div style="background:var(--surface-2);padding:12px 14px;border-radius:10px;border:1px solid var(--border-soft)">
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px">4. Проверка маршрутизации по ресурсам (Resource-Aware Router)</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Показывает, какой локальный профиль, модель и размер контекста (num_ctx) выберет маршрутизатор с учётом свободной VRAM.</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                  <input class="input-full" id="routerProbeText" style="flex:2;min-width:220px" placeholder="Тестовый запрос (например: сделай глубокий аудит архитектуры)">
+                  <input class="input-full" id="routerProbeVram" type="number" min="0" step="256" style="width:150px" placeholder="VRAM МБ (опц.)">
+                  <button class="btn btn-sm btn-primary" id="btnRouterProbe" onclick="runRouterProbeUi()">Проверить маршрут</button>
+                </div>
+                <div id="routerProbeOutput" style="font-size:12px;color:var(--muted)">Введите запрос и нажмите «Проверить маршрут».</div>
               </div>
             </div>
           </div>
@@ -2434,9 +2490,11 @@ function filterSettingsView() {
   const appBlk = document.getElementById("settingsAppearanceBlock");
   const ollBlk = document.getElementById("settingsOllamaBlock");
   const bkpBlk = document.getElementById("settingsBackupBlock");
+  const diagBlk = document.getElementById("settingsDiagnosticsBlock");
   if (appBlk) appBlk.style.display = (showAll || activeSettingsCategory === "appearance") ? "" : "none";
   if (ollBlk) ollBlk.style.display = (showAll || activeSettingsCategory === "models") ? "" : "none";
   if (bkpBlk) bkpBlk.style.display = (showAll || activeSettingsCategory === "advanced") ? "" : "none";
+  if (diagBlk) diagBlk.style.display = (showAll || activeSettingsCategory === "diagnostics") ? "" : "none";
   document.querySelectorAll("#settingsList .settings-group-block").forEach(grp => {
     const gcat = grp.dataset.cat || "advanced";
     let anyVisible = false;
@@ -2612,6 +2670,207 @@ async function importBackup() {
   const r = await api().ws_import_backup(p);
   toast((r && r.ok) ? "Импорт выполнен" : "Ошибка импорта");
   refreshChats();
+}
+
+function openDiagnosticsPanel() {
+  switchTab("settings");
+  const navBtn = document.querySelector('.settings-nav-item[data-ssec="diagnostics"]');
+  selectSettingsCategory("diagnostics", navBtn);
+}
+
+async function runLocalDoctorUi(includeBenchmark) {
+  if (!api() || !api().ws_run_local_doctor) return;
+  const out = document.getElementById("doctorReportOutput");
+  const btn = document.getElementById(includeBenchmark ? "btnRunDoctorBench" : "btnRunDoctor");
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = includeBenchmark ? "Выполняю полную диагностику и замер GPU/Ollama…" : "Собираю снимок устройства…";
+  try {
+    const res = await api().ws_run_local_doctor(!!includeBenchmark);
+    if (!res || res.ok === false) {
+      if (out) out.textContent = "Ошибка диагностики: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const hw = res.hardware || {};
+    const gpu = hw.gpu || {};
+    const oll = res.ollama || {};
+    const iso = res.isolation || {};
+    const dbs = res.databases || {};
+    const dbSummary = Object.keys(dbs).map(k => {
+      const item = dbs[k] || {};
+      return escHtml(k) + ": " + (item.integrity_ok ? "OK" : "проверить");
+    }).join(" · ") || "нет данных";
+    const lines = [
+      "<div><strong>Окружение:</strong> " + escHtml(res.verification_scope || "local") + " · <strong>CPU:</strong> " + escHtml(String(hw.cpu_count || "?")) + " · <strong>RAM:</strong> " + escHtml(String(hw.ram_total_gb || "?")) + " ГБ</div>",
+      "<div><strong>GPU:</strong> " + escHtml(gpu.name || "не обнаружена") + (gpu.vram_total_mb ? (" (" + escHtml(String(gpu.vram_free_mb || 0)) + " / " + escHtml(String(gpu.vram_total_mb)) + " МБ свободно)") : "") + " · <strong>Рекомендуемый контекст:</strong> " + escHtml(String(res.recommended_context || "?")) + "</div>",
+      "<div><strong>Ollama:</strong> " + (oll.running ? ("активна (" + escHtml(String((oll.models || []).length)) + " моделей)") : "не запущена") + "</div>",
+      "<div><strong>OS-изоляция:</strong> strong=" + (iso.strong_isolation_available ? "да" : "нет") + ", subprocess_is_sandbox=" + (iso.subprocess_is_sandbox ? "да" : "нет") + "</div>",
+      "<div><strong>Базы данных:</strong> " + dbSummary + "</div>"
+    ];
+    if (out) out.innerHTML = lines.join("");
+    toast("Диагностика устройства обновлена");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка диагностики: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runIsolationProbeUi() {
+  if (!api() || !api().ws_probe_isolation) return;
+  const out = document.getElementById("doctorReportOutput");
+  const btn = document.getElementById("btnProbeIsolation");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_probe_isolation();
+    if (!res) return;
+    const backends = Array.isArray(res.strong_isolation_backends) && res.strong_isolation_backends.length
+      ? res.strong_isolation_backends.join(", ")
+      : "нет доступных сильных песочниц";
+    if (out) {
+      out.innerHTML =
+        "<div><strong>ОС:</strong> " + escHtml(res.os || "?") + " · <strong>Сильная изоляция:</strong> " + (res.strong_isolation_available ? "доступна" : "недоступна") + "</div>" +
+        "<div><strong>Механизмы:</strong> " + escHtml(backends) + " · <code>subprocess_is_sandbox=" + escHtml(String(!!res.subprocess_is_sandbox)) + "</code></div>" +
+        "<div style='color:var(--muted);margin-top:4px'>" + escHtml(res.note || "") + "</div>";
+    }
+    toast("Проверка OS-изоляции завершена");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка проверки изоляции: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runAuditSnapshotUi(saveToFile) {
+  if (!api() || !api().ws_export_audit_snapshot) return;
+  const out = document.getElementById("auditReportOutput");
+  const pathEl = document.getElementById("auditExportPath");
+  const limitEl = document.getElementById("auditLimitSelect");
+  const outPath = saveToFile ? ((pathEl && pathEl.value) ? pathEl.value.trim() : "") : "";
+  if (saveToFile && !outPath) {
+    toast("Укажите путь файла для экспорта аудита");
+    return;
+  }
+  const limit = parseInt((limitEl && limitEl.value) || "100", 10) || 100;
+  const btn = document.getElementById(saveToFile ? "btnAuditExport" : "btnAuditCollect");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_export_audit_snapshot(outPath, limit);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка аудита: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const s = res.summary || {};
+    const exportedNote = res.exported_path ? ("<div><strong>Экспортировано:</strong> <code>" + escHtml(res.exported_path) + "</code></div>") : "";
+    const preview = String(res.markdown || "").slice(0, 1400);
+    if (out) {
+      out.innerHTML =
+        "<div><strong>События ToolRuntime:</strong> " + escHtml(String(s.runtime_events_count || 0)) +
+        " · <strong>PERMISSIONS:</strong> " + escHtml(String(s.permission_audit_count || 0)) +
+        " · <strong>Egress:</strong> " + escHtml(String(s.egress_audit_count || 0)) +
+        " · <strong>Задачи:</strong> " + escHtml(String(s.tasks_count || 0)) + "</div>" +
+        exportedNote +
+        "<pre style='margin-top:8px;max-height:220px;overflow:auto;background:var(--surface-1);padding:8px;border-radius:6px;white-space:pre-wrap'>" + escHtml(preview) + "</pre>";
+    }
+    toast(saveToFile ? "Аудит экспортирован в файл" : "Срез аудита собран");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка аудита: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runEvaluationSuiteUi() {
+  if (!api() || !api().ws_run_evaluation_suite) return;
+  const out = document.getElementById("evalReportOutput");
+  const modelEl = document.getElementById("evalModelInput");
+  const model = (modelEl && modelEl.value.trim()) ? modelEl.value.trim() : null;
+  const btn = document.getElementById("btnRunEval");
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = "Запускаю объективный Evaluation Suite на локальной модели…";
+  try {
+    const res = await api().ws_run_evaluation_suite(model, "ui_eval");
+    if (!res || res.ok === false) {
+      if (out) out.textContent = "Ошибка Evaluation Suite: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const rows = (res.results || []).map(r =>
+      "<div>" + (r.passed ? "✅ " : "❌ ") + "<strong>" + escHtml(r.case_id || "") + "</strong> (" + escHtml(r.category || "") + ") — " + escHtml(r.detail || "") + " · " + escHtml(String(r.latency_ms || 0)) + " мс</div>"
+    ).join("");
+    if (out) {
+      out.innerHTML =
+        "<div style='margin-bottom:6px'><strong>Итог (" + escHtml(res.label || "local") + "):</strong> " +
+        escHtml(String(res.passed || 0)) + "/" + escHtml(String(res.total || 0)) +
+        " (" + escHtml(String(res.score_pct || 0)) + "%, " + escHtml(String(res.total_ms || 0)) + " мс)</div>" + rows;
+    }
+    toast("Evaluation Suite завершён");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка Evaluation Suite: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runLocalBenchmarkUi() {
+  if (!api() || !api().ws_run_local_benchmark) return;
+  const out = document.getElementById("evalReportOutput");
+  const modelEl = document.getElementById("evalModelInput");
+  const m = (modelEl && modelEl.value.trim()) ? [modelEl.value.trim()] : null;
+  const btn = document.getElementById("btnRunBench");
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = "Выполняю локальный benchmark установленных моделей Ollama…";
+  try {
+    const res = await api().ws_run_local_benchmark(m);
+    if (!res || res.ok === false) {
+      if (out) out.textContent = "Ошибка benchmark: " + ((res && res.error) || "Ollama недоступна");
+      return;
+    }
+    const items = res.models || res.results || [];
+    const lines = items.map(it =>
+      "<div><strong>" + escHtml(it.model || "?") + "</strong> — " +
+      (it.ok ? ("TTFT " + escHtml(String(it.ttft_ms || 0)) + " мс · " + escHtml(String(it.tokens_per_sec || 0)) + " tok/s") : ("ошибка: " + escHtml(it.error || "failed"))) +
+      "</div>"
+    ).join("") || "<div>Нет установленных моделей для замера.</div>";
+    if (out) out.innerHTML = "<div style='margin-bottom:4px'><strong>Локальный Benchmark:</strong></div>" + lines;
+    toast("Локальный benchmark завершён");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка benchmark: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runRouterProbeUi() {
+  if (!api() || !api().ws_route_with_resources) return;
+  const out = document.getElementById("routerProbeOutput");
+  const txtEl = document.getElementById("routerProbeText");
+  const vramEl = document.getElementById("routerProbeVram");
+  const text = (txtEl && txtEl.value.trim()) ? txtEl.value.trim() : "помоги разобрать код проекта";
+  const rawVram = (vramEl && vramEl.value.trim()) ? parseInt(vramEl.value.trim(), 10) : null;
+  const vramMb = Number.isFinite(rawVram) ? rawVram : null;
+  const btn = document.getElementById("btnRouterProbe");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_route_with_resources(text, true, null, vramMb, null, null);
+    if (!res || res.ok === false) {
+      if (out) out.textContent = "Ошибка маршрутизации: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const warns = Array.isArray(res.warnings) && res.warnings.length
+      ? ("<div style='color:var(--accent)'><strong>Предупреждения:</strong> " + escHtml(res.warnings.join("; ")) + "</div>")
+      : "";
+    if (out) {
+      out.innerHTML =
+        "<div><strong>Профиль:</strong> " + escHtml(res.level || "?") +
+        " · <strong>Модель:</strong> <code>" + escHtml(res.model || "?") + "</code>" +
+        " · <strong>num_ctx:</strong> " + escHtml(String(res.num_ctx || "?")) + "</div>" +
+        "<div><strong>Причина:</strong> " + escHtml(res.reason || "—") + "</div>" +
+        warns;
+    }
+  } catch (e) {
+    if (out) out.textContent = "Ошибка маршрутизации: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function populateModels() {
