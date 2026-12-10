@@ -20,7 +20,7 @@ if MIKE_SRC not in sys.path:
 
 import local_doctor  # noqa: E402
 
-_SUMMARY_RE = re.compile(r"Тестов:\s*(\d+),\s*упало:\s*(\d+),\s*нужен Windows:\s*(\d+)")
+_SUMMARY_RE = re.compile(r"Тестов:\s*(\d+),\s*упало:\s*(\d+)(?:,\s*нужен Windows:\s*(\d+))?")
 
 
 def parse_run_checks_output(output: str, returncode: int) -> dict:
@@ -29,7 +29,7 @@ def parse_run_checks_output(output: str, returncode: int) -> dict:
     m = _SUMMARY_RE.search(text)
     total = int(m.group(1)) if m else 0
     failed = int(m.group(2)) if m else (1 if returncode != 0 else 0)
-    win_skipped = int(m.group(3)) if m else 0
+    win_skipped = int(m.group(3)) if (m and m.group(3) is not None) else 0
     executed = max(0, total - win_skipped)
     ok = (returncode == 0) and (failed == 0) and (total > 0)
     return {

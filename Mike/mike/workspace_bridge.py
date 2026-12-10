@@ -1378,6 +1378,15 @@ def run_evaluation_suite(model: str = None, *, label: str = "local_ollama") -> d
         import local_llm
 
         chosen = model or local_llm.resolve_model("default")
+        if not model:
+            try:
+                import local_benchmark
+                tags = local_benchmark.list_installed_ollama_models(timeout=3.0)
+                installed = tags.get("models") or []
+                if installed and chosen not in installed:
+                    chosen = installed[0]
+            except Exception:
+                pass
         eng = evaluation_engine.EvaluationEngine()
 
         def _ask(prompt_text: str) -> str:

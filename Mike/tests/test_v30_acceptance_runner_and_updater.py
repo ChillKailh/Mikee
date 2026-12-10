@@ -125,5 +125,17 @@ class TestV30AcceptanceRunnerAndUpdater(unittest.TestCase):
         self.assertIn("*.secret", iss_text)
 
 
+    def test_parse_run_checks_output_handles_windows_line_without_skipped_suffix(self):
+        parsed = runner.parse_run_checks_output(
+            "СИНТАКСИС OK\nТестов: 765, упало: 0\nИТОГ: всё в порядке\n",
+            0,
+        )
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["total"], 765)
+        self.assertEqual(parsed["executed"], 765)
+        self.assertEqual(parsed["failed"], 0)
+        self.assertEqual(parsed["windows_skipped"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
