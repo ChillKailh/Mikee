@@ -30,6 +30,7 @@ class TestV36WindowsVerifierAndAcceptanceStatus(unittest.TestCase):
         ):
             self.assertIn(token, txt, f"Missing token in verify_windows.ps1: {token}")
         self.assertNotIn("ollama pull", txt.lower())
+        self.assertTrue(txt.isascii(), "verify_windows.ps1 must stay pure ASCII for Windows PowerShell 5.1")
 
     def test_acceptance_status_reads_requirements_and_validates_reports_fail_closed(self):
         base = workspace_bridge.get_acceptance_status("")
