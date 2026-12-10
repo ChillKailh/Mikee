@@ -11,6 +11,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ACTIVITY_DB = os.path.join(HERE, "mike_activity.db")
 
 
+TERMINAL_STATES = frozenset({"completed", "cancelled", "failed"})
+
+
 class ActivityCenter:
     """Постоянное хранилище задач, субагентов, ошибок и ожидающих подтверждений."""
 
@@ -51,6 +54,19 @@ class ActivityCenter:
                     error TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS activity_operations (
+                    task_id TEXT NOT NULL,
+                    op_key TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'started',
+                    result_summary TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (task_id, op_key)
                 )
                 """
             )
@@ -122,6 +138,11 @@ class ActivityCenter:
         cols = ", ".join(f"{k} = ?" for k in updates)
         vals = list(updates.values()) + [task_id]
         with self._lock, self._connect() as conn:
+            if "status" in updates:
+                row = conn.execute("SELECT status FROM activity_tasks WHERE id = ?", (task_id,)).fetchone()
+                if row and row["status"] in TERMINAL_STATES and updates["status"] != row["status"]:
+                    # Терминальное состояние (completed/cancelled/failed) нельзя откатить обратно в активное
+                    return self.get_task(task_id)
             conn.execute(f"UPDATE activity_tasks SET {cols} WHERE id = ?", vals)
         return self.get_task(task_id)
 
@@ -193,6 +214,42 @@ class ActivityCenter:
                     )
                     awaiting_confirm.append(r["id"])
         return {"auto_resumed": auto_resumed, "awaiting_confirm": awaiting_confirm}
+
+
+    def record_operation(
+        self,
+        task_id: str,
+        op_key: str,
+        *,
+        status: str = "started",
+        result_summary: str = "",
+    ) -> dict:
+        """Зафиксировать идемпотентный ключ побочной операции (started -> verified/completed/failed)."""
+        now = time.time()
+        tid = str(task_id or "").strip()
+        key = str(op_key or "").strip()[:160]
+        if not tid or not key:
+            raise ValueError("task_id и op_key обязательны")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """INSERT INTO activity_operations (task_id, op_key, status, result_summary, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(task_id, op_key) DO UPDATE SET
+                     status = excluded.status,
+                     result_summary = excluded.result_summary,
+                     updated_at = excluded.updated_at""",
+                (tid, key, str(status or "started"), str(result_summary or "")[:1000], now, now),
+            )
+        return self.get_operation(tid, key)
+
+    def get_operation(self, task_id: str, op_key: str) -> dict | None:
+        """Проверить статус ранее зарегистрированной побочной операции (для безопасного повтора после сбоя)."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM activity_operations WHERE task_id = ? AND op_key = ?",
+                (str(task_id or ""), str(op_key or "")),
+            ).fetchone()
+            return dict(row) if row else None
 
     @staticmethod
     def _row_to_dict(row) -> dict:

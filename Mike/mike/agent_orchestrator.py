@@ -1018,6 +1018,28 @@ class AgentOrchestrator:
             })
         return {"ok": False, "error": f"Неизвестный инструмент: {name}"}
 
+    def create_execution_context(
+        self,
+        *,
+        mode: str = "code",
+        permission_scope: str = "B",
+        tainted: bool = False,
+        cancel_event=None,
+    ):
+        """Создать ExecutionContext для текущего оркестратора с привязкой к project_root."""
+        import execution_runtime
+
+        dirs = (self.project_root,) if self.project_root else ()
+        return execution_runtime.ExecutionContext(
+            mode=mode,
+            agent_id="orchestrator",
+            workspace_root=self.project_root or "",
+            allowed_dirs=dirs,
+            permission_scope=permission_scope,
+            tainted=bool(tainted),
+            cancel_event=cancel_event if cancel_event is not None else execution_runtime.threading.Event(),
+        )
+
     def run(
         self,
         goal: str,
