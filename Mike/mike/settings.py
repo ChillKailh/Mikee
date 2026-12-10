@@ -50,6 +50,7 @@ SCHEMA = {
                        ["auto", "low", "medium", "high", "xhigh", "max"], False),
     "TG_ENABLED":     ("Telegram: Mike отвечает в вашем боте (команды — только от привязанного владельца)", "bool", None, True),
     "TG_NOTIFY":      ("Telegram: напоминания, состояние моделей, разрешения, когда окна Mike не видно", "bool", None, False),
+    "OLLAMA_VISION_MODEL": ("Модель зрения (Vision / снимок экрана)", "ollama_model", None, False),
     "TASK_MODEL":     ("Регулярные задачи ИИ: профиль модели", "choice", ["fast", "default", "deep"], False),
     "HANDNOTES_ENABLED": ("Конспекты с планшета: распознавать рукописные тетради из папки в OneDrive", "bool", None, True),
     "HANDNOTES_MAX_PER_DAY": ("Конспекты: не больше страниц в день (~3 тыс. токенов каждая)", "choice",
@@ -134,6 +135,13 @@ def _normalize_loaded(key, value):
                 if value == option or str(value) == str(option):
                     return option
             raise ValueError("Недопустимый вариант")
+    if kind == "ollama_model":
+        if not isinstance(value, str):
+            raise ValueError("Ожидалось имя модели Ollama")
+        cleaned = value.strip()[:120]
+        if not cleaned or any(ord(ch) < 32 for ch in cleaned):
+            raise ValueError("Некорректное имя модели Ollama")
+        return cleaned
     if kind == "text":
         if not isinstance(value, str):
             raise ValueError("Ожидалась строка")
@@ -174,6 +182,8 @@ def apply():
                     print(f"секрет {key}: шифрование/расшифровка недоступны; настройка пропущена ({type(exc).__name__})")
                     continue
             setattr(config, key, value)
+            if key == "OLLAMA_VISION_MODEL":
+                config.VISION_MODEL = value
     if migrate:
         try:
             _atomic_save(data)
@@ -193,6 +203,9 @@ def current() -> dict:
         if kind == "mic":
             options = ["auto"] + [name for _, name in audio_devices_list()]
             kind = "choice"
+        elif kind == "ollama_model":
+            options = ollama_models_list()
+            kind = "choice" if options else "text"
         labels = EFFORT_LABELS if key == "ASSIST_EFFORT" else LABELS
         out.append({"key": key, "label": label, "kind": kind, "value": value, "restart": restart,
                     "options": [{"value": o, "label": labels.get(o, str(o))} for o in (options or [])]})
@@ -202,6 +215,25 @@ def current() -> dict:
 def audio_devices_list():
     import audio_devices
     return audio_devices.list_inputs()
+
+
+def ollama_models_list():
+    """Список уже установленных моделей Ollama для выбора в настройках (без автоскачивания)."""
+    models = []
+    try:
+        import local_llm
+        models = list(local_llm.list_models(timeout=1.5) or [])
+    except Exception:
+        models = []
+    seen = set()
+    out = []
+    candidates = [getattr(config, "OLLAMA_VISION_MODEL", "")] + list(models) + list((getattr(config, "OLLAMA_MODELS", {}) or {}).values())
+    for name in candidates:
+        cleaned = str(name or "").strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            out.append(cleaned)
+    return out
 
 
 def save(changes: dict) -> bool:
@@ -227,6 +259,10 @@ def save(changes: dict) -> bool:
             options = ["auto"] + [name for _, name in audio_devices_list()]
         if kind == "bool":
             value = _parse_bool(value)
+        elif kind == "ollama_model":
+            value = str(value).strip()[:120]
+            if not value or any(ord(ch) < 32 for ch in value):
+                continue
         elif kind == "text":
             value = str(value).strip()[:80]
             if not value:
@@ -273,6 +309,8 @@ def save(changes: dict) -> bool:
             raise
     for key, value in updates.items():
         setattr(config, key, value)
+        if key == "OLLAMA_VISION_MODEL":
+            config.VISION_MODEL = value
     return need_restart
 
 

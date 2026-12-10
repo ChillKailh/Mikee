@@ -56,7 +56,7 @@ def vision_chat(prompt, system, image_path, *, options=None, timeout=None, model
         error = str(exc).lower()
         if "image input is not supported" in error or "mmproj" in error:
             raise LocalModelError(
-                f"Модель {model} установлена без поддержки изображений (Vision). Выберите установленную мультимодальную модель в настройках."
+                f"Модель {model} установлена без поддержки изображений (Vision). Откройте Настройки → «Модели и Ollama» и выберите установленную мультимодальную модель в поле «Модель зрения»."
             ) from exc
         if "не нашла модель" in error or "model not found" in error:
             raise LocalModelError(

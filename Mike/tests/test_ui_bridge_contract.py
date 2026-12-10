@@ -78,5 +78,52 @@ class TestUiBridgeContract(unittest.TestCase):
                         os.unlink(tmp)
 
 
+    def test_vision_model_setting_exposed_and_persisted(self):
+        from unittest import mock
+        import config
+        import local_llm
+        import settings
+
+        with open(os.path.join(MIKE_DIR, "ui.html"), encoding="utf-8") as fh:
+            html = fh.read()
+        self.assertIn('"OLLAMA_VISION_MODEL"', html)
+        self.assertIn("OLLAMA_VISION_MODEL", settings.SCHEMA)
+
+        orig_file = settings.SETTINGS_FILE
+        orig_vision = config.OLLAMA_VISION_MODEL
+        orig_alias = config.VISION_MODEL
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                settings.SETTINGS_FILE = os.path.join(tmp, "settings.json")
+                with (
+                    mock.patch.object(
+                        local_llm, "list_models", return_value=["qwen3.5:9b-q4_K_M", "qwen3.5:4b", "qwen3.5:4b-q4km"]
+                    ),
+                    mock.patch.object(settings, "audio_devices_list", return_value=[]),
+                    mock.patch.object(settings, "autostart_enabled", return_value=False),
+                ):
+                    items = settings.current()
+                    vis = next(i for i in items if i["key"] == "OLLAMA_VISION_MODEL")
+                    self.assertEqual(vis["kind"], "choice")
+                    opt_vals = [o["value"] for o in vis["options"]]
+                    self.assertIn("qwen3.5:4b", opt_vals)
+                    self.assertIn("qwen3.5:9b-q4_K_M", opt_vals)
+
+                need_restart = settings.save({"OLLAMA_VISION_MODEL": "qwen3.5:4b"})
+                self.assertFalse(need_restart)
+                self.assertEqual(config.OLLAMA_VISION_MODEL, "qwen3.5:4b")
+                self.assertEqual(config.VISION_MODEL, "qwen3.5:4b")
+
+                config.OLLAMA_VISION_MODEL = "qwen3.5:4b-q4km"
+                config.VISION_MODEL = "qwen3.5:4b-q4km"
+                settings.apply()
+                self.assertEqual(config.OLLAMA_VISION_MODEL, "qwen3.5:4b")
+                self.assertEqual(config.VISION_MODEL, "qwen3.5:4b")
+        finally:
+            settings.SETTINGS_FILE = orig_file
+            config.OLLAMA_VISION_MODEL = orig_vision
+            config.VISION_MODEL = orig_alias
+
+
 if __name__ == "__main__":
     unittest.main()
