@@ -1400,7 +1400,8 @@ Fast Track обслуживает существующие фазы, но не �
 
 ## Master Spec v4.0 — Итерация 15: One-Click Windows 11 Верификатор и статус приёмки в UI (2026-12-10)
 
-- **One-click PowerShell-скрипт локальной приёмки (`Mike/installer/verify_windows.ps1`)**: одной командой `.\Mike\installererify_windows.ps1` на Windows 11 проверяет ветку `mikee-unification-work`, делает бэкап БД/настроек (`mike_setup.py --backup`), запускает `windows_acceptance_runner.py --benchmark --eval` и применяет fail-closed валидатор `apply_acceptance_report.py` без автоскачивания моделей Ollama.
+- **One-click PowerShell-скрипт локальной приёмки (`Mike/installer/verify_windows.ps1`)**: одной командой `.\Mike\installer
+erify_windows.ps1` на Windows 11 проверяет ветку `mikee-unification-work`, делает бэкап БД/настроек (`mike_setup.py --backup`), запускает `windows_acceptance_runner.py --benchmark --eval` и применяет fail-closed валидатор `apply_acceptance_report.py` без автоскачивания моделей Ollama.
 - **Статус приёмки в UI и мосте (`Mike/mike/workspace_bridge.py`, `Mike/mike/ui.py`, `Mike/mike/ui.html`)**:
   - Добавлены `get_acceptance_status` / `ws_acceptance_status` — читают сводку матрицы `docs/MIkee-requirements.md` и (при наличии `windows_acceptance_report.json`) прогоняют read-only fail-closed валидацию через `apply_acceptance_report.validate_acceptance_report()`.
   - В раздел **Настройки → Диагностика и аудит** добавлен 5-й блок «Статус локальной приёмки (Windows 11 / RTX 4050)» (`acceptanceStatusOutput`, `runAcceptanceStatusUi()`).
@@ -1418,3 +1419,25 @@ Fast Track обслуживает существующие фазы, но не �
   - `AI-001`, `EVAL-001` → **`Hardware Verified`**
   - `COMP-001`, `VOICE-001`, `UPDATE-001` → **`Windows Verified`**
 - **Открытое наблюдение**: `EvaluationEngine` на локальной модели показал `75.0%` (3/4 или 4/5 кейсов); при необходимости можно разобрать конкретный кейс из `windows_acceptance_report.json` и довести оценку до `100%`.
+## AI RUNTIME / MEMORY / TASK MANAGER — shutdown restoration regression coverage (2026-12-10)
+
+- Fresh audit: TaskRegistry remains the single in-memory worker registry in Mike/mike/background_tasks.py. The current roadmap also records the separate SQLite-backed activity tracker and recover_after_restart in Mike/mike/activity.py; this pass does not introduce another manager or claim that TaskRegistry itself persists tasks across process restarts.
+- Selected one narrow gap in the existing wait_or_restore(wait, restore) lifecycle helper: its two critical rollback paths (shutdown timeout/false result and shutdown exception) had no focused regression tests in Mike/tests/test_background_tasks.py.
+- Added two tests: a false shutdown result invokes restore exactly once and returns false; an exception invokes restore exactly once and is re-raised unchanged. No production code, task-state schema, storage format, ToolRegistry or PermissionManager contract changed.
+- Test commit: 3ab35fbdb29460af2713c24e03174affc6af2313 — https://github.com/ChillKailh/Mikee/commit/3ab35fbdb29460af2713c24e03174affc6af2313. Changed file: Mike/tests/test_background_tasks.py only.
+- Validation: source was re-fetched and reviewed; local test execution was not available in the GitHub connector environment. CI for this exact commit has not yet been confirmed; do not treat the tests as executed until matching Windows and Linux jobs complete.
+- Residual risk: these tests cover service restoration around shutdown failure, not durable task recovery, scheduler persistence, process-crash recovery, or concurrent activity-store transitions. Those belong to the existing activity.py tracker and require separate integration review.
+- Next priority: inspect activity.py recovery semantics and its SQLite tests together, especially whether interrupted/running tasks are classified safely and whether repeated recovery is idempotent. Do not duplicate ActivityTracker or change persisted statuses without a migration/contract review.
+- main remains unchanged; no merge or PR was created. All changes remain on mikee-unification-work.
+
+
+## INTEGRATION / QUALITY — idempotent activity recovery (2026-12-10)
+
+- Fresh audit at HEAD `2004cb0cd54d31468cec6b51839dba8056035a82`: branch comparison against `main` reported 86 commits ahead / 0 behind; recent commits from the 05:00 direction added shutdown restoration tests, and CI for `3ab35fbdb29460af2713c24e03174affc6af2313` completed successfully (run [48456437431](https://github.com/ChillKailh/Mikee/actions/runs/48456437431)). The roadmap explicitly assigned activity recovery idempotency review as the next priority.
+- Selected one narrow integration-quality issue in `ActivityCenter.recover_after_restart()`: safe tasks already in `queued` were rewritten on every recovery pass, changing `updated_at` despite no state transition. This could make unchanged queued work appear freshly modified and produce misleading ordering/activity metadata.
+- Changed `Mike/mike/activity.py` so safe `running` tasks transition to `queued`, while already queued safe tasks remain untouched; both remain reported in `auto_resumed`. Risky queued tasks still move to `waiting_confirm`.
+- Added `test_recovery_keeps_already_queued_safe_task_unchanged` in `Mike/tests/test_activity_hooks_multiagent.py`, pinning `updated_at` and verifying two recovery passes do not rewrite the record.
+- Commits: implementation `7942c96ec64eed585587139c7f48e92f72c62c28`; regression test `2ddff479bb8f5cd05da1b3506f757e5c9966b68f`. Both are on `mikee-unification-work`; no main/PR/merge changes.
+- Validation at documentation update time: source and test edits were re-fetched for review; local Python tests were unavailable in the GitHub connector environment. CI for the new test commit is pending/not yet confirmed. Do not mark the change validated until the exact commit has successful Windows and Linux jobs.
+- Residual scope: this change does not establish durable scheduler recovery, crash-safe execution resumption, or atomicity of concurrent user actions and recovery. Those require separate lifecycle/concurrency tests and contract review.
+- Next: inspect recovery under concurrent pause/cancel and verify the exact test commit on Windows/Linux CI; then consider SQLite integration coverage for persisted activity transitions.

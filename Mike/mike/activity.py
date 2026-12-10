@@ -210,10 +210,12 @@ class ActivityCenter:
             now = time.time()
             for r in rows:
                 if r["safe_to_resume"]:
-                    conn.execute(
-                        "UPDATE activity_tasks SET status = 'queued', current_action = 'Готово к безопасному возобновлению', updated_at = ? WHERE id = ?",
-                        (now, r["id"]),
-                    )
+                    if r["status"] == "running":
+                        conn.execute(
+                            "UPDATE activity_tasks SET status = 'queued', current_action = 'Готово к безопасному возобновлению', updated_at = ? WHERE id = ?",
+                            (now, r["id"]),
+                        )
+                    # A safe task already queued needs no write: keep recovery idempotent.
                     auto_resumed.append(r["id"])
                 else:
                     conn.execute(
