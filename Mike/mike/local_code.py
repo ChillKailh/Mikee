@@ -816,3 +816,154 @@ def run(prompt, project, mode, history, *, approve=None, emit=None, cancel=None,
     history.extend([{"role": "user", "content": str(prompt)}, {"role": "assistant", "content": answer}])
     del history[:-12]
     return {"text": answer, "ok": not (approval_denied or mcp_denied), "edited": sorted(edited), "seconds": round(time.monotonic() - start)}
+
+
+# ---------------------------------------------------------------------------
+# Транзакционная правка файла с diff-контролем, AST/тест-проверкой и автооткатом (v29)
+# ---------------------------------------------------------------------------
+
+def apply_verified_edit(
+    project: str,
+    path: str,
+    *,
+    new_content: str = None,
+    old_text: str = None,
+    new_text: str = None,
+    check_ast: bool = True,
+    verify_command: list = None,
+    verify_fn=None,
+    timeout: int = 30,
+) -> dict:
+    """Применить правку к файлу проекта с unified diff и автоматическим откатом при ошибке AST или тестов."""
+    import ast
+    import difflib
+    import sys
+
+    root = _root(project)
+    full = safe_project_path(root, path, allow_missing=True)
+    rel = os.path.relpath(full, root).replace("\\", "/")
+    existed = os.path.isfile(full)
+    original = ""
+    if existed:
+        with open(full, "r", encoding="utf-8", errors="replace") as f:
+            original = f.read()
+
+    if new_content is not None:
+        updated = str(new_content)
+    elif old_text is not None and new_text is not None:
+        if not existed:
+            return {"ok": False, "path": rel, "rolled_back": False, "error": "Файл не найден для точечной замены."}
+        if old_text not in original:
+            return {"ok": False, "path": rel, "rolled_back": False, "error": "Заменяемый фрагмент не найден в файле."}
+        updated = original.replace(old_text, str(new_text), 1)
+    else:
+        return {"ok": False, "path": rel, "rolled_back": False, "error": "Нужно передать new_content либо old_text и new_text."}
+
+    if len(updated) > MAX_WRITE_CHARS:
+        return {"ok": False, "path": rel, "rolled_back": False, "error": f"Размер файла превышает лимит ({MAX_WRITE_CHARS} симв.)."}
+
+    diff_text = "".join(
+        difflib.unified_diff(
+            original.splitlines(keepends=True),
+            updated.splitlines(keepends=True),
+            fromfile=f"a/{rel}",
+            tofile=f"b/{rel}",
+        )
+    )
+
+    def _rollback():
+        if existed:
+            with open(full, "w", encoding="utf-8") as f:
+                f.write(original)
+        elif os.path.isfile(full):
+            os.remove(full)
+
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w", encoding="utf-8") as f:
+        f.write(updated)
+
+    # 1. Проверка AST для Python-файлов
+    if check_ast and full.lower().endswith(".py"):
+        try:
+            ast.parse(updated, filename=rel)
+        except SyntaxError as exc:
+            _rollback()
+            return {
+                "ok": False,
+                "path": rel,
+                "rolled_back": True,
+                "diff": diff_text,
+                "error": f"SyntaxError {rel}:{exc.lineno}: {exc.msg}",
+            }
+
+    # 2. Объективная проверка через команду (например unittest)
+    cmd_output = ""
+    if verify_command:
+        if not isinstance(verify_command, (list, tuple)) or not all(isinstance(x, str) and x for x in verify_command):
+            _rollback()
+            return {"ok": False, "path": rel, "rolled_back": True, "diff": diff_text, "error": "Некорректная verify_command."}
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        cmd_list = [sys.executable if x == "python" else x for x in verify_command]
+        try:
+            proc = subprocess.run(
+                cmd_list,
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=max(5, int(timeout or 30)),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            cmd_output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[:4000]
+            if proc.returncode != 0:
+                _rollback()
+                return {
+                    "ok": False,
+                    "path": rel,
+                    "rolled_back": True,
+                    "diff": diff_text,
+                    "verify_output": cmd_output,
+                    "error": f"Проверка завершилась с кодом {proc.returncode}; правка автоматически откачена.",
+                }
+        except Exception as exc:
+            _rollback()
+            return {
+                "ok": False,
+                "path": rel,
+                "rolled_back": True,
+                "diff": diff_text,
+                "error": f"Ошибка запуска проверки ({type(exc).__name__}): {exc}; правка откачена.",
+            }
+
+    # 3. Пользовательский предикат проверки
+    if callable(verify_fn):
+        try:
+            ok_fn = bool(verify_fn(full, updated))
+        except Exception as exc:
+            _rollback()
+            return {
+                "ok": False,
+                "path": rel,
+                "rolled_back": True,
+                "diff": diff_text,
+                "error": f"Исключение в verify_fn ({type(exc).__name__}): {exc}; правка откачена.",
+            }
+        if not ok_fn:
+            _rollback()
+            return {
+                "ok": False,
+                "path": rel,
+                "rolled_back": True,
+                "diff": diff_text,
+                "error": "Постусловие verify_fn не пройдено; правка автоматически откачена.",
+            }
+
+    return {
+        "ok": True,
+        "path": rel,
+        "rolled_back": False,
+        "created": not existed,
+        "diff": diff_text,
+        "verify_output": cmd_output,
+    }

@@ -1501,3 +1501,116 @@ class AgentOrchestrator:
             "review_notes": review_notes,
             "summary": "\n".join(prior_summary),
         }
+
+
+# ---------------------------------------------------------------------------
+# Подготовка сессии Coding Agent (ContextManager + Resource Router + ToolRuntime, v29)
+# ---------------------------------------------------------------------------
+
+def prepare_coding_session(
+    goal: str,
+    project_root: str,
+    *,
+    memory_blocks: list = None,
+    skill_blocks: list = None,
+    history_messages: list = None,
+    vram_free_mb: int = None,
+    installed_models: list = None,
+    benchmark_hint: dict = None,
+    permission_scope: str = "B",
+    total_budget_chars: int = 12000,
+) -> dict:
+    """Собрать единую сессию Coding Agent: ContextManager + route_with_resources + ExecutionContext."""
+    import context_manager
+    import execution_runtime
+    import router
+
+    root = os.path.abspath(str(project_root or ""))
+    route_info = router.route_with_resources(
+        str(goal or ""),
+        text_mode=True,
+        vram_free_mb=vram_free_mb,
+        installed_models=installed_models,
+        benchmark_hint=benchmark_hint,
+    )
+
+    project_blocks = []
+    if root and os.path.isdir(root):
+        instr = load_project_instructions(root, max_chars=2500)
+        if instr.get("found") and instr.get("content"):
+            project_blocks.append(f"Инструкции ({instr['file']}):\n{instr['content']}")
+        rmap = build_repo_map(root, max_chars=3000, max_files=80)
+        if rmap:
+            project_blocks.append(rmap)
+
+    bundle = context_manager.build_context_bundle(
+        total_budget_chars=min(int(total_budget_chars), int(route_info.get("num_ctx", 8192)) * 3),
+        session_blocks=[f"Задача Coding Agent: {str(goal or '').strip()}"],
+        memory_blocks=list(memory_blocks or []),
+        skill_blocks=list(skill_blocks or []),
+        project_blocks=project_blocks,
+        history_messages=list(history_messages or []),
+    )
+
+    exec_ctx = execution_runtime.ExecutionContext(
+        mode="code",
+        agent_id="coding",
+        workspace_root=root if (root and os.path.isdir(root)) else "",
+        allowed_dirs=(root,) if (root and os.path.isdir(root)) else (),
+        permission_scope=permission_scope,
+    )
+
+    return {
+        "ok": True,
+        "goal": str(goal or ""),
+        "project_root": root,
+        "route": route_info,
+        "context_bundle": bundle,
+        "execution_context": exec_ctx,
+    }
+
+
+def apply_transactional_code_edit(
+    ctx,
+    project_root: str,
+    path: str,
+    *,
+    new_content: str = None,
+    old_text: str = None,
+    new_text: str = None,
+    check_ast: bool = True,
+    verify_command: list = None,
+    verify_fn=None,
+    explicit_consent: bool = False,
+) -> dict:
+    """Выполнить транзакционную правку кода через единый ToolRuntime с автооткатом при ошибке."""
+    import execution_runtime
+    import local_code
+
+    desc = ToolDescriptor(
+        name="code.apply_verified_edit",
+        origin="code_agent",
+        effect="write",
+        title="Транзакционная правка файла проекта",
+        description="Применяет правку файла с diff, AST/тест-проверкой и автооткатом при сбое.",
+        auto_approve=False,
+        sensitive=False,
+    )
+    res = execution_runtime.RUNTIME.execute(
+        ctx,
+        desc,
+        lambda: local_code.apply_verified_edit(
+            project_root,
+            path,
+            new_content=new_content,
+            old_text=old_text,
+            new_text=new_text,
+            check_ast=check_ast,
+            verify_command=verify_command,
+            verify_fn=verify_fn,
+        ),
+        explicit_consent=bool(explicit_consent),
+    )
+    if not res.ok:
+        return {"ok": False, "status": res.status, "rolled_back": False, "error": res.error}
+    return res.value if isinstance(res.value, dict) else {"ok": True, "result": res.value}
