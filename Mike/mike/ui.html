@@ -3108,8 +3108,8 @@ async function refreshSelfImproveUi() {
           "<div><strong>" + escHtml(p.title || pid) + "</strong> · <span class='pill'>" + escHtml(p.status || "proposed") + "</span></div>" +
           "<div style='color:var(--muted);margin:4px 0'>ID: <code>" + pid + "</code> · Файлы: <code>" + files + "</code></div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap'>" +
-            "<button class='btn btn-sm btn-primary' onclick="applySelfImproveUi('" + pid + "')">Применить</button>" +
-            "<button class='btn btn-sm' onclick="rollbackSelfImproveUi('" + pid + "')">Откатить</button>" +
+            `<button class="btn btn-sm btn-primary" onclick="applySelfImproveUi('${pid}')">Применить</button>` +
+            `<button class="btn btn-sm" onclick="rollbackSelfImproveUi('${pid}')">Откатить</button>` +
           "</div>" +
         "</div>";
       }).join("");
@@ -3315,7 +3315,7 @@ async function runAcceptanceStatusUi() {
     const rv = res.report_validation || {};
     const repLine = rv.present
       ? ("<div><strong>Отчёт приёмки:</strong> " + (rv.valid ? ("валиден (" + escHtml(rv.verdict || "") + ")") : ("отклонён: " + escHtml((rv.errors || []).join("; ")))) + "</div>")
-      : ("<div><strong>Отчёт приёмки:</strong> ещё не сгенерирован · выполните <code>" + escHtml(res.windows_command || ".\Mike\installer\verify_windows.ps1") + "</code></div>");
+      : ("<div><strong>Отчёт приёмки:</strong> ещё не сгенерирован · выполните <code>" + escHtml(res.windows_command || ".\\Mike\\installer\\verify_windows.ps1") + "</code></div>");
     if (out) {
       out.innerHTML =
         "<div><strong>Требований:</strong> " + escHtml(String(res.total_requirements || 0)) +
