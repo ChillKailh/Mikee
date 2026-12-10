@@ -16,6 +16,8 @@ SolidCompression=yes
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\{#MyAppExeName}
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -26,7 +28,7 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 Name: "autostart"; Description: "Тихий запуск Mike вместе с Windows"; GroupDescription: "Дополнительно:"
 
 [Files]
-Source: "..\dist\Mike\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\Mike\*"; DestDir: "{app}"; Excludes: "*.db,*.db-wal,*.db-shm,settings.json,memory.json,notes.md,history.json,*.secret"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Mike"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--show"

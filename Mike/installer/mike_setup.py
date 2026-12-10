@@ -133,10 +133,86 @@ def run_gui():
     root.mainloop()
 
 
+
+USER_SQLITE_DBS = ("mike_activity.db", "mike_workspace.db", "playbooks.db", "knowledge.db")
+USER_CONFIG_FILES = ("settings.json", "memory.json", "notes.md", "history.json", "integrations_allow.json")
+
+
+def backup_user_data(data_dir: str, backup_root: str = None) -> dict:
+    """Сделать безопасный бэкап пользовательских SQLite БД и настроек перед обновлением Mikee."""
+    import json
+    import time
+    import db_migrations
+
+    src_dir = os.path.abspath(str(data_dir or MIKE_DIR))
+    if not os.path.isdir(src_dir):
+        return {"ok": False, "error": f"Каталог пользовательских данных не найден: {src_dir}"}
+
+    ts = int(time.time() * 1000)
+    root = os.path.abspath(backup_root) if backup_root else os.path.join(src_dir, "backups")
+    dest_dir = os.path.join(root, f"pre_update_{ts}")
+    os.makedirs(dest_dir, exist_ok=True)
+
+    backed_up_dbs = []
+    backed_up_files = []
+    errors = []
+
+    for db_name in USER_SQLITE_DBS:
+        db_path = os.path.join(src_dir, db_name)
+        if not os.path.isfile(db_path):
+            continue
+        int_res = db_migrations.check_integrity(db_path)
+        if not int_res.get("ok"):
+            errors.append(f"{db_name}: integrity_check failed ({int_res.get('detail') or int_res.get('error')})")
+            continue
+        try:
+            bpath = db_migrations.backup_database(db_path, backup_dir=dest_dir)
+            backed_up_dbs.append({"name": db_name, "backup_path": bpath})
+        except Exception as exc:
+            errors.append(f"{db_name}: {type(exc).__name__}: {exc}")
+
+    for fn in USER_CONFIG_FILES:
+        fp = os.path.join(src_dir, fn)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            dst = os.path.join(dest_dir, fn)
+            shutil.copy2(fp, dst)
+            backed_up_files.append({"name": fn, "backup_path": dst})
+        except Exception as exc:
+            errors.append(f"{fn}: {type(exc).__name__}: {exc}")
+
+    manifest = {
+        "timestamp_ms": ts,
+        "source_dir": src_dir,
+        "backed_up_dbs": backed_up_dbs,
+        "backed_up_files": backed_up_files,
+        "errors": errors,
+    }
+    manifest_path = os.path.join(dest_dir, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+    return {
+        "ok": len(errors) == 0,
+        "backup_dir": dest_dir,
+        "manifest_path": manifest_path,
+        "backed_up_dbs": backed_up_dbs,
+        "backed_up_files": backed_up_files,
+        "errors": errors,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Мастер настройки Mike")
     parser.add_argument("--cli", action="store_true", help="Вывести диагностику в консоль без GUI")
+    parser.add_argument("--backup", nargs="?", const="", default=None, help="Сделать бэкап пользовательских БД и настроек перед обновлением")
     args = parser.parse_args()
+    if args.backup is not None:
+        import json
+        target = args.backup or MIKE_DIR
+        print(json.dumps(backup_user_data(target), ensure_ascii=False, indent=2))
+        return
     if args.cli:
         import json
         print(json.dumps(diagnose_environment(), ensure_ascii=False, indent=2))
