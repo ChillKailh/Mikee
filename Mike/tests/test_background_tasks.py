@@ -7,12 +7,29 @@ import unittest
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
 sys.path.insert(0, MIKE_DIR)
 
-from background_tasks import TaskRegistry  # noqa: E402
+from background_tasks import TaskRegistry, wait_or_restore  # noqa: E402
 
 
 class TestTaskRegistry(unittest.TestCase):
     def setUp(self):
         self.registry = TaskRegistry()
+
+
+    def test_wait_or_restore_restores_services_when_shutdown_times_out(self):
+        calls = []
+        result = wait_or_restore(lambda: False, lambda: calls.append("restore"))
+        self.assertFalse(result)
+        self.assertEqual(calls, ["restore"])
+
+    def test_wait_or_restore_restores_services_and_reraises_wait_error(self):
+        calls = []
+
+        def fail_wait():
+            raise RuntimeError("shutdown failed")
+
+        with self.assertRaisesRegex(RuntimeError, "shutdown failed"):
+            wait_or_restore(fail_wait, lambda: calls.append("restore"))
+        self.assertEqual(calls, ["restore"])
 
     def test_wait_timeout_closes_admission_until_resume(self):
         started = threading.Event()
