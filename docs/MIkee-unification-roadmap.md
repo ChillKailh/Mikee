@@ -1284,3 +1284,15 @@ Fast Track обслуживает существующие фазы, но не �
 - Residual risk: these tests cover service restoration around shutdown failure, not durable task recovery, scheduler persistence, process-crash recovery, or concurrent activity-store transitions. Those belong to the existing activity.py tracker and require separate integration review.
 - Next priority: inspect activity.py recovery semantics and its SQLite tests together, especially whether interrupted/running tasks are classified safely and whether repeated recovery is idempotent. Do not duplicate ActivityTracker or change persisted statuses without a migration/contract review.
 - main remains unchanged; no merge or PR was created. All changes remain on mikee-unification-work.
+
+
+## INTEGRATION / QUALITY — idempotent activity recovery (2026-12-10)
+
+- Fresh audit at HEAD `2004cb0cd54d31468cec6b51839dba8056035a82`: branch comparison against `main` reported 86 commits ahead / 0 behind; recent commits from the 05:00 direction added shutdown restoration tests, and CI for `3ab35fbdb29460af2713c24e03174affc6af2313` completed successfully (run [48456437431](https://github.com/ChillKailh/Mikee/actions/runs/48456437431)). The roadmap explicitly assigned activity recovery idempotency review as the next priority.
+- Selected one narrow integration-quality issue in `ActivityCenter.recover_after_restart()`: safe tasks already in `queued` were rewritten on every recovery pass, changing `updated_at` despite no state transition. This could make unchanged queued work appear freshly modified and produce misleading ordering/activity metadata.
+- Changed `Mike/mike/activity.py` so safe `running` tasks transition to `queued`, while already queued safe tasks remain untouched; both remain reported in `auto_resumed`. Risky queued tasks still move to `waiting_confirm`.
+- Added `test_recovery_keeps_already_queued_safe_task_unchanged` in `Mike/tests/test_activity_hooks_multiagent.py`, pinning `updated_at` and verifying two recovery passes do not rewrite the record.
+- Commits: implementation `7942c96ec64eed585587139c7f48e92f72c62c28`; regression test `2ddff479bb8f5cd05da1b3506f757e5c9966b68f`. Both are on `mikee-unification-work`; no main/PR/merge changes.
+- Validation at documentation update time: source and test edits were re-fetched for review; local Python tests were unavailable in the GitHub connector environment. CI for the new test commit is pending/not yet confirmed. Do not mark the change validated until the exact commit has successful Windows and Linux jobs.
+- Residual scope: this change does not establish durable scheduler recovery, crash-safe execution resumption, or atomicity of concurrent user actions and recovery. Those require separate lifecycle/concurrency tests and contract review.
+- Next: inspect recovery under concurrent pause/cancel and verify the exact test commit on Windows/Linux CI; then consider SQLite integration coverage for persisted activity transitions.
