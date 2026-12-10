@@ -918,6 +918,19 @@ class Api:
     def ws_apply_proposed_extension(self, proposal):
         return workspace_bridge.apply_proposed_extension(proposal)
 
+    def ws_browser_action(self, action, params=None, explicit_consent=False):
+        return workspace_bridge.run_browser_action(
+            str(action or ""),
+            params=params if isinstance(params, dict) else {},
+            explicit_consent=bool(explicit_consent),
+        )
+
+    def ws_assess_research_sources(self, sources=None, reference_year=None):
+        return workspace_bridge.assess_research_sources(
+            sources if isinstance(sources, list) else [],
+            reference_year=reference_year,
+        )
+
 
 
 

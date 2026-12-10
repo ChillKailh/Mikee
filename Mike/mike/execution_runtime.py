@@ -493,3 +493,68 @@ class ToolRuntime:
 
 
 RUNTIME = ToolRuntime(tool_registry.PERMISSIONS)
+
+
+def create_voice_execution_context(
+    permission_scope: str = "B",
+    *,
+    session_id: str = "",
+    tainted: bool = False,
+    allowed_tools=(),
+) -> ExecutionContext:
+    """Создать ExecutionContext для голосового режима под единым ToolRuntime."""
+    kwargs = {
+        "mode": "voice",
+        "agent_id": "orchestrator",
+        "permission_scope": permission_scope,
+        "tainted": bool(tainted),
+        "allowed_tools": frozenset(allowed_tools or ()),
+    }
+    if session_id:
+        kwargs["session_id"] = str(session_id)
+    return ExecutionContext(**kwargs)
+
+
+def voice_tool_descriptor(
+    tool_name: str,
+    *,
+    effect: str = "read",
+    sensitive: bool = False,
+    title: str = "",
+    description: str = "",
+) -> tool_registry.ToolDescriptor:
+    """Построить строгий ToolDescriptor для голосового действия без обхода PERMISSIONS."""
+    eff = effect if effect in ("read", "write", "destructive", "system", "secret") else "write"
+    is_sensitive = bool(sensitive) or eff == "secret"
+    can_auto = (eff == "read") and (not is_sensitive)
+    return tool_registry.ToolDescriptor(
+        name=str(tool_name),
+        origin="builtin" if can_auto else "desktop",
+        effect=eff,
+        title=title or f"Voice: {tool_name}",
+        description=description or "Голосовое действие через единый ToolRuntime.",
+        auto_approve=can_auto,
+        sensitive=is_sensitive,
+    )
+
+
+def execute_voice_action(
+    tool_name: str,
+    handler,
+    *,
+    ctx: ExecutionContext = None,
+    explicit_consent: bool = False,
+    effect: str = "read",
+    sensitive: bool = False,
+    verify=None,
+) -> ToolExecutionResult:
+    """Выполнить голосовое действие через единый ToolRuntime + tool_registry.PERMISSIONS."""
+    v_ctx = ctx or create_voice_execution_context()
+    desc = voice_tool_descriptor(tool_name, effect=effect, sensitive=sensitive)
+    return RUNTIME.execute(
+        v_ctx,
+        desc,
+        handler,
+        explicit_consent=bool(explicit_consent),
+        verify=verify,
+    )

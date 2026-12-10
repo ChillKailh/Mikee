@@ -1086,6 +1086,37 @@ def learning_command(t: str, original: str):
     return None
 
 
+def create_voice_execution_context(permission_scope: str = "B", *, session_id: str = "", tainted: bool = False):
+    """Создать ExecutionContext для голосового режима под единым ToolRuntime."""
+    import execution_runtime
+    return execution_runtime.create_voice_execution_context(
+        permission_scope=permission_scope,
+        session_id=session_id,
+        tainted=tainted,
+    )
+
+
+def execute_voice_action(
+    tool_name: str,
+    handler,
+    *,
+    ctx=None,
+    explicit_consent: bool = False,
+    effect: str = "read",
+    sensitive: bool = False,
+):
+    """Выполнить голосовое действие через единый ToolRuntime + tool_registry.PERMISSIONS."""
+    import execution_runtime
+    return execution_runtime.execute_voice_action(
+        tool_name,
+        handler,
+        ctx=ctx,
+        explicit_consent=explicit_consent,
+        effect=effect,
+        sensitive=sensitive,
+    )
+
+
 def try_local_command(text: str, voice: bool = False):
     """Возвращает ответ Mike, если команда выполнена локально, иначе None."""
     t = norm(text)
@@ -1115,7 +1146,15 @@ def try_local_command(text: str, voice: bool = False):
     if re.search(r"^(?:глянь|посмотри|прочитай|что)\s+(?:на\s+)?экран(?:е)?(?:\s+|$)", t):
         try:
             import vision
-            _scr = vision.understand_screen(text, capture=True)
+            if voice:
+                _rt_res = execute_voice_action(
+                    "voice.vision_screen",
+                    lambda: vision.understand_screen(text, capture=True),
+                    effect="read",
+                )
+                _scr = _rt_res.value if _rt_res.ok and isinstance(_rt_res.value, dict) else {}
+            else:
+                _scr = vision.understand_screen(text, capture=True)
             if _scr.get("ok") and _scr.get("summary"):
                 return str(_scr["summary"])
         except Exception:

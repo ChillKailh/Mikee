@@ -41,12 +41,23 @@ def find_chrome_executable() -> str:
 
 
 def _validate_target_url(url: str) -> tuple[bool, str]:
-    """Проверить сетевой флаг и безопасность публичного URL."""
+    """Проверить сетевой флаг, политику EgressManager и безопасность публичного URL."""
     target = str(url or "about:blank").strip()
     if target == "about:blank":
         return True, target
     if not getattr(config, "NETWORK_ENABLED", True) and target.startswith(("http://", "https://")):
         return False, "Сетевой доступ отключён для текущей сессии."
+    try:
+        import egress_manager
+        eg = egress_manager.EGRESS.evaluate(
+            target,
+            category="public_search",
+            data_class=egress_manager.DATA_PUBLIC,
+        )
+        if not eg.allowed:
+            return False, f"Заблокировано EgressManager: {eg.reason}"
+    except Exception as exc:
+        return False, f"Ошибка проверки EgressManager: {exc}"
     try:
         web_tools.validate_public_url(target)
     except Exception as exc:
@@ -438,11 +449,14 @@ def extract_page_text(tab_id: str = "", *, port: int = DEFAULT_CDP_PORT, max_cha
         parsed = json.loads(val) if isinstance(val, str) else {}
     except Exception:
         parsed = {"title": "", "url": "", "text": str(val), "captcha_detected": False}
+    raw_text = str(parsed.get("text", ""))
+    if hasattr(web_tools, "sanitize_untrusted_web_text"):
+        raw_text = web_tools.sanitize_untrusted_web_text(raw_text)
     out = {
         "ok": True,
         "title": str(parsed.get("title", "")),
         "url": str(parsed.get("url", "")),
-        "text": str(parsed.get("text", "")),
+        "text": raw_text,
         "captcha_detected": bool(parsed.get("captcha_detected", False)),
     }
     if out["captcha_detected"]:
@@ -467,6 +481,20 @@ def fill_form_field(
     sel = str(selector or "").strip()
     if not sel:
         return {"ok": False, "error": "Не указан CSS-селектор поля."}
+    import re as _re
+    import egress_manager as _eg
+    if _re.search(r"(password|passwd|passcode|cvv|cvc|otp|2fa|pin|token|secret|card)", sel, _re.I):
+        return {
+            "ok": False,
+            "handoff_recommended": True,
+            "error": "Ввод в поля паролей, кодов 2FA и платёжных данных заблокирован. Передайте управление пользователю.",
+        }
+    if _eg.contains_secret_pattern(str(value or "")):
+        return {
+            "ok": False,
+            "handoff_recommended": True,
+            "error": "Обнаружен секрет/токен в значении поля формы. Автоматический ввод запрещён.",
+        }
     ok_ws, ws_or_err = _resolve_tab_ws_url(tab_id, port=port)
     if not ok_ws:
         return {"ok": False, "error": ws_or_err}
@@ -585,3 +613,121 @@ def background_browser_search(
         "title": extracted.get("title") or "",
         "text": str(extracted.get("text") or "")[:3000],
     }
+
+
+# ---------------------------------------------------------------------------
+# Единый контур ToolRuntime / ExecutionContext для Browser Agent (v28)
+# ---------------------------------------------------------------------------
+
+_BROWSER_READ_ACTIONS = frozenset({"list_tabs", "extract_page_text"})
+_BROWSER_WRITE_ACTIONS = frozenset({
+    "new_tab",
+    "activate_tab",
+    "close_tab",
+    "navigate_tab",
+    "fill_form_field",
+    "click_element",
+    "background_browser_search",
+})
+
+
+def browser_tool_descriptor(action: str):
+    """Построить строгий ToolDescriptor для действия Browser Agent."""
+    import tool_registry
+
+    act = str(action or "").strip().lower()
+    if act in _BROWSER_READ_ACTIONS:
+        return tool_registry.ToolDescriptor(
+            name=f"browser.{act}",
+            origin="builtin",
+            effect="read",
+            title=f"Chrome CDP: {act}",
+            description="Безопасное чтение состояния вкладок или текста страницы через локальный CDP.",
+            auto_approve=True,
+            sensitive=False,
+        )
+    safe_act = act if act in _BROWSER_WRITE_ACTIONS else "unknown"
+    return tool_registry.ToolDescriptor(
+        name=f"browser.{safe_act}",
+        origin="desktop",
+        effect="write",
+        title=f"Chrome CDP: {safe_act}",
+        description="Изменяющее действие в браузере через локальный CDP (требует согласия).",
+        auto_approve=False,
+        sensitive=False,
+    )
+
+
+def execute_browser_action(
+    action: str,
+    params: dict = None,
+    *,
+    ctx=None,
+    explicit_consent: bool = False,
+) -> dict:
+    """Выполнить действие Browser Agent строго через ToolRuntime и ExecutionContext."""
+    import execution_runtime
+
+    act = str(action or "").strip().lower()
+    payload = dict(params or {})
+    if ctx is None:
+        ctx = execution_runtime.ExecutionContext(
+            mode="browser",
+            agent_id="browser",
+            permission_scope="B",
+        )
+
+    port = int(payload.get("port", DEFAULT_CDP_PORT))
+    handlers = {
+        "list_tabs": lambda: list_tabs(port=port),
+        "extract_page_text": lambda: extract_page_text(
+            str(payload.get("tab_id", "")),
+            port=port,
+            max_chars=int(payload.get("max_chars", 16000)),
+        ),
+        "new_tab": lambda: new_tab(str(payload.get("url", "about:blank")), port=port),
+        "activate_tab": lambda: activate_tab(str(payload.get("tab_id", "")), port=port),
+        "close_tab": lambda: close_tab(str(payload.get("tab_id", "")), port=port),
+        "navigate_tab": lambda: navigate_tab(
+            str(payload.get("tab_id", "")),
+            str(payload.get("url", "")),
+            port=port,
+        ),
+        "fill_form_field": lambda: fill_form_field(
+            str(payload.get("tab_id", "")),
+            str(payload.get("selector", "")),
+            str(payload.get("value", "")),
+            port=port,
+            submit=bool(payload.get("submit", False)),
+            explicit_consent=bool(explicit_consent),
+        ),
+        "click_element": lambda: click_element(
+            str(payload.get("tab_id", "")),
+            str(payload.get("selector", "")),
+            port=port,
+            explicit_consent=bool(explicit_consent),
+        ),
+        "background_browser_search": lambda: background_browser_search(
+            str(payload.get("query", "")),
+            port=port,
+            explicit_consent=bool(explicit_consent),
+        ),
+    }
+
+    if act not in handlers:
+        return {"ok": False, "status": "unknown_action", "error": f"Неизвестное действие браузера: {act}"}
+
+    desc = browser_tool_descriptor(act)
+    res = execution_runtime.RUNTIME.execute(
+        ctx,
+        desc,
+        handlers[act],
+        explicit_consent=bool(explicit_consent),
+    )
+    if not res.ok:
+        return {"ok": False, "status": res.status, "error": res.error}
+
+    out = res.value if isinstance(res.value, dict) else {"ok": True, "result": res.value}
+    if act in ("extract_page_text", "background_browser_search") and out.get("ok"):
+        ctx.mark_tainted(f"browser:{act}")
+    return out

@@ -1394,3 +1394,28 @@ def run_evaluation_suite(model: str = None, *, label: str = "local_ollama") -> d
         return eng.run_suite(_ask, label=f"{label}:{chosen}")
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_browser_action(action: str, params: dict = None, *, explicit_consent: bool = False) -> dict:
+    """Выполнить действие Browser Agent (Chrome CDP) через единый ToolRuntime и EgressManager."""
+    try:
+        import chrome_control
+        return chrome_control.execute_browser_action(
+            str(action or ""),
+            params=params if isinstance(params, dict) else {},
+            explicit_consent=bool(explicit_consent),
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def assess_research_sources(sources: list, *, reference_year: int = None) -> dict:
+    """Проверить свежесть и противоречия между найденными веб-источниками."""
+    try:
+        import web_tools
+        return web_tools.assess_research_sources(
+            sources if isinstance(sources, list) else [],
+            reference_year=reference_year,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

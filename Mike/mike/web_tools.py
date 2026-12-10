@@ -340,3 +340,198 @@ def call(tool_name, arguments):
     if tool_name == "mike_open_page":
         return open_page(arguments.get("url", ""))
     raise WebError("Такой веб-инструмент не разрешён.")
+
+
+# ---------------------------------------------------------------------------
+# Research Engine: санитизация, оценка свежести и противоречий источников (v28)
+# ---------------------------------------------------------------------------
+
+_INVISIBLE_INJECTION_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+_YEAR_RE = re.compile(r"\b(20[1-3]\d)\b")
+_STOP_WORDS = frozenset({
+    "этот", "этого", "быть", "может", "через", "после", "только", "также",
+    "чтобы", "когда", "более", "менее", "очень", "который", "которая",
+    "which", "there", "their", "about", "where", "these", "those",
+    "using", "with", "from", "that", "this", "have", "will", "into",
+})
+_POS_MARKERS = (
+    "поддерживает", "работает", "бесплатно", "разрешено", "включено", "доступно",
+    "available", "supported", "free", "enabled", "compatible",
+)
+_NEG_MARKERS = (
+    "не поддерживает", "не работает", "платно", "запрещено", "отключено", "недоступно",
+    "unsupported", "deprecated", "paid", "disabled", "incompatible", "not supported",
+)
+_UNIT_VAL_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(%|гб|мб|gb|mb|мс|ms|tok/s|\$|₽|руб)", re.I)
+_UNIT_NORM = {
+    "гб": "gb",
+    "gb": "gb",
+    "мб": "mb",
+    "mb": "mb",
+    "мс": "ms",
+    "ms": "ms",
+    "руб": "rub",
+    "₽": "rub",
+    "$": "usd",
+    "%": "%",
+    "tok/s": "tok/s",
+}
+
+
+def sanitize_untrusted_web_text(text: str) -> str:
+    """Удалить скрытые zero-width и bidi-символы из внешнего веб-контента."""
+    return _INVISIBLE_INJECTION_RE.sub("", str(text or ""))
+
+
+def _extract_keywords(text: str) -> set:
+    cleaned = sanitize_untrusted_web_text(text).lower().replace("ё", "е")
+    words = re.findall(r"[a-zа-я0-9]{4,}", cleaned)
+    return {w for w in words if w not in _STOP_WORDS}
+
+
+def assess_research_sources(
+    sources: list,
+    *,
+    reference_year: int = None,
+    max_fresh_age_years: int = 1,
+    max_aging_years: int = 3,
+) -> dict:
+    """Оценить свежесть, валидность URL/egress, разнообразие доменов и противоречия источников."""
+    import datetime
+    import egress_manager
+
+    ref_year = int(reference_year) if reference_year is not None else datetime.date.today().year
+    items = [s for s in (sources or []) if isinstance(s, dict)]
+    assessed = []
+    stale_sources = []
+    domains = set()
+    dated_count = 0
+
+    for idx, src in enumerate(items, 1):
+        title = _clean(sanitize_untrusted_web_text(src.get("title", "")), 220) or f"Источник {idx}"
+        raw_url = str(src.get("url", "") or "").strip()
+        body = _clean(sanitize_untrusted_web_text(src.get("text", "")), 3500)
+        pub = str(src.get("published_at") or src.get("date") or "").strip()
+
+        url_valid = True
+        egress_allowed = True
+        domain = ""
+        if raw_url:
+            parts = urllib.parse.urlsplit(raw_url)
+            domain = (parts.hostname or "").lower()
+            if domain:
+                domains.add(domain)
+            try:
+                _validate_url(raw_url, resolve=False)
+            except WebError:
+                url_valid = False
+            eg = egress_manager.EGRESS.evaluate(
+                raw_url,
+                category="public_search",
+                data_class=egress_manager.DATA_PUBLIC,
+            )
+            egress_allowed = bool(eg.allowed)
+
+        years = [int(y) for y in _YEAR_RE.findall(f"{pub} {title} {body}")]
+        latest_year = max(years) if years else None
+        if latest_year is not None:
+            dated_count += 1
+            age = ref_year - latest_year
+            if age <= max_fresh_age_years:
+                freshness = "fresh"
+            elif age <= max_aging_years:
+                freshness = "aging"
+            else:
+                freshness = "stale"
+                stale_sources.append({"title": title, "url": raw_url, "year": latest_year})
+        else:
+            freshness = "undated"
+
+        lower_text = f"{title} {body}".lower().replace("ё", "е")
+        assessed.append({
+            "index": idx,
+            "title": title,
+            "url": raw_url,
+            "domain": domain,
+            "url_valid": url_valid,
+            "egress_allowed": egress_allowed,
+            "year": latest_year,
+            "freshness": freshness,
+            "keywords": _extract_keywords(lower_text),
+            "text_lower": lower_text,
+        })
+
+    contradictions = []
+    for i in range(len(assessed)):
+        for j in range(i + 1, len(assessed)):
+            a, b = assessed[i], assessed[j]
+            overlap = a["keywords"] & b["keywords"]
+            if len(overlap) < 2:
+                continue
+
+            a_neg = any(m in a["text_lower"] for m in _NEG_MARKERS)
+            a_pos = any(m in a["text_lower"] for m in _POS_MARKERS) and not a_neg
+            b_neg = any(m in b["text_lower"] for m in _NEG_MARKERS)
+            b_pos = any(m in b["text_lower"] for m in _POS_MARKERS) and not b_neg
+            if (a_pos and b_neg) or (a_neg and b_pos):
+                contradictions.append({
+                    "type": "polarity_conflict",
+                    "source_a": a["title"],
+                    "source_b": b["title"],
+                    "shared_terms": sorted(overlap)[:6],
+                    "detail": f"Противоречие полярных утверждений между «{a['title']}» и «{b['title']}».",
+                })
+
+            vals_a = {
+                (_UNIT_NORM.get(u.lower(), u.lower()), v.replace(",", "."))
+                for v, u in _UNIT_VAL_RE.findall(a["text_lower"])
+            }
+            vals_b = {
+                (_UNIT_NORM.get(u.lower(), u.lower()), v.replace(",", "."))
+                for v, u in _UNIT_VAL_RE.findall(b["text_lower"])
+            }
+            reported_units = set()
+            for unit_a, num_a in vals_a:
+                if unit_a in reported_units:
+                    continue
+                for unit_b, num_b in vals_b:
+                    if unit_a == unit_b and num_a != num_b:
+                        contradictions.append({
+                            "type": "numeric_conflict",
+                            "source_a": a["title"],
+                            "source_b": b["title"],
+                            "shared_terms": sorted(overlap)[:6],
+                            "detail": f"Расхождение цифр ({num_a} {unit_a} vs {num_b} {unit_b}) между «{a['title']}» и «{b['title']}».",
+                        })
+                        reported_units.add(unit_a)
+                        break
+
+    fresh_count = sum(1 for a in assessed if a["freshness"] == "fresh")
+    aging_count = sum(1 for a in assessed if a["freshness"] == "aging")
+    undated_count = sum(1 for a in assessed if a["freshness"] == "undated")
+    summary_parts = [
+        f"Источников: {len(assessed)} (уникальных доменов: {len(domains)})",
+        f"свежих: {fresh_count}, умеренно старых: {aging_count}, устаревших: {len(stale_sources)}, без даты: {undated_count}",
+        f"противоречий: {len(contradictions)}",
+    ]
+
+    return {
+        "ok": True,
+        "requires_taint": True,
+        "reference_year": ref_year,
+        "source_count": len(assessed),
+        "unique_domains": sorted(domains),
+        "dated_count": dated_count,
+        "fresh_count": fresh_count,
+        "aging_count": aging_count,
+        "stale_count": len(stale_sources),
+        "undated_count": undated_count,
+        "stale_sources": stale_sources,
+        "contradictions": contradictions,
+        "has_contradictions": bool(contradictions),
+        "summary_ru": "; ".join(summary_parts),
+        "sources": [
+            {k: v for k, v in a.items() if k not in ("keywords", "text_lower")}
+            for a in assessed
+        ],
+    }
