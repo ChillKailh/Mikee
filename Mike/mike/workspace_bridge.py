@@ -1307,3 +1307,12 @@ def install_piper_voice(voice_id: str = "ru_RU-ruslan-medium") -> dict:
         return res
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_local_benchmark(models: list = None) -> dict:
+    """Запустить локальный замер оборудования (CPU/RAM/GPU/VRAM) и установленных моделей Ollama."""
+    try:
+        import local_benchmark
+        return local_benchmark.run_full_benchmark(models=models)
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

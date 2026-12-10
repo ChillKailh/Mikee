@@ -268,6 +268,7 @@ class MultiAgentCoordinator:
         allow_edits: bool = False,
         test_command: str = "",
         checkpoint_store_dir: str = None,
+        exec_ctx=None,
     ) -> dict:
         """Выполнить мультиагентную задачу с учётом лимитов VRAM/RAM, конфликтов по файлам, правок и тестов."""
         limits = performance.recommend_execution_limits(profile)
@@ -294,6 +295,25 @@ class MultiAgentCoordinator:
         has_mutating = any(st.get("mutating") for st in subtasks) or bool(allow_edits)
         max_workers = 1 if (has_file_conflict or has_mutating or not limits["allow_parallel_heavy"]) else limits["max_parallel_agents"]
 
+        import execution_runtime
+
+        role_map = {
+            "planner": "planning",
+            "coder": "coding",
+            "tester": "verification",
+            "reviewer": "verification",
+            "analyst": "research",
+            "researcher": "research",
+            "security": "security",
+        }
+        root_ctx = exec_ctx or execution_runtime.ExecutionContext(
+            mode="code" if project_root else "chat",
+            agent_id="orchestrator",
+            workspace_root=project_root or "",
+            allowed_dirs=(project_root,) if project_root else (),
+            permission_scope="B" if allow_edits else "A",
+        )
+
         results = []
         applied_diffs = []
         checkpoint_ids = []
@@ -302,6 +322,27 @@ class MultiAgentCoordinator:
 
         def _exec_one(idx: int, st: dict) -> dict:
             role = st.get("role", "analyst")
+            child_role = role_map.get(role, "research")
+            child_scope = "B" if (role == "coder" and allow_edits and root_ctx.permission_scope != "A") else "A"
+            child_ctx = root_ctx.delegate(recipient=child_role, permission_scope=child_scope)
+            if child_ctx.is_cancelled():
+                return {
+                    "index": idx,
+                    "role": role,
+                    "ok": False,
+                    "cancelled": True,
+                    "task_id": child_ctx.task_id,
+                    "delegation_depth": child_ctx.delegation_depth,
+                    "error": "Отменено контекстом выполнения",
+                    "target_files": st.get("target_files") or [],
+                }
+            execution_runtime.RUNTIME.emit(execution_runtime.AgentEvent(
+                event_type="TaskStarted",
+                task_id=child_ctx.task_id,
+                session_id=child_ctx.session_id,
+                agent_id=child_ctx.agent_id,
+                status="running",
+            ))
             targets = st.get("target_files") or []
             locks = [self._lock_for_file(p) for p in sorted(set(targets))]
             for lk in locks:
@@ -310,7 +351,24 @@ class MultiAgentCoordinator:
                 files_ctx = self._build_project_files_context(project_root, targets) if project_root else ""
                 eff_context = "\n\n".join(x for x in (context, files_ctx) if x)
                 out = self.runner(role, st["prompt"], model=chosen_model, context=eff_context)
-                rec = {"index": idx, "role": role, "ok": True, "output": out, "target_files": targets}
+                rec = {
+                    "index": idx,
+                    "role": role,
+                    "ok": True,
+                    "output": out,
+                    "target_files": targets,
+                    "task_id": child_ctx.task_id,
+                    "parent_task_id": child_ctx.parent_task_id,
+                    "delegation_depth": child_ctx.delegation_depth,
+                    "permission_scope": child_ctx.permission_scope,
+                }
+                execution_runtime.RUNTIME.emit(execution_runtime.AgentEvent(
+                    event_type="TaskCompleted",
+                    task_id=child_ctx.task_id,
+                    session_id=child_ctx.session_id,
+                    agent_id=child_ctx.agent_id,
+                    status="completed",
+                ))
 
                 # Tool-enabled coder: если разрешены правки и указан project_root — применяем с чекпоинтом
                 if role == "coder" and allow_edits and project_root and os.path.isdir(project_root):

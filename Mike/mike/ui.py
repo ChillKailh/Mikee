@@ -563,6 +563,11 @@ class Api:
             explicit_consent=consent,
         )
 
+    def ws_run_local_benchmark(self, models=None):
+        """Запустить локальный benchmark оборудования и установленных моделей Ollama."""
+        import workspace_bridge as _wb
+        return _wb.run_local_benchmark(models=models)
+
     def ws_diagnostics(self):
         return workspace_bridge.run_diagnostics()
 

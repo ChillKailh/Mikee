@@ -550,6 +550,7 @@ class AgentOrchestrator:
         playbook_store=None,
         checkpoint_store_dir: str = None,
         hook_manager=None,
+        activity_center=None,
     ):
         self.project_root = os.path.abspath(project_root) if project_root else ""
         self.chat_fn = chat_fn or local_llm.chat
@@ -559,6 +560,7 @@ class AgentOrchestrator:
         self.checkpoint_store_dir = checkpoint_store_dir
         self._todo_items = []
         self._hook_manager = hook_manager
+        self.activity_center = activity_center
 
     def _emit(self, payload: dict):
         if self.on_event:
@@ -1040,6 +1042,81 @@ class AgentOrchestrator:
             cancel_event=cancel_event if cancel_event is not None else execution_runtime.threading.Event(),
         )
 
+    def execute_tool_with_runtime(
+        self,
+        ctx,
+        name: str,
+        args: dict,
+        *,
+        allow_mutations: bool = False,
+        diffs_out: list = None,
+        checkpoints_out: list = None,
+        test_command_default: str = "",
+    ) -> dict:
+        """Выполнить инструмент оркестратора через единый execution_runtime.RUNTIME и ExecutionContext."""
+        import execution_runtime
+
+        diffs_list = diffs_out if diffs_out is not None else []
+        cps_list = checkpoints_out if checkpoints_out is not None else []
+        is_mutating = name in _MUTATING_TOOLS
+        safe_id = "orch." + "".join(ch if (ch.isalnum() or ch in "_.-") else "_" for ch in str(name or "unknown").lower())[:50]
+        origin = "desktop" if str(name).startswith("uia_") else "code_agent"
+        desc = ToolDescriptor(
+            name=safe_id,
+            origin=origin,
+            effect="write" if is_mutating else "read",
+            title=str(name)[:160],
+            auto_approve=(not is_mutating and origin != "desktop"),
+        )
+        # Если задан интерактивный approval_fn — решение принимает он внутри _dispatch_tool
+        runtime_consent = True if (is_mutating and self.approval_fn is not None) else (bool(allow_mutations) if is_mutating else True)
+        op_key = f"{name}:{str((args or {}).get('path') or (args or {}).get('command') or '')[:80]}"
+        if is_mutating and self.activity_center is not None:
+            try:
+                self.activity_center.record_operation(ctx.task_id, op_key, status="started")
+            except Exception:
+                pass
+
+        res = execution_runtime.RUNTIME.execute(
+            ctx,
+            desc,
+            lambda: self._dispatch_tool(
+                name,
+                args,
+                allow_mutations=allow_mutations,
+                diffs_out=diffs_list,
+                checkpoints_out=cps_list,
+                test_command_default=test_command_default,
+                tainted=bool(ctx.tainted),
+            ),
+            explicit_consent=runtime_consent,
+        )
+        if not res.ok:
+            if is_mutating and self.activity_center is not None:
+                try:
+                    self.activity_center.record_operation(ctx.task_id, op_key, status="failed", result_summary=res.error)
+                except Exception:
+                    pass
+            return {
+                "ok": False,
+                "requires_confirmation": res.status in ("confirmation_required", "denied_level", "denied_scope"),
+                "cancelled": res.status == "cancelled",
+                "tainted_blocked": bool(ctx.tainted and is_mutating),
+                "error": res.error or "Инструмент отклонён ToolRuntime.",
+            }
+        tout = res.value if isinstance(res.value, dict) else {"ok": True, "result": res.value}
+        if is_mutating and self.activity_center is not None:
+            try:
+                self.activity_center.record_operation(
+                    ctx.task_id,
+                    op_key,
+                    status="completed" if tout.get("ok") else "failed",
+                    result_summary=str(tout.get("error") or "ok")[:200],
+                )
+            except Exception:
+                pass
+        return tout
+
     def run(
         self,
         goal: str,
@@ -1102,6 +1179,11 @@ class AgentOrchestrator:
         final_answer = ""
         tainted = False
         taint_sources = []
+        exec_ctx = self.create_execution_context(
+            mode="code" if self.project_root else "chat",
+            permission_scope="C" if allow_mutations else "B",
+            tainted=False,
+        )
         step_limit = max(1, min(int(max_steps or 8), 16))
 
         recent_sigs = []
@@ -1167,14 +1249,14 @@ class AgentOrchestrator:
                 if hook_blocked:
                     tout = {"ok": False, "blocked_by_hook": True, "error": hook_blocked}
                 else:
-                    tout = self._dispatch_tool(
+                    tout = self.execute_tool_with_runtime(
+                        exec_ctx,
                         tname,
                         targs,
                         allow_mutations=allow_mutations,
                         diffs_out=diffs,
                         checkpoints_out=cp_ids,
                         test_command_default=test_command,
-                        tainted=tainted,
                     )
                 if self._hook_manager is not None:
                     try:
@@ -1184,6 +1266,7 @@ class AgentOrchestrator:
                 if tname in _UNTRUSTED_READ_TOOLS and tout.get("ok"):
                     tainted = True
                     taint_sources.append(tname)
+                    exec_ctx.mark_tainted(tname)
                 self._emit({"t": "tool_result", "name": tname, "ok": bool(tout.get("ok")), "step": step_idx})
                 steps.append({"step": step_idx, "tool": tname, "args": targs, "result": tout})
                 messages.append({
