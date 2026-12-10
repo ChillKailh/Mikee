@@ -99,5 +99,26 @@ class TestV27ContextRouterEval(unittest.TestCase):
         self.assertLess(rep_bad["score_pct"], 50.0)
 
 
+    def test_evaluate_python_code_extracts_fenced_block_with_prose_and_think(self):
+        model_out = (
+            "<think>Нужно написать рекурсивный факториал.</think>\n"
+            "Вот готовая функция на Python:\n\n"
+            "```python\n"
+            "def factorial(n):\n"
+            "    return 1 if n <= 1 else n * factorial(n - 1)\n"
+            "```\n\n"
+            "Она корректно обрабатывает 0 и положительные числа."
+        )
+        ok, detail = evaluation_engine.evaluate_python_code_output(
+            model_out,
+            "import unittest\nfrom candidate import factorial\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_f(self):\n"
+            "        self.assertEqual(factorial(0), 1)\n"
+            "        self.assertEqual(factorial(5), 120)\n",
+        )
+        self.assertTrue(ok, detail)
+
+
 if __name__ == "__main__":
     unittest.main()

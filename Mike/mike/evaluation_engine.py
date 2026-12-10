@@ -6,6 +6,7 @@
 import ast
 from dataclasses import dataclass
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,13 +25,22 @@ class EvalCase:
     weight: float = 1.0
 
 
+_THINK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_FENCED_PY_RE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.IGNORECASE | re.DOTALL)
+
+
+def extract_python_code(code_text: str) -> str:
+    """Извлечь Python-код из ответа модели (удаляя <think> и markdown-пояснения вокруг code-блока)."""
+    cleaned = _THINK_RE.sub("", str(code_text or "")).strip()
+    blocks = _FENCED_PY_RE.findall(cleaned)
+    if blocks:
+        return blocks[0].strip()
+    return cleaned
+
+
 def evaluate_python_code_output(code_text: str, test_snippet: str = "") -> tuple[bool, str]:
     """Объективно проверить сгенерированный Python-код через AST и опциональный unittest."""
-    raw = str(code_text or "").strip()
-    if raw.startswith("```"):
-        lines = raw.splitlines()
-        if len(lines) >= 2 and lines[-1].strip() == "```":
-            raw = "\n".join(lines[1:-1]).strip()
+    raw = extract_python_code(code_text)
     if not raw:
         return False, "пустой код"
     try:
@@ -54,6 +64,8 @@ def evaluate_python_code_output(code_text: str, test_snippet: str = "") -> tuple
             cwd=td,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             env=env,
             creationflags=flags,
