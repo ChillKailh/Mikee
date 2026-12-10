@@ -1628,7 +1628,7 @@ def get_acceptance_status(report_json_path: str = "", *, requirements_path: str 
             "status_counts": status_counts,
             "requirements": requirements,
             "report_validation": report_validation,
-            "windows_command": ".\Mike\installer\verify_windows.ps1",
+            "windows_command": r".\Mike\installer\verify_windows.ps1",
         }
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}

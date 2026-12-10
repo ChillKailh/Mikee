@@ -27,6 +27,8 @@ def _probe_nvidia_smi() -> dict:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             creationflags=flags,
         )
@@ -47,6 +49,56 @@ def _probe_nvidia_smi() -> dict:
         return {"gpu_detected": False}
 
 
+
+
+def _probe_os_ram_gb() -> dict:
+    """Нативное определение RAM без зависимости от psutil (Windows GlobalMemoryStatusEx / Linux /proc/meminfo)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                gb = 1024.0 ** 3
+                return {
+                    "ram_total_gb": round(stat.ullTotalPhys / gb, 2),
+                    "ram_available_gb": round(stat.ullAvailPhys / gb, 2),
+                }
+        except Exception:
+            pass
+    elif os.path.isfile("/proc/meminfo"):
+        try:
+            vals = {}
+            with open("/proc/meminfo", encoding="utf-8") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                        vals[parts[0]] = int(parts[1])
+            if vals.get("MemTotal:"):
+                kb_to_gb = 1024.0 * 1024.0
+                return {
+                    "ram_total_gb": round(vals["MemTotal:"] / kb_to_gb, 2),
+                    "ram_available_gb": round(vals.get("MemAvailable:", 0) / kb_to_gb, 2),
+                }
+        except Exception:
+            pass
+    return {"ram_total_gb": 0.0, "ram_available_gb": 0.0}
+
+
 def probe_hardware() -> dict:
     """Собрать фактический снимок CPU, RAM, GPU/VRAM и ОС на текущем устройстве."""
     ram = {}
@@ -55,7 +107,7 @@ def probe_hardware() -> dict:
     except Exception:
         ram = {}
 
-    if not ram:
+    if not ram or float(ram.get("ram_total_gb", 0.0) or 0.0) <= 0.0:
         try:
             guard = performance.resource_guard_check()
             ram = {
@@ -64,6 +116,9 @@ def probe_hardware() -> dict:
             }
         except Exception:
             ram = {"ram_total_gb": 0.0, "ram_available_gb": 0.0}
+
+    if float(ram.get("ram_total_gb", 0.0) or 0.0) <= 0.0:
+        ram = _probe_os_ram_gb()
 
     gpu = _probe_nvidia_smi()
     return {

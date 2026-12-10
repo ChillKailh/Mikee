@@ -48,12 +48,16 @@ def run_test_suite(mike_root: str = MIKE_ROOT, timeout: int = 300) -> dict:
     script = os.path.join(os.path.abspath(mike_root), "tests", "run_checks.py")
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     proc = subprocess.run(
         [sys.executable, script],
         cwd=os.path.abspath(mike_root),
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=max(30, int(timeout)),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -76,8 +80,13 @@ def compute_verification_verdict(
     hw = (doctor_report or {}).get("hardware") or {}
     has_gpu = bool(hw.get("gpu") or hw.get("gpu_name") or hw.get("vram_total_mb"))
     bench = (doctor_report or {}).get("benchmark")
-    bench_ok = bool(isinstance(bench, dict) and bench.get("ok"))
-    ollama_ok = bool(((doctor_report or {}).get("ollama") or {}).get("available"))
+    benchmarks_list = (doctor_report or {}).get("benchmarks") or []
+    bench_ok = bool(
+        (isinstance(bench, dict) and bench.get("ok"))
+        or (isinstance(benchmarks_list, list) and any(isinstance(b, dict) and b.get("ok") for b in benchmarks_list))
+    )
+    oll = (doctor_report or {}).get("ollama") or {}
+    ollama_ok = bool(oll.get("available") or oll.get("reachable"))
 
     windows_verified = bool(is_win and tests_ok and win_skipped == 0)
     hardware_verified = bool(windows_verified and has_gpu and ollama_ok and bench_ok)
@@ -143,9 +152,9 @@ def render_markdown_report(report: dict) -> str:
         "",
         "## 2. Железо, Ollama и изоляция (`local_doctor`)",
         "",
-        f"- **CPU / RAM:** {hw.get('cpu_count', '?')} ядер, RAM всего: {hw.get('ram_total_gb', '?')} ГБ",
+        f"- **CPU / RAM:** {hw.get('cpu_cores') or hw.get('cpu_count') or '?'} ядер, RAM всего: {hw.get('ram_total_gb', '?')} ГБ",
         f"- **GPU / VRAM:** {hw.get('gpu_name') or hw.get('gpu') or 'не обнаружен'} (VRAM: {hw.get('vram_total_mb', '?')} МБ)",
-        f"- **Ollama доступен:** `{ollama.get('available', False)}` (моделей: {len(ollama.get('model_names') or [])})",
+        f"- **Ollama доступен:** `{bool(ollama.get('available') or ollama.get('reachable'))}` (моделей: {len(ollama.get('model_names') or ollama.get('installed_models') or ollama.get('models') or [])})",
         f"- **OS-изоляция (`subprocess_is_sandbox`):** `{iso.get('subprocess_is_sandbox', False)}`, сильная песочница: `{iso.get('strong_isolation_available', False)}`",
     ]
 

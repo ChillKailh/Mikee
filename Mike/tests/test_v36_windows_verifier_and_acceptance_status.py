@@ -97,5 +97,33 @@ class TestV36WindowsVerifierAndAcceptanceStatus(unittest.TestCase):
         self.assertIn("ws_acceptance_status", js_calls)
 
 
+    def test_real_local_doctor_schema_and_native_ram_probe(self):
+        import local_benchmark
+        hw = local_benchmark.probe_hardware()
+        self.assertGreater(hw.get("cpu_cores", 0), 0)
+        self.assertGreater(hw.get("ram_total_gb", 0.0), 0.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = os.path.join(tmp, "doctor_real_schema.json")
+            with open(rep, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "verdict": {"platform": "win32", "recommended_status": "Hardware Verified"},
+                        "tests": {"ok": True, "failed": 0, "windows_skipped": 0, "total": 765},
+                        "doctor": {
+                            "hardware": {"cpu_cores": 16, "ram_total_gb": 16.0, "gpu_name": "RTX 4050", "vram_total_mb": 6141},
+                            "ollama": {"reachable": True, "installed_models": ["qwen3.5:4b-q4_K_M"]},
+                            "benchmarks": [{"model": "qwen3.5:4b-q4_K_M", "ok": True, "tokens_per_sec": 35.0}],
+                        },
+                    },
+                    f,
+                )
+            res = workspace_bridge.get_acceptance_status(rep)
+            self.assertTrue(res.get("ok"))
+            rv = res.get("report_validation") or {}
+            self.assertTrue(rv.get("valid"), rv)
+            self.assertEqual(rv.get("verdict"), "Hardware Verified")
+
+
 if __name__ == "__main__":
     unittest.main()

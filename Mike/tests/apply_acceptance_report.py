@@ -47,8 +47,14 @@ def validate_acceptance_report(report: dict) -> dict:
     hw = doctor.get("hardware") or {}
     ollama = doctor.get("ollama") or {}
     bench = doctor.get("benchmark") or {}
+    benchmarks_list = doctor.get("benchmarks") or []
     has_gpu = bool(hw.get("gpu") or hw.get("gpu_name") or hw.get("vram_total_mb"))
-    if has_gpu and ollama.get("available") and bench.get("ok"):
+    ollama_ok = bool(ollama.get("available") or ollama.get("reachable"))
+    bench_ok = bool(
+        (isinstance(bench, dict) and bench.get("ok"))
+        or (isinstance(benchmarks_list, list) and any(isinstance(b, dict) and b.get("ok") for b in benchmarks_list))
+    )
+    if has_gpu and ollama_ok and bench_ok:
         for req_id in HARDWARE_SCOPED_REQ_IDS:
             updates[req_id] = "Hardware Verified"
 
