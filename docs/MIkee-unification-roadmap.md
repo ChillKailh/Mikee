@@ -1273,3 +1273,14 @@ Fast Track обслуживает существующие фазы, но не �
 - **`ResourceGuard` (`Mike/mike/performance.py`)**: кроссплатформенный мониторинг RAM (Win32 `GlobalMemoryStatusEx` / `/proc/meminfo`), автоочистка кэшей и динамическое сжатие контекста при нехватке памяти (< 2.5 ГБ RAM) без автопереключения модели.
 - **Самодиагностика `mike_doctor` (`workspace_bridge.run_diagnostics` / `ui.Api.ws_diagnostics`)**: быстрая проверка Ollama, RAM/VRAM, Chrome/CDP, Windows UIA, Piper TTS и SQLite-хранилищ с подсказками.
 - **Поэтапная разгрузка `mike.py`**: самодостаточные утилиты (`strip_markdown_fences`, `app_match`, `open_app_target`, `save_lecture_docx`, `resolve_ollama_model`) вынесены в `Mike/mike/mike_helpers.py` с сохранением 100% обратной совместимости.
+
+## AI RUNTIME / MEMORY / TASK MANAGER — shutdown restoration regression coverage (2026-12-10)
+
+- Fresh audit: TaskRegistry remains the single in-memory worker registry in Mike/mike/background_tasks.py. The current roadmap also records the separate SQLite-backed activity tracker and recover_after_restart in Mike/mike/activity.py; this pass does not introduce another manager or claim that TaskRegistry itself persists tasks across process restarts.
+- Selected one narrow gap in the existing wait_or_restore(wait, restore) lifecycle helper: its two critical rollback paths (shutdown timeout/false result and shutdown exception) had no focused regression tests in Mike/tests/test_background_tasks.py.
+- Added two tests: a false shutdown result invokes restore exactly once and returns false; an exception invokes restore exactly once and is re-raised unchanged. No production code, task-state schema, storage format, ToolRegistry or PermissionManager contract changed.
+- Test commit: 3ab35fbdb29460af2713c24e03174affc6af2313 — https://github.com/ChillKailh/Mikee/commit/3ab35fbdb29460af2713c24e03174affc6af2313. Changed file: Mike/tests/test_background_tasks.py only.
+- Validation: source was re-fetched and reviewed; local test execution was not available in the GitHub connector environment. CI for this exact commit has not yet been confirmed; do not treat the tests as executed until matching Windows and Linux jobs complete.
+- Residual risk: these tests cover service restoration around shutdown failure, not durable task recovery, scheduler persistence, process-crash recovery, or concurrent activity-store transitions. Those belong to the existing activity.py tracker and require separate integration review.
+- Next priority: inspect activity.py recovery semantics and its SQLite tests together, especially whether interrupted/running tasks are classified safely and whether repeated recovery is idempotent. Do not duplicate ActivityTracker or change persisted statuses without a migration/contract review.
+- main remains unchanged; no merge or PR was created. All changes remain on mikee-unification-work.
