@@ -70,6 +70,14 @@ class ActivityCenter:
                 )
                 """
             )
+        try:
+            import db_migrations
+            db_migrations.run_migrations(
+                self.db_path,
+                [(1, "CREATE INDEX IF NOT EXISTS idx_activity_tasks_status ON activity_tasks(status);")],
+            )
+        except Exception:
+            pass
 
     def create_task(
         self,

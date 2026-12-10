@@ -583,6 +583,11 @@ class Api:
         import workspace_bridge as _wb
         return _wb.probe_isolation()
 
+    def ws_run_local_doctor(self, include_benchmark=False):
+        """Собрать полный локальный отчёт готовности устройства."""
+        import workspace_bridge as _wb
+        return _wb.run_local_doctor(include_benchmark=bool(include_benchmark))
+
     def ws_diagnostics(self):
         return workspace_bridge.run_diagnostics()
 

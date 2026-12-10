@@ -1360,3 +1360,12 @@ def probe_isolation() -> dict:
         return sandbox_probe.probe_isolation_capabilities()
     except Exception as exc:
         return {"subprocess_is_sandbox": False, "strong_isolation_available": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_local_doctor(*, include_benchmark: bool = False) -> dict:
+    """Собрать полный локальный отчёт готовности устройства (железо, Ollama, голос, изоляция, БД)."""
+    try:
+        import local_doctor
+        return local_doctor.run_doctor_report(include_benchmark=bool(include_benchmark))
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
