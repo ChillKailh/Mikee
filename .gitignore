@@ -5,3 +5,16 @@ Python/Python313/
 # Local AI models
 Python/*.gguf
 Python/*.exe
+
+# Local SQLite databases, WAL/SHM, backups and DPAPI secrets
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
+*.secret
+
+# Generated local acceptance reports & Python caches
+windows_acceptance_report.md
+windows_acceptance_report.json
+__pycache__/
+*.py[cod]

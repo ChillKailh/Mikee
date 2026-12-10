@@ -1386,3 +1386,14 @@ Fast Track обслуживает существующие фазы, но не �
 - **Контрактные и интеграционные тесты (`Mike/tests/test_v34_ui_research_and_browser_panel.py`)**: 3 кроссплатформенных теста (разметка + AST-контракт `ui.Api`, проверка свежести/доменов/`requires_taint` через `assess_research_sources`, блокировка пароля с `handoff_recommended=True` и блокировка облачного ИИ-хоста `api.openai.com` через `run_browser_action`).
 - **Фактические проверки (Linux Python 3.11)**: `PYTHONDONTWRITEBYTECODE=1 python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **758 тестов обнаружено, 0 падений, 68 помечены «нужен Windows»** (690 тестов реально выполнены локально).
 - **Следующий шаг**: живой прогон локальной приёмки на Windows 11 + RTX 4050 (`python Mike/tests/windows_acceptance_runner.py --benchmark --eval` → `python Mike/tests/apply_acceptance_report.py windows_acceptance_report.json`) для перевода требований в `Windows Verified` / `Hardware Verified`, либо финальная **Итерация 14 (Release Hygiene & Documentation Polish)** — проверка чистоты репозитория, обновление `Mike/README.md` под все новые возможности `v22–v34` и единый интерактивный чеклист запуска на Windows 11.
+
+## Master Spec v4.0 — Итерация 14: Release Hygiene, 100% Local AI Guardrail и актуализация документации (2026-12-10)
+
+- **Защита репозитория от утечки локальных данных (`.gitignore`)**: добавлены правила для `*.db`, `*.db-wal`, `*.db-shm`, `*.db.bak*`, `*.secret`, `windows_acceptance_report.md`, `windows_acceptance_report.json`, `__pycache__/` и `*.py[cod]`.
+- **Актуализация `Mike/README.md`**: добавлена секция «Архитектура автономности, аудит и локальная приёмка (v22–v35)» с описанием всех подсистем, трёх новых UI-панелей и точных PowerShell-команд для бэкапа, диагностики `local_doctor.py`, приёмки `windows_acceptance_runner.py` и автообновления матрицы `apply_acceptance_report.py`.
+- **Регрессионные тесты гигиены и CLI (`Mike/tests/test_v35_release_hygiene_and_cli_entrypoints.py`)**:
+  - Проверка правил `.gitignore`.
+  - Автоматический AST-сканер всех модулей `Mike/mike/*.py` на отсутствие импортов облачных LLM SDK (`openai`, `anthropic`, `cohere`, `groq`, `mistralai`, `google.generativeai`, `google.genai`).
+  - Живая проверка запуска `--help` в subprocess для всех 4 CLI-точек входа (`local_doctor.py`, `mike_setup.py`, `windows_acceptance_runner.py`, `apply_acceptance_report.py`).
+- **Фактические проверки (Linux Python 3.11)**: `PYTHONDONTWRITEBYTECODE=1 python3 tests/run_checks.py` — синтаксис OK, `ruff check --select F` OK, **761 тест обнаружен, 0 падений, 68 помечены «нужен Windows»** (693 теста реально выполнены локально).
+- **Итог кроссплатформенного цикла (`v22–v35`)**: весь программный, тестовый и UI-контур реализован и подтверждён как `Integration Tested`. Единственный оставшийся рубеж до `Windows Verified` / `Hardware Verified` — живой прогон на ПК пользователя (Windows 11 + RTX 4050).

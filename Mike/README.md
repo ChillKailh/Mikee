@@ -213,3 +213,33 @@ Mike хранит уроки отдельно от фактической дол
 4. Использовать уроки как контекст, Skills — для повторяемых процедур; экспертов — для тематических знаний; плагины/MCP — для новых инструментов.
 5. Ввести тестовый набор задач и регулярно сравнивать результаты до/после урока; урок, который ухудшает ответы, откатывать.
 6. В будущем можно подключить локальное fine-tuning/LoRA, но только на очищенных, согласованных примерах, с отдельным набором тестов и возможностью возврата к исходной модели. Для текущей Ollama-персонализации не требуется изменять веса.
+
+
+## Архитектура автономности, аудит и локальная приёмка (v22–v35)
+
+В ветке `mikee-unification-work` реализован сквозной 100% локальный контур безопасности, автономности и верификации:
+
+- **Единое исполнение и права (`execution_runtime.py`, `tool_registry.py`, `activity.py`)**: все агенты, субагенты, Browser Agent и Voice Mode проходят через `ToolRuntime` и `ExecutionContext` (анти-эскалация при делегировании `A→B/C/D`, `taint`-флаг, идемпотентность и защита терминальных состояний SQLite).
+- **Контроль исходящего трафика (`egress_manager.py`, `chrome_control.py`, `web_tools.py`)**: блокировка облачных LLM-хостов, секретов, SSRF и ввода паролей/2FA/CVV с передачей управления пользователю (`Control Handoff`); оценка свежести и противоречий веб-источников (`assess_research_sources`).
+- **Ресурсная маршрутизация, контекст и оценка качества (`router.py`, `context_manager.py`, `evaluation_engine.py`, `local_benchmark.py`)**: выбор профиля модели и `num_ctx` по свободной VRAM (без автоскачивания), разделённые бюджеты контекста, транзакционная правка кода `apply_verified_edit()` с diff и автооткатом, объективный `EvaluationEngine` без LLM-самооценки.
+- **Управляемое обучение и самоулучшение (`learning_engine.py`, `self_improvement.py`, `sandbox_probe.py`)**: 5-шаговый практический курс VS Code/Python с экспортом/откатом `SKILL.md`, изолированный контур `git worktree → unittest → явное согласие → бэкап/откат` с жёсткой блокировкой файлов безопасности и честной диагностикой OS-изоляции (`subprocess_is_sandbox=False`).
+- **Аудит, миграции БД и UI-панели (`telemetry_audit.py`, `db_migrations.py`, `local_doctor.py`, `ui.html`)**:
+  - Вкладка **Настройки → Диагностика и аудит**: `Local Doctor`, OS-изоляция, единый срез аудита с очисткой секретов, `Evaluation Suite`, локальный benchmark и проверка маршрутизации по VRAM.
+  - Вкладка **Учёба**: карточки `Learning Engine` (практический курс + откат `SKILL.md`) и `Self-Improvement Engine` (предложения с явным согласием и откатом).
+  - Вкладка **Cowork**: карточки `Research Engine` (свежесть/противоречия/`taint`) и контролируемого `Browser Agent` (Chrome CDP + `Control Handoff`).
+
+### Локальная приёмка и резервное копирование на Windows 11
+
+```powershell
+# 1. Резервная копия БД и настроек перед обновлением (без дублирования *.secret)
+python Mike\installer\mike_setup.py --backup
+
+# 2. Локальная диагностика устройства (CPU/RAM/RTX 4050 VRAM, Ollama, голос, БД)
+python Mike\mike\local_doctor.py --benchmark
+
+# 3. Полная приёмка на Windows 11 (включая 68 Windows-тестов, GPU-замер и Evaluation Suite)
+python Mike\tests\windows_acceptance_runner.py --benchmark --eval --out windows_acceptance_report.md
+
+# 4. Строгая валидация отчёта и обновление матрицы docs/MIkee-requirements.md
+python Mike\tests\apply_acceptance_report.py windows_acceptance_report.json
+```
