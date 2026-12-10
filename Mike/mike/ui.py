@@ -944,6 +944,40 @@ class Api:
             benchmark_hint=benchmark_hint,
         )
 
+    def ws_rollback_learning_skill(self, app_id, target_version, skills_root="", explicit_consent=False):
+        return workspace_bridge.rollback_learning_skill(
+            str(app_id or ""),
+            int(target_version or 1),
+            skills_root=str(skills_root or ""),
+            explicit_consent=bool(explicit_consent),
+        )
+
+    def ws_list_self_improvement_proposals(self, repo_root=""):
+        return workspace_bridge.list_self_improvement_proposals(repo_root=str(repo_root or ""))
+
+    def ws_create_self_improvement_proposal(self, title, defect_summary, target_files=None, rationale="", repo_root=""):
+        return workspace_bridge.create_self_improvement_proposal(
+            str(title or ""),
+            str(defect_summary or ""),
+            target_files if isinstance(target_files, list) else [],
+            rationale=str(rationale or ""),
+            repo_root=str(repo_root or ""),
+        )
+
+    def ws_apply_self_improvement_proposal(self, proposal_id, repo_root="", explicit_consent=False):
+        return workspace_bridge.apply_self_improvement_proposal(
+            str(proposal_id or ""),
+            repo_root=str(repo_root or ""),
+            explicit_consent=bool(explicit_consent),
+        )
+
+    def ws_rollback_self_improvement_proposal(self, proposal_id, repo_root="", explicit_consent=False):
+        return workspace_bridge.rollback_self_improvement_proposal(
+            str(proposal_id or ""),
+            repo_root=str(repo_root or ""),
+            explicit_consent=bool(explicit_consent),
+        )
+
 
 
 

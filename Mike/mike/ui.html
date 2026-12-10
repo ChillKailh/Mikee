@@ -1077,6 +1077,67 @@ body[data-theme="light"] .composer-box { background: var(--surface); border-colo
           <h3>Все карточки</h3>
           <div id="studyCardsList"></div>
         </div>
+
+        <div class="card" id="learningEngineCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">Управляемое самообучение (Learning Engine — VS Code / Python)</h3>
+            <span class="pill">5 упражнений · SKILL.md</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+            Выполняет практический курс в указанной папке проекта с независимой проверкой файлов/AST/unittest, экспортирует версионированный SKILL.md и поддерживает откат версии.
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input-full" id="learningPracticeDir" style="flex:2;min-width:220px" placeholder="Папка для практики (например: C:\Projects\mike_practice)">
+              <input class="input-full" id="learningSkillsRoot" style="flex:2;min-width:220px" placeholder="Каталог экспорта SKILL.md (опционально)">
+              <select class="input-full" id="learningRepeatCount" style="width:130px">
+                <option value="1">1 повтор</option>
+                <option value="2">2 повтора</option>
+                <option value="3">3 повтора</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="learningConsentCheck">
+              <span>Я явно разрешаю создавать/изменять файлы внутри указанной папки практики и каталога SKILL.md</span>
+            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button class="btn btn-sm btn-primary" id="btnRunLearning" onclick="runLearningCurriculumUi()">Запустить практический курс</button>
+              <input class="input-full" id="learningRollbackAppId" style="width:130px" value="vscode" placeholder="app_id">
+              <input class="input-full" id="learningRollbackVersion" type="number" min="1" value="1" style="width:90px" placeholder="Версия">
+              <button class="btn btn-sm" id="btnRollbackSkill" onclick="rollbackLearningSkillUi()">Откатить SKILL.md</button>
+            </div>
+            <div id="learningEngineOutput" style="font-size:12px;color:var(--muted)">Практический курс ещё не запускался.</div>
+          </div>
+        </div>
+
+        <div class="card" id="selfImproveCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">Безопасное самоулучшение (Self-Improvement Engine)</h3>
+            <button class="btn btn-sm" id="btnRefreshSelfImprove" onclick="refreshSelfImproveUi()">Обновить список</button>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+            Изолированный контур предложений (git worktree → unittest → явное согласие → бэкап и откат). Защищённые файлы безопасности блокируются автоматически.
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input-full" id="siRepoRoot" style="flex:1;min-width:220px" placeholder="Путь к git-репозиторию (пусто = текущий репозиторий Mike)">
+              <input class="input-full" id="siTitle" style="flex:1;min-width:200px" placeholder="Заголовок предложения">
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input-full" id="siTargetFiles" style="flex:1;min-width:220px" placeholder="Целевые файлы через запятую (например: Mike/mike/router.py)">
+              <input class="input-full" id="siDefect" style="flex:1;min-width:220px" placeholder="Описание дефекта или улучшения">
+            </div>
+            <input class="input-full" id="siRationale" placeholder="Обоснование и критерий проверки (опционально)">
+            <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">
+                <input type="checkbox" id="siApplyConsentCheck">
+                <span>Я проверил diff/тесты и явно разрешаю применить или откатить выбранное предложение</span>
+              </label>
+              <button class="btn btn-sm btn-primary" id="btnCreateSelfImprove" onclick="createSelfImproveUi()">Создать предложение</button>
+            </div>
+          </div>
+          <div id="selfImproveList" style="font-size:12px;color:var(--muted)">Нажмите «Обновить список», чтобы загрузить предложения.</div>
+        </div>
       </div></div>
     </section>
 
@@ -2871,6 +2932,188 @@ async function runRouterProbeUi() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function runLearningCurriculumUi() {
+  if (!api() || !api().ws_run_vscode_practice) return;
+  const dirEl = document.getElementById("learningPracticeDir");
+  const skillsEl = document.getElementById("learningSkillsRoot");
+  const repEl = document.getElementById("learningRepeatCount");
+  const consentEl = document.getElementById("learningConsentCheck");
+  const out = document.getElementById("learningEngineOutput");
+  const btn = document.getElementById("btnRunLearning");
+  const practiceDir = (dirEl && dirEl.value.trim()) ? dirEl.value.trim() : "";
+  const skillsRoot = (skillsEl && skillsEl.value.trim()) ? skillsEl.value.trim() : "";
+  const repeatCount = parseInt((repEl && repEl.value) || "1", 10) || 1;
+  const consent = !!(consentEl && consentEl.checked);
+  if (!practiceDir) {
+    toast("Укажите папку для практики");
+    return;
+  }
+  if (!consent) {
+    toast("Отметьте явное согласие перед запуском курса");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = "Запускаю практический курс и независимые проверки…";
+  try {
+    const res = await api().ws_run_vscode_practice(practiceDir, repeatCount, skillsRoot, consent);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка курса: " + ((res && res.error) || "не удалось выполнить");
+      return;
+    }
+    const steps = (res.exercises || res.steps || []).map(st =>
+      "<div>" + (st.passed ? "✅ " : "❌ ") + "<strong>" + escHtml(st.id || st.title || "") + "</strong> — " + escHtml(st.detail || st.status || "") + "</div>"
+    ).join("");
+    const exp = res.exported_skill && res.exported_skill.ok
+      ? ("<div style='margin-top:4px'><strong>Экспортирован SKILL.md:</strong> <code>" + escHtml(res.exported_skill.skill_path || "") + "</code> (v" + escHtml(String(res.exported_skill.version || 1)) + ")</div>")
+      : "";
+    if (out) {
+      out.innerHTML =
+        "<div style='margin-bottom:4px'><strong>Статус навыка:</strong> " + escHtml(res.verification_status || "Verified") +
+        " · <strong>Успешно:</strong> " + escHtml(String(res.passed_count || 0)) + "/" + escHtml(String(res.total_count || 0)) + "</div>" +
+        steps + exp;
+    }
+    toast("Практический курс завершён");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка курса: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function rollbackLearningSkillUi() {
+  if (!api() || !api().ws_rollback_learning_skill) return;
+  const appEl = document.getElementById("learningRollbackAppId");
+  const verEl = document.getElementById("learningRollbackVersion");
+  const skillsEl = document.getElementById("learningSkillsRoot");
+  const consentEl = document.getElementById("learningConsentCheck");
+  const out = document.getElementById("learningEngineOutput");
+  const btn = document.getElementById("btnRollbackSkill");
+  const appId = (appEl && appEl.value.trim()) ? appEl.value.trim() : "vscode";
+  const targetVersion = parseInt((verEl && verEl.value) || "1", 10) || 1;
+  const skillsRoot = (skillsEl && skillsEl.value.trim()) ? skillsEl.value.trim() : "";
+  const consent = !!(consentEl && consentEl.checked);
+  if (!skillsRoot) {
+    toast("Укажите каталог SKILL.md для отката");
+    return;
+  }
+  if (!consent) {
+    toast("Отметьте явное согласие перед откатом SKILL.md");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_rollback_learning_skill(appId, targetVersion, skillsRoot, consent);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка отката SKILL.md: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    if (out) {
+      out.innerHTML = "<div><strong>SKILL.md откачен:</strong> " + escHtml(appId) + " → v" + escHtml(String(res.restored_version || targetVersion)) + "</div>";
+    }
+    toast("Версия SKILL.md восстановлена");
+  } catch (e) {
+    if (out) out.textContent = "Ошибка отката SKILL.md: " + String(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function refreshSelfImproveUi() {
+  if (!api() || !api().ws_list_self_improvement_proposals) return;
+  const repoEl = document.getElementById("siRepoRoot");
+  const out = document.getElementById("selfImproveList");
+  const repoRoot = (repoEl && repoEl.value.trim()) ? repoEl.value.trim() : "";
+  try {
+    const res = await api().ws_list_self_improvement_proposals(repoRoot);
+    if (!res || !res.ok) {
+      if (out) out.textContent = "Ошибка загрузки предложений: " + ((res && res.error) || "нет данных");
+      return;
+    }
+    const items = res.proposals || [];
+    if (!items.length) {
+      if (out) out.textContent = "Активных предложений самоулучшения пока нет.";
+      return;
+    }
+    if (out) {
+      out.innerHTML = items.map(p => {
+        const pid = escHtml(p.proposal_id || p.id || "");
+        const files = escHtml((p.target_files || []).join(", "));
+        return "<div style='padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border-soft);margin-bottom:6px'>" +
+          "<div><strong>" + escHtml(p.title || pid) + "</strong> · <span class='pill'>" + escHtml(p.status || "proposed") + "</span></div>" +
+          "<div style='color:var(--muted);margin:4px 0'>ID: <code>" + pid + "</code> · Файлы: <code>" + files + "</code></div>" +
+          "<div style='display:flex;gap:6px;flex-wrap:wrap'>" +
+            "<button class='btn btn-sm btn-primary' onclick="applySelfImproveUi('" + pid + "')">Применить</button>" +
+            "<button class='btn btn-sm' onclick="rollbackSelfImproveUi('" + pid + "')">Откатить</button>" +
+          "</div>" +
+        "</div>";
+      }).join("");
+    }
+  } catch (e) {
+    if (out) out.textContent = "Ошибка загрузки предложений: " + String(e);
+  }
+}
+
+async function createSelfImproveUi() {
+  if (!api() || !api().ws_create_self_improvement_proposal) return;
+  const repoEl = document.getElementById("siRepoRoot");
+  const titleEl = document.getElementById("siTitle");
+  const defectEl = document.getElementById("siDefect");
+  const filesEl = document.getElementById("siTargetFiles");
+  const ratEl = document.getElementById("siRationale");
+  const btn = document.getElementById("btnCreateSelfImprove");
+  const title = (titleEl && titleEl.value.trim()) ? titleEl.value.trim() : "";
+  const defect = (defectEl && defectEl.value.trim()) ? defectEl.value.trim() : "";
+  const files = ((filesEl && filesEl.value) ? filesEl.value : "").split(",").map(s => s.trim()).filter(Boolean);
+  const rationale = (ratEl && ratEl.value.trim()) ? ratEl.value.trim() : "";
+  const repoRoot = (repoEl && repoEl.value.trim()) ? repoEl.value.trim() : "";
+  if (!title || !defect || !files.length) {
+    toast("Заполните заголовок, описание дефекта и целевые файлы");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api().ws_create_self_improvement_proposal(title, defect, files, rationale, repoRoot);
+    if (!res || !res.ok) {
+      toast("Предложение отклонено: " + ((res && res.error) || "защищённый путь или ошибка"));
+      return;
+    }
+    toast("Предложение создано: " + ((res.proposal && res.proposal.id) || res.proposal_id || ""));
+    refreshSelfImproveUi();
+  } catch (e) {
+    toast("Ошибка создания предложения: " + String(e));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function applySelfImproveUi(proposalId) {
+  if (!api() || !api().ws_apply_self_improvement_proposal) return;
+  const consentEl = document.getElementById("siApplyConsentCheck");
+  const repoEl = document.getElementById("siRepoRoot");
+  if (!(consentEl && consentEl.checked)) {
+    toast("Отметьте явное согласие перед применением предложения");
+    return;
+  }
+  const repoRoot = (repoEl && repoEl.value.trim()) ? repoEl.value.trim() : "";
+  const res = await api().ws_apply_self_improvement_proposal(proposalId, repoRoot, true);
+  toast((res && res.ok) ? "Предложение применено" : ("Отказ применения: " + ((res && res.error) || "ошибка")));
+  refreshSelfImproveUi();
+}
+
+async function rollbackSelfImproveUi(proposalId) {
+  if (!api() || !api().ws_rollback_self_improvement_proposal) return;
+  const consentEl = document.getElementById("siApplyConsentCheck");
+  const repoEl = document.getElementById("siRepoRoot");
+  if (!(consentEl && consentEl.checked)) {
+    toast("Отметьте явное согласие перед откатом предложения");
+    return;
+  }
+  const repoRoot = (repoEl && repoEl.value.trim()) ? repoEl.value.trim() : "";
+  const res = await api().ws_rollback_self_improvement_proposal(proposalId, repoRoot, true);
+  toast((res && res.ok) ? "Предложение откачено" : ("Ошибка отката: " + ((res && res.error) || "ошибка")));
+  refreshSelfImproveUi();
 }
 
 async function populateModels() {

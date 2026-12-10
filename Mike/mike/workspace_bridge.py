@@ -1452,3 +1452,106 @@ def route_with_resources(
         )
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def rollback_learning_skill(
+    app_id: str,
+    target_version: int,
+    *,
+    skills_root: str,
+    explicit_consent: bool = False,
+) -> dict:
+    """Откатить экспортированный SKILL.md к указанной версии (fail-closed без явного согласия)."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Для отката версии SKILL.md требуется явное подтверждение пользователя."}
+    if not str(skills_root or "").strip():
+        return {"ok": False, "error": "Не указан каталог skills_root."}
+    try:
+        import learning_engine
+        engine = learning_engine.LearningEngine()
+        return engine.rollback_skill_version(
+            str(app_id or "").strip(),
+            int(target_version),
+            skills_root=os.path.abspath(str(skills_root).strip()),
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def _get_self_improvement_engine(repo_root: str = "", state_dir: str = ""):
+    import self_improvement
+    import paths
+
+    root = os.path.abspath(str(repo_root).strip()) if str(repo_root or "").strip() else os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..")
+    )
+    sdir = os.path.abspath(str(state_dir).strip()) if str(state_dir or "").strip() else os.path.join(
+        paths.DATA_DIR, "self_improvement"
+    )
+    return self_improvement.SelfImprovementEngine(root, state_dir=sdir)
+
+
+def list_self_improvement_proposals(repo_root: str = "", *, state_dir: str = "") -> dict:
+    """Вернуть список предложений безопасного самоулучшения."""
+    try:
+        eng = _get_self_improvement_engine(repo_root=repo_root, state_dir=state_dir)
+        return {"ok": True, "repo_root": eng.repo_root, "proposals": eng.list_proposals()}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def create_self_improvement_proposal(
+    title: str,
+    defect_summary: str,
+    target_files: list,
+    *,
+    rationale: str = "",
+    repo_root: str = "",
+    state_dir: str = "",
+) -> dict:
+    """Создать предложение самоулучшения (защищённые файлы безопасности отклоняются fail-closed)."""
+    try:
+        eng = _get_self_improvement_engine(repo_root=repo_root, state_dir=state_dir)
+        files = [str(f).strip() for f in (target_files or []) if str(f).strip()]
+        return eng.create_proposal(
+            title=str(title or "").strip(),
+            defect_summary=str(defect_summary or "").strip(),
+            target_files=files,
+            rationale=str(rationale or "").strip(),
+        )
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def apply_self_improvement_proposal(
+    proposal_id: str,
+    *,
+    repo_root: str = "",
+    state_dir: str = "",
+    explicit_consent: bool = False,
+) -> dict:
+    """Применить проверенное предложение самоулучшения (только с явным согласием)."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Для применения предложения самоулучшения требуется явное согласие пользователя."}
+    try:
+        eng = _get_self_improvement_engine(repo_root=repo_root, state_dir=state_dir)
+        return eng.apply_proposal(str(proposal_id or "").strip(), explicit_consent=True)
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def rollback_self_improvement_proposal(
+    proposal_id: str,
+    *,
+    repo_root: str = "",
+    state_dir: str = "",
+    explicit_consent: bool = False,
+) -> dict:
+    """Откатить применённое предложение самоулучшения из резервной копии (только с явным согласием)."""
+    if not explicit_consent:
+        return {"ok": False, "error": "Для отката предложения самоулучшения требуется явное согласие пользователя."}
+    try:
+        eng = _get_self_improvement_engine(repo_root=repo_root, state_dir=state_dir)
+        return eng.rollback_proposal(str(proposal_id or "").strip())
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
