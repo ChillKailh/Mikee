@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import agent_orchestrator
 import study_engine
+import tool_registry
 
 
 class TestAgentOrchestrator(unittest.TestCase):
@@ -114,6 +115,39 @@ class TestAgentOrchestrator(unittest.TestCase):
         self.assertTrue(res["steps"][0]["result"]["requires_confirmation"])
         self.assertFalse(res["steps"][1]["result"]["ok"])
         self.assertIn("выходит за пределы", res["steps"][1]["result"]["error"])
+
+
+    def test_mutation_authorization_uses_shared_permission_audit(self):
+        tool_name = "orch.edit_project_file"
+        orch = agent_orchestrator.AgentOrchestrator(
+            project_root=self.proj,
+            chat_fn=lambda *args, **kwargs: {},
+            checkpoint_store_dir=self.cp_dir,
+        )
+
+        denied, denied_reason = orch._authorize(
+            "edit_project_file", {"path": "math_utils.py"},
+            allow_mutations=False,
+        )
+        self.assertFalse(denied)
+        self.assertTrue(denied_reason)
+
+        allowed, allowed_reason = orch._authorize(
+            "edit_project_file", {"path": "math_utils.py"},
+            allow_mutations=True,
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(allowed_reason, "explicit user consent")
+
+        decisions = [
+            entry for entry in tool_registry.PERMISSIONS.audit_log(limit=100)
+            if entry.tool_name == tool_name
+        ]
+        self.assertGreaterEqual(len(decisions), 2)
+        self.assertFalse(decisions[-2].authorized)
+        self.assertTrue(decisions[-2].requires_confirmation)
+        self.assertTrue(decisions[-1].authorized)
+        self.assertFalse(decisions[-1].requires_confirmation)
 
 
 if __name__ == "__main__":
