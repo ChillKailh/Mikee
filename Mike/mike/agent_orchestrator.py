@@ -19,7 +19,8 @@ import code_patcher
 import office_tools
 import study_engine
 import vision
-from tool_registry import ToolDescriptor, ToolRegistry
+import tool_registry
+from tool_registry import ToolDescriptor
 
 SKIP_DIRS = frozenset({
     ".git", "__pycache__", "node_modules", ".venv", "venv", "env",
@@ -27,7 +28,6 @@ SKIP_DIRS = frozenset({
 })
 PROJECT_INSTRUCTION_FILES = ("MIKE.md", "CLAUDE.md", ".mike/instructions.md")
 
-_REGISTRY = ToolRegistry()
 
 
 # ---------------------------------------------------------------------------
@@ -594,7 +594,7 @@ class AgentOrchestrator:
             title=tool_name,
             auto_approve=False,
         )
-        decision = _REGISTRY.evaluate_descriptor(desc, explicit_consent=bool(allow_mutations))
+        decision = tool_registry.PERMISSIONS.evaluate_descriptor(desc, explicit_consent=bool(allow_mutations))
         return decision.authorized, decision.reason
 
     def _uia_hybrid_fallback(self, window_title: str, control_name: str = "") -> dict:
