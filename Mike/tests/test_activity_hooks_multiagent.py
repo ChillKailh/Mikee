@@ -85,6 +85,30 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         self.assertIn(task["id"], second["auto_resumed"])
         self.assertEqual(self.activity.get_task(task["id"])["updated_at"], 123.0)
 
+    def test_recovery_moves_risky_queued_task_to_confirmation_once(self):
+        task = self.activity.create_task(
+            "Рискованная задача в очереди",
+            safe_to_resume=False,
+            status="queued",
+            context={"operation": "external_change"},
+        )
+        self.activity.update_task(task["id"], result_summary="Частичный результат сохранён")
+
+        first = self.activity.recover_after_restart()
+        self.assertIn(task["id"], first["awaiting_confirm"])
+        recovered = self.activity.get_task(task["id"])
+        self.assertEqual(recovered["status"], "waiting_confirm")
+        self.assertEqual(recovered["context"], {"operation": "external_change"})
+        self.assertEqual(recovered["result_summary"], "Частичный результат сохранён")
+        recovered_at = recovered["updated_at"]
+
+        second = self.activity.recover_after_restart()
+        self.assertNotIn(task["id"], second["awaiting_confirm"])
+        unchanged = self.activity.get_task(task["id"])
+        self.assertEqual(unchanged["status"], "waiting_confirm")
+        self.assertEqual(unchanged["updated_at"], recovered_at)
+        self.assertEqual(unchanged["context"], {"operation": "external_change"})
+
     def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
         roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
         for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
