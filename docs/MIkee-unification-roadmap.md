@@ -1469,3 +1469,15 @@ erify_windows.ps1` на Windows 11 проверяет ветку `mikee-unificat
 - Residual risk: this regression covers sequential repeated recovery in one ActivityCenter/SQLite process. It does not prove cross-process concurrent transactions, crash-safe external side-effect replay, or scheduler rehydration.
 - Next: verify this exact test commit on Windows/Linux CI; then inspect cross-instance SQLite concurrency only with deterministic tests and without weakening protected status transitions. Keep the existing ActivityCenter as the sole persisted task-state store.
 - `main` unchanged; no merge or PR created.
+
+
+## FOUNDATION / ARCHITECTURE — shared ToolRegistry audit integration (2026-12-11)
+
+- **Исходная спецификация:** предыдущий FOUNDATION / ARCHITECTURE checkpoint на HEAD `7736ff36ed37a099ba3b9dbf78646f929ae3a2c2` обнаружил, что `Mike/mike/agent_orchestrator.py` создавал отдельный module-level `ToolRegistry()`, хотя `execution_runtime.py` и остальные общие adapters используют `tool_registry.PERMISSIONS`.
+- **Проверка перед реализацией:** на HEAD `a0d4eda9d16b82324d13b9e7c1f7aeaaac8434f6` проблема сохранялась; `_REGISTRY` использовался только в fallback-пути `AgentOrchestrator._authorize()`. Явный `approval_fn` и tainted-session отказ оставлены без изменения.
+- **Реализация:** `Mike/mike/agent_orchestrator.py` теперь импортирует общий модуль `tool_registry` и записывает fallback-решения через `tool_registry.PERMISSIONS.evaluate_descriptor()`. Удалён отдельный экземпляр реестра. Правило разрешения и пользовательский approval UX не менялись.
+- **Регрессия:** `Mike/tests/test_agent_orchestrator.py` добавляет проверку отказа без согласия и разрешения при явном согласии, а также подтверждает, что оба решения попадают в общий audit log с ожидаемыми флагами. Старые тесты остаются без изменений.
+- **Коммиты:** реализация `c2fc2b6ec3c66b44ffdff83765065e54fbeb8be0`; тест `8f02c93c3ec1b0e23cf6812ead5e3f40824f36f6`.
+- **Статус:** implemented; regression test committed; Linux syntax/Ruff CI для тестового commit — success; Windows unittest job на момент записи ещё выполняется. Полный suite не объявляется пройденным до завершения exact-SHA CI. Локальный запуск тестов через GitHub connector недоступен.
+- **Область эффекта:** объединён только аудит решений fallback-авторизации оркестратора. Это не доказывает, что все побочные эффекты всех подсистем уже проходят через единый ToolRuntime, и не устраняет отдельные Windows CI failures, зафиксированные выше.
+- **Следующий шаг:** дождаться Windows job для `8f02c93c3ec1b0e23cf6812ead5e3f40824f36f6`; если он успешен, проверить общий permission audit на дополнительных execution paths. Отдельно владельцам профильных задач устранить dependency-lock/openpyxl, worktree branch validation и Windows CLI encoding failures, не ослабляя защитные проверки.
