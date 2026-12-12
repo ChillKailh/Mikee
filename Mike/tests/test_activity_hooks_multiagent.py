@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -138,6 +139,45 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
                 web_tools.search("новости")
             with self.assertRaises(web_tools.WebError):
                 web_tools.open_page("https://example.com")
+
+
+    def test_concurrent_recovery_is_serialized_across_activity_centers(self):
+        second = ActivityCenter(self.act_db)
+        task = self.activity.create_task(
+            "Рискованная задача для конкурентного восстановления",
+            safe_to_resume=False,
+            status="queued",
+        )
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+
+        def recover(center):
+            try:
+                barrier.wait(timeout=5)
+                results.append(center.recover_after_restart())
+            except Exception as exc:
+                errors.append(exc)
+
+        workers = [
+            threading.Thread(target=recover, args=(self.activity,)),
+            threading.Thread(target=recover, args=(second,)),
+        ]
+        try:
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=10)
+            self.assertFalse(any(worker.is_alive() for worker in workers))
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 2)
+            recovered = self.activity.get_task(task["id"])
+            self.assertEqual(recovered["status"], "waiting_confirm")
+            confirmations = sum(task["id"] in result["awaiting_confirm"] for result in results)
+            self.assertEqual(confirmations, 1)
+        finally:
+            second._connect
+            # The center owns no persistent connection; close is unnecessary.
 
 
 if __name__ == "__main__":
