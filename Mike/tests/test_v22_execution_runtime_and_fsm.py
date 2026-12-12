@@ -68,6 +68,23 @@ class TestV22ExecutionRuntimeAndFSM(unittest.TestCase):
             self.assertTrue(child.is_cancelled())
             self.assertTrue(grandchild.is_cancelled())
 
+    def test_delegation_cannot_grant_directory_without_parent_scope(self):
+        with tempfile.TemporaryDirectory() as root:
+            parent = execution_runtime.ExecutionContext(
+                mode="chat",
+                agent_id="orchestrator",
+                permission_scope="B",
+                allowed_dirs=(),
+                workspace_root="",
+            )
+            with self.assertRaises(PermissionError):
+                parent.delegate(
+                    recipient="coding",
+                    permission_scope="A",
+                    allowed_dirs=(root,),
+                )
+            self.assertFalse(parent.is_path_allowed(root))
+
     def test_agent_message_protocol_validation(self):
         msg = execution_runtime.AgentMessage(
             goal="Проверить тесты модуля",
