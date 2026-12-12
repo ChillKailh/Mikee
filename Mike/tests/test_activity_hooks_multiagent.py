@@ -163,21 +163,17 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
             threading.Thread(target=recover, args=(self.activity,)),
             threading.Thread(target=recover, args=(second,)),
         ]
-        try:
-            for worker in workers:
-                worker.start()
-            for worker in workers:
-                worker.join(timeout=10)
-            self.assertFalse(any(worker.is_alive() for worker in workers))
-            self.assertEqual(errors, [])
-            self.assertEqual(len(results), 2)
-            recovered = self.activity.get_task(task["id"])
-            self.assertEqual(recovered["status"], "waiting_confirm")
-            confirmations = sum(task["id"] in result["awaiting_confirm"] for result in results)
-            self.assertEqual(confirmations, 1)
-        finally:
-            second._connect
-            # The center owns no persistent connection; close is unnecessary.
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10)
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 2)
+        recovered = self.activity.get_task(task["id"])
+        self.assertEqual(recovered["status"], "waiting_confirm")
+        confirmations = sum(task["id"] in result["awaiting_confirm"] for result in results)
+        self.assertEqual(confirmations, 1)
 
 
 if __name__ == "__main__":
