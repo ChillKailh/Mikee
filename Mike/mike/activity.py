@@ -204,6 +204,9 @@ class ActivityCenter:
         auto_resumed = []
         awaiting_confirm = []
         with self._lock, self._connect() as conn:
+            # Acquire the SQLite write reservation before reading the recovery snapshot.
+            # This serializes recovery across ActivityCenter instances/processes.
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT * FROM activity_tasks WHERE status IN ('running', 'queued')"
             ).fetchall()
