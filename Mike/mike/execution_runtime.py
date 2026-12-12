@@ -251,10 +251,11 @@ class ExecutionContext:
             child_dirs = self.allowed_dirs
         else:
             req_dirs = tuple(os.path.abspath(d) for d in allowed_dirs if str(d).strip())
-            if self.allowed_dirs or self.workspace_root:
-                for d in req_dirs:
-                    if not self.is_path_allowed(d):
-                        raise PermissionError(f"каталог вне разрешённой области родителя: {d}")
+            if req_dirs and not (self.allowed_dirs or self.workspace_root):
+                raise PermissionError("нельзя делегировать каталог: у родителя нет разрешённой файловой области")
+            for d in req_dirs:
+                if not self.is_path_allowed(d):
+                    raise PermissionError(f"каталог вне разрешённой области родителя: {d}")
             child_dirs = req_dirs
 
         # Дедлайн не может превышать родительский
