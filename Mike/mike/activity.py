@@ -146,12 +146,16 @@ class ActivityCenter:
         cols = ", ".join(f"{k} = ?" for k in updates)
         vals = list(updates.values()) + [task_id]
         with self._lock, self._connect() as conn:
+            where = "id = ?"
             if "status" in updates:
-                row = conn.execute("SELECT status FROM activity_tasks WHERE id = ?", (task_id,)).fetchone()
-                if row and row["status"] in TERMINAL_STATES and updates["status"] != row["status"]:
-                    # Терминальное состояние (completed/cancelled/failed) нельзя откатить обратно в активное
-                    return self.get_task(task_id)
-            conn.execute(f"UPDATE activity_tasks SET {cols} WHERE id = ?", vals)
+                # Check the terminal-state guard in the same SQL statement as the write.
+                # A separate SELECT would allow another connection to finish/cancel the task
+                # between the check and UPDATE.
+                terminal_marks = ", ".join("?" for _ in TERMINAL_STATES)
+                where += f" AND (status NOT IN ({terminal_marks}) OR status = ?)"
+                vals.extend(list(TERMINAL_STATES))
+                vals.append(updates["status"])
+            conn.execute(f"UPDATE activity_tasks SET {cols} WHERE {where}", vals)
         return self.get_task(task_id)
 
     def get_task(self, task_id: str) -> dict | None:
