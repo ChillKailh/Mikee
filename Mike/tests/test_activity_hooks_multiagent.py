@@ -110,6 +110,33 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         self.assertEqual(unchanged["updated_at"], recovered_at)
         self.assertEqual(unchanged["context"], {"operation": "external_change"})
 
+    def test_update_task_cannot_overwrite_a_terminal_state(self):
+        task = self.activity.create_task("Завершённая задача", safe_to_resume=True, status="running")
+        cancelled = self.activity.cancel_task(task["id"])
+        self.assertEqual(cancelled["status"], "cancelled")
+        original_action = cancelled["current_action"]
+        original_progress = cancelled["progress"]
+
+        # A stale worker update must not revive the task or overwrite its terminal metadata.
+        stale = self.activity.update_task(
+            task["id"],
+            status="running",
+            current_action="Устаревшее обновление",
+            progress=99,
+        )
+        self.assertEqual(stale["status"], "cancelled")
+        self.assertEqual(stale["current_action"], original_action)
+        self.assertEqual(stale["progress"], original_progress)
+
+        # Updating metadata while retaining the same terminal status remains supported.
+        same_terminal = self.activity.update_task(
+            task["id"],
+            status="cancelled",
+            result_summary="Итог отмены сохранён",
+        )
+        self.assertEqual(same_terminal["status"], "cancelled")
+        self.assertEqual(same_terminal["result_summary"], "Итог отмены сохранён")
+
     def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
         roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
         for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
