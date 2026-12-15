@@ -124,6 +124,8 @@ class ActivityCenter:
         subagents: list = None,
         result_summary: str = None,
         error: str = None,
+        expected_statuses: tuple[str, ...] = None,
+        reject_statuses: tuple[str, ...] = None,
     ) -> dict | None:
         updates = {}
         if status is not None:
@@ -181,27 +183,42 @@ class ActivityCenter:
         task = self.get_task(task_id)
         if not task or task["status"] not in ("running", "queued"):
             return task
-        return self.update_task(task_id, status="paused", current_action="Приостановлено пользователем")
+        return self.update_task(
+            task_id, status="paused", current_action="Приостановлено пользователем",
+            expected_statuses=("running", "queued"),
+        )
 
     def resume_task(self, task_id: str) -> dict | None:
         task = self.get_task(task_id)
         if not task or task["status"] not in ("paused", "queued"):
             return task
-        return self.update_task(task_id, status="running", current_action="Возобновлено")
+        return self.update_task(
+            task_id, status="running", current_action="Возобновлено",
+            expected_statuses=("paused", "queued"),
+        )
 
     def cancel_task(self, task_id: str) -> dict | None:
         task = self.get_task(task_id)
         if not task or task["status"] in ("completed", "cancelled"):
             return task
-        return self.update_task(task_id, status="cancelled", current_action="Отменено пользователем")
+        return self.update_task(
+            task_id, status="cancelled", current_action="Отменено пользователем",
+            reject_statuses=tuple(TERMINAL_STATES),
+        )
 
     def confirm_task(self, task_id: str, *, approved: bool) -> dict | None:
         task = self.get_task(task_id)
         if not task or task["status"] != "waiting_confirm":
             return task
         if approved:
-            return self.update_task(task_id, status="running", current_action="Подтверждено пользователем")
-        return self.update_task(task_id, status="cancelled", current_action="Отклонено пользователем")
+            return self.update_task(
+                task_id, status="running", current_action="Подтверждено пользователем",
+                expected_statuses=("waiting_confirm",),
+            )
+        return self.update_task(
+            task_id, status="cancelled", current_action="Отклонено пользователем",
+            expected_statuses=("waiting_confirm",),
+        )
 
     def recover_after_restart(self) -> dict:
         """Восстановить прерванные задачи: безопасные -> в очередь, рискованные -> ожидание подтверждения; завершённые не трогать."""

@@ -137,6 +137,29 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         self.assertEqual(same_terminal["status"], "cancelled")
         self.assertEqual(same_terminal["result_summary"], "Итог отмены сохранён")
 
+
+    def test_stale_pause_and_confirmation_cannot_overwrite_concurrent_transitions(self):
+        second = ActivityCenter(self.act_db)
+        task = self.activity.create_task("Конкурирующая пауза", status="running")
+        stale_snapshot = self.activity.get_task(task["id"])
+
+        # Имитируем чтение running первым экземпляром до того, как второй отменит задачу.
+        with mock.patch.object(self.activity, "get_task", return_value=stale_snapshot):
+            cancelled = second.cancel_task(task["id"])
+            self.assertEqual(cancelled["status"], "cancelled")
+            observed = self.activity.pause_task(task["id"])
+        self.assertEqual(observed["status"], "cancelled")
+        self.assertEqual(second.get_task(task["id"])["status"], "cancelled")
+
+        waiting = self.activity.create_task("Подтверждение", status="waiting_confirm")
+        stale_waiting = self.activity.get_task(waiting["id"])
+        with mock.patch.object(self.activity, "get_task", return_value=stale_waiting):
+            denied = second.confirm_task(waiting["id"], approved=False)
+            self.assertEqual(denied["status"], "cancelled")
+            observed = self.activity.confirm_task(waiting["id"], approved=True)
+        self.assertEqual(observed["status"], "cancelled")
+        self.assertEqual(second.get_task(waiting["id"])["status"], "cancelled")
+
     def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
         roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
         for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
