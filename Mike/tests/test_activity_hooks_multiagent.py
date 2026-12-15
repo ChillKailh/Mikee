@@ -144,7 +144,11 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         stale_snapshot = self.activity.get_task(task["id"])
 
         # Имитируем чтение running первым экземпляром до того, как второй отменит задачу.
-        with mock.patch.object(self.activity, "get_task", return_value=stale_snapshot):
+        original_get = self.activity.get_task
+        reads = [stale_snapshot]
+        def stale_once(task_id):
+            return reads.pop() if reads else original_get(task_id)
+        with mock.patch.object(self.activity, "get_task", side_effect=stale_once):
             cancelled = second.cancel_task(task["id"])
             self.assertEqual(cancelled["status"], "cancelled")
             observed = self.activity.pause_task(task["id"])
@@ -153,7 +157,10 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
 
         waiting = self.activity.create_task("Подтверждение", status="waiting_confirm")
         stale_waiting = self.activity.get_task(waiting["id"])
-        with mock.patch.object(self.activity, "get_task", return_value=stale_waiting):
+        reads = [stale_waiting]
+        def stale_waiting_once(task_id):
+            return reads.pop() if reads else original_get(task_id)
+        with mock.patch.object(self.activity, "get_task", side_effect=stale_waiting_once):
             denied = second.confirm_task(waiting["id"], approved=False)
             self.assertEqual(denied["status"], "cancelled")
             observed = self.activity.confirm_task(waiting["id"], approved=True)
