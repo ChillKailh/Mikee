@@ -515,7 +515,7 @@ ORCHESTRATOR_TOOLS = [
     },
 ]
 
-_MUTATING_TOOLS = frozenset({"edit_project_file", "run_project_tests", "uia_click_control", "office_create_docx", "office_edit_docx", "office_create_xlsx", "office_edit_xlsx", "office_write_file", "run_powershell"})
+_MUTATING_TOOLS = frozenset({"edit_project_file", "run_project_tests", "uia_click_control", "office_create_docx", "office_edit_docx", "office_create_xlsx", "office_edit_xlsx", "office_write_file", "run_powershell", "mcp_call_tool"})
 _UNTRUSTED_READ_TOOLS = frozenset({"chrome_extract_text", "chrome_list_tabs"})
 
 
@@ -570,6 +570,8 @@ class AgentOrchestrator:
                 pass
 
     def _authorize(self, tool_name: str, args: dict, *, allow_mutations: bool, tainted: bool = False) -> tuple[bool, str]:
+        if tool_name == "mcp_call_tool" and tainted:
+            return False, "Прямой MCP-вызов запрещён в tainted-контексте."
         if tool_name not in _MUTATING_TOOLS:
             return True, ""
         if self.approval_fn:
@@ -996,7 +998,7 @@ class AgentOrchestrator:
             try:
                 import mcp_connectors
                 if hasattr(mcp_connectors, "call_tool"):
-                    return mcp_connectors.call_tool(srv, t_nm, t_args)
+                    return mcp_connectors.call_tool(srv, t_nm, t_args, explicit_consent=True, tainted=tainted)
                 return {"ok": False, "error": "MCP-коннектор не содержит активной функции call_tool."}
             except Exception as exc:
                 return {"ok": False, "error": f"Ошибка вызова MCP {srv}.{t_nm}: {exc}"}
