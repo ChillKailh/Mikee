@@ -891,8 +891,19 @@ def chat(messages, *, mcp_config, prompt, approve=None, options=None, on_text=No
         raise MCPError(f"Сбой MCP-подключения ({type(exc).__name__}).") from exc
 
 
-def call_tool(server_name: str, tool_name: str, arguments: dict = None, *, mcp_config=None, timeout: float = 15.0) -> dict:
-    """Прямой вызов одного инструмента настроенного локального MCP-сервера из оркестратора."""
+def call_tool(server_name: str, tool_name: str, arguments: dict = None, *, explicit_consent: bool = False, tainted: bool = False, mcp_config=None, timeout: float = 15.0) -> dict:
+    """Прямой вызов MCP только после явного согласия и вне tainted-контекста."""
+    if tainted:
+        return {"ok": False, "requires_confirmation": True, "tainted_blocked": True, "error": "Прямой MCP-вызов запрещён в tainted-контексте."}
+    try:
+        import tool_registry
+        permission = tool_registry.PERMISSIONS.evaluate_descriptor(
+            _mcp_tool_descriptor(False), explicit_consent=explicit_consent is True,
+        )
+    except Exception:
+        return {"ok": False, "requires_confirmation": True, "error": "Не удалось проверить разрешение MCP-вызова."}
+    if not permission.authorized:
+        return {"ok": False, "requires_confirmation": True, "error": permission.reason or "Требуется явное подтверждение MCP-вызова."}
     srv_name = str(server_name or "").strip()
     t_name = str(tool_name or "").strip()
     if not srv_name or not t_name:
