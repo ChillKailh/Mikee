@@ -167,6 +167,25 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         self.assertEqual(observed["status"], "cancelled")
         self.assertEqual(second.get_task(waiting["id"])["status"], "cancelled")
 
+    def test_stale_confirmation_cannot_reject_after_concurrent_approval(self):
+        second = ActivityCenter(self.act_db)
+        task = self.activity.create_task("Устаревшее отклонение", status="waiting_confirm")
+        stale_snapshot = self.activity.get_task(task["id"])
+        original_get = self.activity.get_task
+        reads = [stale_snapshot]
+
+        def stale_once(task_id):
+            return reads.pop() if reads else original_get(task_id)
+
+        with mock.patch.object(self.activity, "get_task", side_effect=stale_once):
+            approved = second.confirm_task(task["id"], approved=True)
+            self.assertEqual(approved["status"], "running")
+            observed = self.activity.confirm_task(task["id"], approved=False)
+
+        self.assertEqual(observed["status"], "running")
+        self.assertEqual(observed["current_action"], "Подтверждено пользователем")
+        self.assertEqual(second.get_task(task["id"])["status"], "running")
+
     def test_multi_agent_dynamic_roles_and_file_conflict_serialization(self):
         roles = MultiAgentCoordinator.select_specializations("Исследуй архитектуру, напиши код и проверь безопасность тестами")
         for expected in ("researcher", "architect", "coder", "tester", "security_auditor"):
