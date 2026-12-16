@@ -26,6 +26,31 @@ class TestMCPToolPermissions(unittest.TestCase):
         self.assertTrue(decision.requires_confirmation)
         self.assertFalse(decision.authorized)
 
+    def test_direct_helper_fails_closed_without_consent_before_connecting(self):
+        with mock.patch.object(mcp_connectors, "asyncio") as async_mock:
+            result = mcp_connectors.call_tool("local", "write", {})
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["requires_confirmation"])
+        async_mock.run.assert_not_called()
+
+    def test_direct_helper_blocks_tainted_context_even_with_consent(self):
+        with mock.patch.object(mcp_connectors, "asyncio") as async_mock:
+            result = mcp_connectors.call_tool(
+                "local", "write", {}, explicit_consent=True, tainted=True
+            )
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["tainted_blocked"])
+        async_mock.run.assert_not_called()
+
+    def test_direct_helper_requires_explicit_true_not_truthy_consent(self):
+        with mock.patch.object(mcp_connectors, "asyncio") as async_mock:
+            result = mcp_connectors.call_tool(
+                "local", "write", {}, explicit_consent=1
+            )
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["requires_confirmation"])
+        async_mock.run.assert_not_called()
+
 
 class TestMCPConfigValidation(unittest.TestCase):
     def _stdio(self, **overrides):
