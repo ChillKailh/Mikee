@@ -150,9 +150,21 @@ class ActivityCenter:
         with self._lock, self._connect() as conn:
             where = "id = ?"
             if "status" in updates:
-                # Check the terminal-state guard in the same SQL statement as the write.
-                # A separate SELECT would allow another connection to finish/cancel the task
-                # between the check and UPDATE.
+                # Keep every transition precondition in the UPDATE itself: a prior SELECT
+                # is only an observation and may be stale by the time this write executes.
+                if expected_statuses is not None:
+                    allowed = tuple(str(value) for value in expected_statuses)
+                    if allowed:
+                        marks = ", ".join("?" for _ in allowed)
+                        where += f" AND status IN ({marks})"
+                        vals.extend(allowed)
+                    else:
+                        where += " AND 0"
+                if reject_statuses:
+                    rejected = tuple(str(value) for value in reject_statuses)
+                    marks = ", ".join("?" for _ in rejected)
+                    where += f" AND status NOT IN ({marks})"
+                    vals.extend(rejected)
                 terminal_marks = ", ".join("?" for _ in TERMINAL_STATES)
                 where += f" AND (status NOT IN ({terminal_marks}) OR status = ?)"
                 vals.extend(list(TERMINAL_STATES))
