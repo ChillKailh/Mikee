@@ -34,7 +34,9 @@ class TestV15SixGapsClosed(unittest.TestCase):
 
     def test_gap2_mcp_connectors_has_public_call_tool(self):
         self.assertTrue(callable(getattr(mcp_connectors, "call_tool", None)))
-        res = mcp_connectors.call_tool("missing_srv", "some_tool", {}, mcp_config={})
+        res = mcp_connectors.call_tool(
+            "missing_srv", "some_tool", {}, explicit_consent=True, mcp_config={},
+        )
         self.assertFalse(res["ok"])
         self.assertIn("не настроен", res["error"])
 
