@@ -1,4 +1,5 @@
 """Тесты профилей производительности, Hooks, Центра активности, мультиагентности и сетевого тумблера."""
+import contextlib
 import os
 import sys
 import tempfile
