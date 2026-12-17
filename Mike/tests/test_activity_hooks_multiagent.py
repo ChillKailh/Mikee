@@ -252,5 +252,71 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         self.assertEqual(confirmations, 1)
 
 
+
+    def test_cancel_waiting_on_restart_recovery_wins_without_reviving_task(self):
+        second = ActivityCenter(self.act_db)
+        task = self.activity.create_task(
+            "Отмена во время восстановления", safe_to_resume=False, status="running"
+        )
+        snapshot_taken = threading.Event()
+        release_recovery = threading.Event()
+        cancel_update_started = threading.Event()
+        errors = []
+        original_connect = self.activity._connect
+        original_update = second.update_task
+
+        class ConnectionProxy:
+            def __init__(self, connection):
+                self.connection = connection
+
+            def execute(self, sql, *args):
+                result = self.connection.execute(sql, *args)
+                if "SELECT * FROM activity_tasks WHERE status IN" in sql:
+                    snapshot_taken.set()
+                    if not release_recovery.wait(5):
+                        raise RuntimeError("recovery synchronization timed out")
+                return result
+
+        @contextlib.contextmanager
+        def gated_connect():
+            with original_connect() as connection:
+                yield ConnectionProxy(connection)
+
+        def gated_update(*args, **kwargs):
+            cancel_update_started.set()
+            return original_update(*args, **kwargs)
+
+        def recover():
+            try:
+                self.activity.recover_after_restart()
+            except Exception as exc:
+                errors.append(exc)
+
+        def cancel():
+            try:
+                second.cancel_task(task["id"])
+            except Exception as exc:
+                errors.append(exc)
+
+        with mock.patch.object(self.activity, "_connect", side_effect=gated_connect):
+            with mock.patch.object(second, "update_task", side_effect=gated_update):
+                recovery_worker = threading.Thread(target=recover)
+                recovery_worker.start()
+                self.assertTrue(snapshot_taken.wait(2))
+                cancel_worker = threading.Thread(target=cancel)
+                cancel_worker.start()
+                self.assertTrue(cancel_update_started.wait(2))
+                release_recovery.set()
+                recovery_worker.join(5)
+                cancel_worker.join(5)
+
+        self.assertFalse(recovery_worker.is_alive())
+        self.assertFalse(cancel_worker.is_alive())
+        self.assertEqual(errors, [])
+        final = self.activity.get_task(task["id"])
+        self.assertEqual(final["status"], "cancelled")
+        self.assertEqual(final["current_action"], "Отменено пользователем")
+
+
 if __name__ == "__main__":
     unittest.main()
