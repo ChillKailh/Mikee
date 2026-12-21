@@ -117,6 +117,57 @@ class TestAgentOrchestrator(unittest.TestCase):
         self.assertIn("выходит за пределы", res["steps"][1]["result"]["error"])
 
 
+    def test_approval_callback_requires_literal_true(self):
+        for result in (False, None, 1, {}, {"allow": True}, "yes"):
+            with self.subTest(result=result):
+                orch = agent_orchestrator.AgentOrchestrator(
+                    project_root=self.proj,
+                    chat_fn=lambda *args, **kwargs: {},
+                    approval_fn=lambda *args, result=result, **kwargs: result,
+                    checkpoint_store_dir=self.cp_dir,
+                )
+                allowed, reason = orch._authorize(
+                    "edit_project_file", {"path": "math_utils.py"},
+                    allow_mutations=True,
+                )
+                self.assertFalse(allowed)
+                self.assertIn("отклонил", reason)
+
+    def test_approval_callback_literal_true_allows(self):
+        orch = agent_orchestrator.AgentOrchestrator(
+            project_root=self.proj,
+            chat_fn=lambda *args, **kwargs: {},
+            approval_fn=lambda *args, **kwargs: True,
+            checkpoint_store_dir=self.cp_dir,
+        )
+        allowed, reason = orch._authorize(
+            "edit_project_file", {"path": "math_utils.py"},
+            allow_mutations=False,
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(reason, "")
+
+    def test_approval_callback_internal_typeerror_is_not_retried(self):
+        calls = []
+
+        def approval(*args, **kwargs):
+            calls.append((args, kwargs))
+            raise TypeError("ошибка внутри callback")
+
+        orch = agent_orchestrator.AgentOrchestrator(
+            project_root=self.proj,
+            chat_fn=lambda *args, **kwargs: {},
+            approval_fn=approval,
+            checkpoint_store_dir=self.cp_dir,
+        )
+        allowed, reason = orch._authorize(
+            "edit_project_file", {"path": "math_utils.py"},
+            allow_mutations=True,
+        )
+        self.assertFalse(allowed)
+        self.assertIn("Ошибка подтверждения", reason)
+        self.assertEqual(len(calls), 1)
+
     def test_mutation_authorization_uses_shared_permission_audit(self):
         tool_name = "orch.edit_project_file"
         orch = agent_orchestrator.AgentOrchestrator(
