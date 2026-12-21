@@ -576,11 +576,10 @@ class AgentOrchestrator:
             return True, ""
         if self.approval_fn:
             try:
-                try:
-                    ok = bool(self.approval_fn(tool_name, args, tainted=tainted))
-                except TypeError:
-                    ok = bool(self.approval_fn(tool_name, args))
-                return (True, "") if ok else (False, f"Пользователь отклонил инструмент {tool_name}.")
+                approval_result = self.approval_fn(tool_name, args, tainted=tainted)
+                if approval_result is True:
+                    return True, ""
+                return False, f"Пользователь отклонил инструмент {tool_name}."
             except Exception as exc:
                 return False, f"Ошибка подтверждения: {exc}"
         if tainted:
