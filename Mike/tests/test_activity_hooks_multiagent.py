@@ -261,12 +261,13 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
         )
         snapshot_taken = threading.Event()
         release_recovery = threading.Event()
-        cancel_update_started = threading.Event()
+        cancel_update_attempted = threading.Event()
+        cancel_update_finished = threading.Event()
         errors = []
-        original_connect = self.activity._connect
-        original_update = second.update_task
+        original_recovery_connect = self.activity._connect
+        original_cancel_connect = second._connect
 
-        class ConnectionProxy:
+        class RecoveryConnectionProxy:
             def __init__(self, connection):
                 self.connection = connection
 
@@ -278,14 +279,28 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
                         raise RuntimeError("recovery synchronization timed out")
                 return result
 
-        @contextlib.contextmanager
-        def gated_connect():
-            with original_connect() as connection:
-                yield ConnectionProxy(connection)
+        class CancelConnectionProxy:
+            def __init__(self, connection):
+                self.connection = connection
 
-        def gated_update(*args, **kwargs):
-            cancel_update_started.set()
-            return original_update(*args, **kwargs)
+            def execute(self, sql, *args):
+                if sql.lstrip().upper().startswith("UPDATE ACTIVITY_TASKS"):
+                    cancel_update_attempted.set()
+                    try:
+                        return self.connection.execute(sql, *args)
+                    finally:
+                        cancel_update_finished.set()
+                return self.connection.execute(sql, *args)
+
+        @contextlib.contextmanager
+        def gated_recovery_connect():
+            with original_recovery_connect() as connection:
+                yield RecoveryConnectionProxy(connection)
+
+        @contextlib.contextmanager
+        def observed_cancel_connect():
+            with original_cancel_connect() as connection:
+                yield CancelConnectionProxy(connection)
 
         def recover():
             try:
@@ -299,14 +314,17 @@ class TestActivityHooksMultiAgent(unittest.TestCase):
             except Exception as exc:
                 errors.append(exc)
 
-        with mock.patch.object(self.activity, "_connect", side_effect=gated_connect):
-            with mock.patch.object(second, "update_task", side_effect=gated_update):
+        with mock.patch.object(self.activity, "_connect", side_effect=gated_recovery_connect):
+            with mock.patch.object(second, "_connect", side_effect=observed_cancel_connect):
                 recovery_worker = threading.Thread(target=recover)
                 recovery_worker.start()
                 self.assertTrue(snapshot_taken.wait(2))
                 cancel_worker = threading.Thread(target=cancel)
                 cancel_worker.start()
-                self.assertTrue(cancel_update_started.wait(2))
+                self.assertTrue(cancel_update_attempted.wait(2))
+                # Recovery still owns BEGIN IMMEDIATE: the cancellation UPDATE must
+                # remain blocked until the recovery transaction is released.
+                self.assertFalse(cancel_update_finished.wait(0.2))
                 release_recovery.set()
                 recovery_worker.join(5)
                 cancel_worker.join(5)
