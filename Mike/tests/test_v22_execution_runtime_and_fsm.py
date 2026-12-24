@@ -217,5 +217,31 @@ class TestV22ExecutionRuntimeAndFSM(unittest.TestCase):
             self.assertTrue(expired_ctx.is_expired())
 
 
+    def test_tool_runtime_rejects_non_boolean_explicit_consent(self):
+        registry = tool_registry.ToolRegistry()
+        runtime = execution_runtime.ToolRuntime(registry)
+        descriptor = tool_registry.ToolDescriptor(
+            "code.write", "code_agent", "write", title="Запись файла", auto_approve=False
+        )
+        ctx = execution_runtime.ExecutionContext(
+            mode="code",
+            agent_id="coding",
+            permission_scope="B",
+            allowed_tools=frozenset({"code.write"}),
+        )
+        calls = []
+        for invalid_consent in (None, 0, 1, "true", {"allow": True}, []):
+            with self.subTest(explicit_consent=invalid_consent):
+                result = runtime.execute(
+                    ctx,
+                    descriptor,
+                    lambda: calls.append("executed"),
+                    explicit_consent=invalid_consent,
+                )
+                self.assertFalse(result.ok)
+                self.assertEqual(result.status, "invalid_consent")
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

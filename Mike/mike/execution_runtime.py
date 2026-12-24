@@ -329,6 +329,12 @@ class ToolRuntime:
         """Выполнить инструмент в строгом порядке: отмена -> область -> taint -> PERMISSIONS -> запуск -> проверка."""
         if not isinstance(ctx, ExecutionContext):
             return ToolExecutionResult(False, "invalid_context", error="требуется ExecutionContext")
+        if type(explicit_consent) is not bool:
+            return ToolExecutionResult(
+                False,
+                "invalid_consent",
+                error="explicit_consent должен иметь тип bool",
+            )
         if not isinstance(descriptor, tool_registry.ToolDescriptor):
             decision = self.registry.evaluate_descriptor(None, explicit_consent=False)
             return ToolExecutionResult(False, "invalid_descriptor", error="некорректный ToolDescriptor", decision=decision)
