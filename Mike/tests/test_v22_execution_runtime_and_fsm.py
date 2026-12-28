@@ -243,5 +243,49 @@ class TestV22ExecutionRuntimeAndFSM(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+    def test_voice_action_preserves_strict_explicit_consent_type(self):
+        registry = tool_registry.ToolRegistry()
+        runtime = execution_runtime.ToolRuntime(registry)
+        ctx = execution_runtime.ExecutionContext(
+            mode="voice",
+            agent_id="orchestrator",
+            permission_scope="B",
+            allowed_tools=frozenset({"voice.write"}),
+        )
+        calls = []
+        previous_runtime = execution_runtime.RUNTIME
+        execution_runtime.RUNTIME = runtime
+        try:
+            for invalid_consent in (None, 0, 1, "false", {"allow": True}, []):
+                with self.subTest(explicit_consent=invalid_consent):
+                    result = execution_runtime.execute_voice_action(
+                        "voice.write",
+                        lambda: calls.append("executed"),
+                        ctx=ctx,
+                        explicit_consent=invalid_consent,
+                        effect="write",
+                    )
+                    self.assertFalse(result.ok)
+                    self.assertEqual(result.status, "invalid_consent")
+            self.assertEqual(calls, [])
+
+            denied = execution_runtime.execute_voice_action(
+                "voice.write", lambda: calls.append("executed"),
+                ctx=ctx, explicit_consent=False, effect="write",
+            )
+            self.assertFalse(denied.ok)
+            self.assertEqual(denied.status, "confirmation_required")
+            self.assertEqual(calls, [])
+
+            granted = execution_runtime.execute_voice_action(
+                "voice.write", lambda: calls.append("executed"),
+                ctx=ctx, explicit_consent=True, effect="write",
+            )
+            self.assertTrue(granted.ok)
+            self.assertEqual(calls, ["executed"])
+        finally:
+            execution_runtime.RUNTIME = previous_runtime
+
+
 if __name__ == "__main__":
     unittest.main()
