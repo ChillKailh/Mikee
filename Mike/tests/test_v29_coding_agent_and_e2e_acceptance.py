@@ -117,7 +117,7 @@ class TestV29CodingAgentAndE2EAcceptance(unittest.TestCase):
                     ctx,
                     self.tmp,
                     "app.py",
-                    new_content="def double(x):\\n    return x * 3\\n",
+                    new_content="def double(x):\n    return x * 3\n",
                     explicit_consent=invalid_consent,
                 )
                 self.assertFalse(invalid["ok"])
