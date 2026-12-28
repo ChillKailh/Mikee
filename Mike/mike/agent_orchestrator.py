@@ -1610,7 +1610,7 @@ def apply_transactional_code_edit(
             verify_command=verify_command,
             verify_fn=verify_fn,
         ),
-        explicit_consent=bool(explicit_consent),
+        explicit_consent=explicit_consent,
     )
     if not res.ok:
         return {"ok": False, "status": res.status, "rolled_back": False, "error": res.error}
