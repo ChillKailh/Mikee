@@ -109,6 +109,22 @@ class TestV29CodingAgentAndE2EAcceptance(unittest.TestCase):
             permission_scope="B",
         )
 
+        # Публичная обёртка обязана сохранить строгий bool-контракт Runtime.
+        original_content = open(app_py, "r", encoding="utf-8").read()
+        for invalid_consent in (None, 0, 1, "false", {"allow": True}, []):
+            with self.subTest(explicit_consent=invalid_consent):
+                invalid = agent_orchestrator.apply_transactional_code_edit(
+                    ctx,
+                    self.tmp,
+                    "app.py",
+                    new_content="def double(x):\\n    return x * 3\\n",
+                    explicit_consent=invalid_consent,
+                )
+                self.assertFalse(invalid["ok"])
+                self.assertEqual(invalid["status"], "invalid_consent")
+                with open(app_py, "r", encoding="utf-8") as f:
+                    self.assertEqual(f.read(), original_content)
+
         # 1. Без явного согласия ToolRuntime блокирует правку
         blocked = agent_orchestrator.apply_transactional_code_edit(
             ctx, self.tmp, "app.py", old_text="x * 2", new_text="x + x", explicit_consent=False
