@@ -562,6 +562,6 @@ def execute_voice_action(
         v_ctx,
         desc,
         handler,
-        explicit_consent=bool(explicit_consent),
+        explicit_consent=explicit_consent,
         verify=verify,
     )
