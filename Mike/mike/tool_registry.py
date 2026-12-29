@@ -9,7 +9,11 @@ non-sensitive read-only auto-approval.
 """
 from collections import deque
 from dataclasses import dataclass
+import hashlib
+import json
+import math
 import re
+import secrets
 import threading
 import time
 
@@ -70,6 +74,23 @@ class AuditEntry:
     requires_confirmation: bool
     authorized: bool
     reason: str
+    request_id: str = ""
+    task_id: str = ""
+    session_id: str = ""
+    lifecycle_status: str = "decision"
+    correlation_timestamp: float = 0.0
+
+
+@dataclass
+class _AuthorizationRequest:
+    descriptor: ToolDescriptor
+    args_digest: str
+    task_id: str
+    session_id: str
+    created_at: float
+    expires_at: float
+    state: str = "pending"
+    consumed: bool = False
 
 
 class ToolRegistry:
@@ -79,6 +100,9 @@ class ToolRegistry:
         self._lock = threading.RLock()
         self._tools = {}
         self._audit = deque(maxlen=max(1, int(audit_limit)))
+        # Request-scoped grants are deliberately in-memory and single-use.
+        # After restart, callers must obtain fresh approval.
+        self._authorization_requests = {}
 
     def register(self, descriptor: ToolDescriptor):
         if not isinstance(descriptor, ToolDescriptor):
@@ -135,6 +159,137 @@ class ToolRegistry:
     def clear_audit_log(self):
         with self._lock:
             self._audit.clear()
+
+    @staticmethod
+    def _authorization_args_digest(args):
+        if not isinstance(args, dict):
+            raise ValueError("authorization args must be a dictionary")
+        try:
+            payload = json.dumps(
+                args, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("authorization args must be JSON-compatible") from exc
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _record_lifecycle_locked(self, request_id, request, status, reason):
+        now = time.time()
+        entry = AuditEntry(
+            timestamp=now,
+            tool_name=request.descriptor.name,
+            origin=request.descriptor.origin,
+            effect=request.descriptor.effect,
+            auto_allowed=False,
+            requires_confirmation=status in ("requested", "pending"),
+            authorized=status == "granted",
+            reason=str(reason)[:240],
+            request_id=request_id,
+            task_id=request.task_id,
+            session_id=request.session_id,
+            lifecycle_status=status,
+            correlation_timestamp=request.created_at,
+        )
+        self._audit.append(entry)
+        return entry
+
+    def request_authorization(self, descriptor, args, *, task_id, session_id, ttl_seconds=120):
+        """Create a metadata-only, task-bound pending request; never stores raw arguments."""
+        if not isinstance(descriptor, ToolDescriptor):
+            raise TypeError("expected ToolDescriptor")
+        if not isinstance(task_id, str) or not task_id or not isinstance(session_id, str) or not session_id:
+            raise ValueError("task_id and session_id are required")
+        if (isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, (int, float))
+                or not math.isfinite(ttl_seconds) or ttl_seconds <= 0):
+            raise ValueError("ttl_seconds must be a positive finite number")
+        digest = self._authorization_args_digest(args)
+        now = time.time()
+        request_id = secrets.token_urlsafe(24)
+        request = _AuthorizationRequest(
+            descriptor=descriptor,
+            args_digest=digest,
+            task_id=task_id,
+            session_id=session_id,
+            created_at=now,
+            expires_at=now + float(ttl_seconds),
+        )
+        with self._lock:
+            self._authorization_requests[request_id] = request
+            self._record_lifecycle_locked(request_id, request, "requested", "approval requested")
+            self._record_lifecycle_locked(request_id, request, "pending", "awaiting user decision")
+        return request_id
+
+    def _matching_authorization_request(self, request_id, descriptor, args, task_id, session_id):
+        request = self._authorization_requests.get(request_id)
+        if request is None or not isinstance(descriptor, ToolDescriptor):
+            return None
+        if request.descriptor != descriptor or request.task_id != task_id or request.session_id != session_id:
+            return None
+        try:
+            digest = self._authorization_args_digest(args)
+        except ValueError:
+            return None
+        return request if secrets.compare_digest(request.args_digest, digest) else None
+
+    def resolve_authorization_request(self, request_id, descriptor, args, *, task_id, session_id, approved):
+        """Resolve a pending request once; only literal True creates a grant."""
+        with self._lock:
+            request = self._matching_authorization_request(request_id, descriptor, args, task_id, session_id)
+            if request is None or request.state != "pending":
+                return False
+            if time.time() >= request.expires_at:
+                request.state = "expired"
+                self._record_lifecycle_locked(request_id, request, "expired", "approval request expired")
+                return False
+            if type(approved) is not bool:
+                request.state = "denied"
+                self._record_lifecycle_locked(request_id, request, "denied", "invalid approval response")
+                return False
+            request.state = "granted" if approved else "denied"
+            self._record_lifecycle_locked(
+                request_id, request, request.state,
+                "user approved" if approved else "user denied",
+            )
+            return approved
+
+    def cancel_authorization_request(self, request_id, descriptor, args, *, task_id, session_id):
+        """Cancel a still-pending request; terminal decisions cannot be rewritten."""
+        with self._lock:
+            request = self._matching_authorization_request(request_id, descriptor, args, task_id, session_id)
+            if request is None or request.state != "pending":
+                return False
+            if time.time() >= request.expires_at:
+                request.state = "expired"
+                self._record_lifecycle_locked(request_id, request, "expired", "approval request expired")
+                return False
+            request.state = "cancelled"
+            self._record_lifecycle_locked(request_id, request, "cancelled", "task cancelled")
+            return True
+
+    def consume_authorization_grant(self, request_id, descriptor, args, *, task_id, session_id):
+        """Atomically consume a matching grant at most once; Runtime still rechecks context."""
+        with self._lock:
+            request = self._matching_authorization_request(request_id, descriptor, args, task_id, session_id)
+            if request is None or request.state != "granted" or request.consumed:
+                return False
+            if time.time() >= request.expires_at:
+                self._record_lifecycle_locked(
+                    request_id, request, "execution_expired",
+                    "grant expired before dispatch",
+                )
+                return False
+            request.consumed = True
+            self._record_lifecycle_locked(
+                request_id, request, "execution_started",
+                "single-use grant consumed",
+            )
+            return True
+
+    def authorization_state(self, request_id):
+        """Return the current in-memory authorization state, or None for an unknown request."""
+        with self._lock:
+            request = self._authorization_requests.get(request_id)
+            return request.state if request is not None else None
 
     def evaluate_descriptor(self, descriptor, explicit_consent=False):
         """Evaluate registered or per-call metadata through the same fail-closed policy."""
