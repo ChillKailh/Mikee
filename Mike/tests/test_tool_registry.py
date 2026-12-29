@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 import threading
+import time
 from unittest import mock
 
 MIKE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mike")
@@ -269,3 +270,130 @@ class TestToolDescriptor(unittest.TestCase):
         self.assertEqual(registry.audit_log(limit=0), ())
         registry.clear_audit_log()
         self.assertEqual(registry.audit_log(), ())
+
+
+    def test_request_lifecycle_records_pending_before_grant_and_consumes_once(self):
+        registry = tool_registry.ToolRegistry()
+        descriptor = tool_registry.ToolDescriptor("plugin.execute", "plugin", "system")
+        args = {"operation": "build", "target": "sample"}
+        request_id = registry.request_authorization(
+            descriptor, args, task_id="task-1", session_id="session-1"
+        )
+        self.assertIsInstance(request_id, str)
+        self.assertTrue(request_id)
+        self.assertEqual(registry.authorization_state(request_id), "pending")
+        before = registry.audit_log()
+        self.assertEqual([entry.lifecycle_status for entry in before], ["requested", "pending"])
+        self.assertTrue(all(not entry.authorized for entry in before))
+        self.assertTrue(all(entry.request_id == request_id for entry in before))
+        self.assertTrue(all(entry.task_id == "task-1" for entry in before))
+        self.assertTrue(all(entry.session_id == "session-1" for entry in before))
+        self.assertTrue(all(not hasattr(entry, "args") for entry in before))
+
+        self.assertTrue(registry.resolve_authorization_request(
+            request_id, descriptor, args, task_id="task-1",
+            session_id="session-1", approved=True,
+        ))
+        self.assertEqual(registry.authorization_state(request_id), "granted")
+        self.assertTrue(registry.audit_log()[-1].authorized)
+        self.assertTrue(registry.consume_authorization_grant(
+            request_id, descriptor, args, task_id="task-1", session_id="session-1"
+        ))
+        self.assertFalse(registry.consume_authorization_grant(
+            request_id, descriptor, args, task_id="task-1", session_id="session-1"
+        ))
+        self.assertEqual(registry.audit_log()[-1].lifecycle_status, "execution_started")
+
+    def test_request_binding_mismatch_and_denial_fail_closed(self):
+        registry = tool_registry.ToolRegistry()
+        descriptor = tool_registry.ToolDescriptor("plugin.execute", "plugin", "system")
+        args = {"operation": "build"}
+        request_id = registry.request_authorization(
+            descriptor, args, task_id="task-1", session_id="session-1"
+        )
+        self.assertFalse(registry.resolve_authorization_request(
+            request_id, descriptor, {"operation": "delete"}, task_id="task-1",
+            session_id="session-1", approved=True,
+        ))
+        self.assertFalse(registry.resolve_authorization_request(
+            request_id, descriptor, args, task_id="task-2",
+            session_id="session-1", approved=True,
+        ))
+        self.assertEqual(registry.authorization_state(request_id), "pending")
+        self.assertFalse(registry.resolve_authorization_request(
+            request_id, descriptor, args, task_id="task-1",
+            session_id="session-1", approved=False,
+        ))
+        self.assertEqual(registry.authorization_state(request_id), "denied")
+        self.assertFalse(registry.consume_authorization_grant(
+            request_id, descriptor, args, task_id="task-1", session_id="session-1"
+        ))
+        self.assertFalse(registry.resolve_authorization_request(
+            request_id, descriptor, args, task_id="task-1",
+            session_id="session-1", approved=True,
+        ))
+
+    def test_request_invalid_response_cancellation_and_expiry_fail_closed(self):
+        registry = tool_registry.ToolRegistry()
+        descriptor = tool_registry.ToolDescriptor("plugin.execute", "plugin", "system")
+        args = {"operation": "build"}
+
+        invalid_id = registry.request_authorization(
+            descriptor, args, task_id="task-1", session_id="session-1"
+        )
+        self.assertFalse(registry.resolve_authorization_request(
+            invalid_id, descriptor, args, task_id="task-1",
+            session_id="session-1", approved={"allow": True},
+        ))
+        self.assertEqual(registry.authorization_state(invalid_id), "denied")
+
+        cancelled_id = registry.request_authorization(
+            descriptor, args, task_id="task-2", session_id="session-1"
+        )
+        self.assertTrue(registry.cancel_authorization_request(
+            cancelled_id, descriptor, args, task_id="task-2", session_id="session-1"
+        ))
+        self.assertEqual(registry.authorization_state(cancelled_id), "cancelled")
+        self.assertFalse(registry.resolve_authorization_request(
+            cancelled_id, descriptor, args, task_id="task-2",
+            session_id="session-1", approved=True,
+        ))
+
+        expired_id = registry.request_authorization(
+            descriptor, args, task_id="task-3", session_id="session-1", ttl_seconds=0.001
+        )
+        time.sleep(0.01)
+        self.assertFalse(registry.resolve_authorization_request(
+            expired_id, descriptor, args, task_id="task-3",
+            session_id="session-1", approved=True,
+        ))
+        self.assertEqual(registry.authorization_state(expired_id), "expired")
+
+    def test_concurrent_grant_consumption_succeeds_at_most_once(self):
+        registry = tool_registry.ToolRegistry()
+        descriptor = tool_registry.ToolDescriptor("plugin.execute", "plugin", "system")
+        args = {"operation": "build"}
+        request_id = registry.request_authorization(
+            descriptor, args, task_id="task-1", session_id="session-1"
+        )
+        self.assertTrue(registry.resolve_authorization_request(
+            request_id, descriptor, args, task_id="task-1",
+            session_id="session-1", approved=True,
+        ))
+        barrier = threading.Barrier(8)
+        results = []
+
+        def consume():
+            barrier.wait(timeout=2)
+            results.append(registry.consume_authorization_grant(
+                request_id, descriptor, args, task_id="task-1", session_id="session-1"
+            ))
+
+        workers = [threading.Thread(target=consume) for _ in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=3)
+        self.assertTrue(all(not worker.is_alive() for worker in workers))
+        self.assertEqual(results.count(True), 1)
+        self.assertEqual(results.count(False), 7)
