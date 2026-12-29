@@ -99,7 +99,9 @@ class ToolRegistry:
     def __init__(self, *, audit_limit: int = 500):
         self._lock = threading.RLock()
         self._tools = {}
-        self._audit = deque(maxlen=max(1, int(audit_limit)))
+        limit = max(1, int(audit_limit))
+        self._audit = deque(maxlen=limit)
+        self._request_limit = limit
         # Request-scoped grants are deliberately in-memory and single-use.
         # After restart, callers must obtain fresh approval.
         self._authorization_requests = {}
@@ -214,6 +216,18 @@ class ToolRegistry:
             expires_at=now + float(ttl_seconds),
         )
         with self._lock:
+            # Expire stale pending entries and prune terminal metadata to keep memory bounded.
+            for old_id, old_request in tuple(self._authorization_requests.items()):
+                if old_request.state == "pending" and now >= old_request.expires_at:
+                    old_request.state = "expired"
+                    self._record_lifecycle_locked(old_id, old_request, "expired", "approval request expired")
+            for old_id, old_request in tuple(self._authorization_requests.items()):
+                if len(self._authorization_requests) < self._request_limit:
+                    break
+                if old_request.state != "pending":
+                    del self._authorization_requests[old_id]
+            if len(self._authorization_requests) >= self._request_limit:
+                raise RuntimeError("authorization request capacity reached")
             self._authorization_requests[request_id] = request
             self._record_lifecycle_locked(request_id, request, "requested", "approval requested")
             self._record_lifecycle_locked(request_id, request, "pending", "awaiting user decision")
